@@ -30,6 +30,11 @@
 > - Native sidebar tree contract verified (§26): Toppreise server omits excluded root categories
 >   from `#Plugin_CategoryMainSelectionLeft` by design. Suite avoids synthetic root injection to
 >   prevent layout desync with native jQuery animations and AJAX filter reloads.
+>
+> **Update (2026-11-30):** EU Amazon cross-border price comparison evaluated and **not pursued** (§27):
+> `maxspar.de` rejects ASINs/Amazon URLs (title-only + `tdm-reservation: 1`), `hagglezon.com` gates GraphQL behind
+> Cloudflare/client attestation, `keepa.com` JSON API is paid, and direct Amazon EU `/dp/{ASIN}` scraping is
+> ~1.5–2.2 MB/store with bot/CAPTCHA gates and CH VAT/shipping skew. Existing Keepa chart links stay unchanged.
 
 ## 1. Live DOM reference
 
@@ -513,5 +518,18 @@ deliberately not pursued — nothing needs it.)
     3. *Existing Recovery Paths:* Excluded categories remain 1-click restorable via top bar chips (`✕`) and "Alle einblenden". Furthermore, the userscript search bar (`Kategorie suchen...`) searches the full 1,500+ taxonomy (`c_cm_data_de`), surfacing excluded categories with a `+` unhide button.
   - The native sidebar DOM is preserved untouched to maintain zero maintenance overhead and 100% native compatibility.
 
+## 27. EU Amazon Cross-Border Price Comparison Feasibility (2026-11-30)
 
+- **Decision:** Evaluated and **not pursued** (neither inline Top-5 EU country prices nor `maxspar.de` integration). Existing Keepa chart + `Auf Keepa ansehen ↗` + `Auf Amazon.de ansehen ↗` in `src/ui/sparkline.js` remain unchanged.
+- **Third-Party Aggregators Probed (2026-11-30):**
+  - **`maxspar.de`:** Direct GET search route `https://www.maxspar.de/s/{query}` exists (confirmed via `opensearch.xml`, JSON-LD `SearchAction`, and `POST /s` → `302 Location: /s/{query}`; results load client-side via `POST /ajax.php` with `action=search`). **Rejects ASINs and Amazon URLs completely** — 5 live ASINs (homepage TopDeals `B0000ACOUK` / `B07KQKT82T`, MaxSpar's own search results `B0G4SHPH5K` / `B0DBLP647C`, plus `B0D1XD1ZV3`) and `https://www.amazon.de/dp/B0G4SHPH5K` all returned `"Leider keine Produkte zu … gefunden!"`. Matches free-text product titles only (truncates `%2F` at `/`, e.g. `16GB/512GB` → `16GB`), covers 5 stores (`DE/FR/IT/ES/UK`; no `NL` on `www.maxspar.de`), carries `<meta name="tdm-reservation" content="1">` and Cloudflare protection.
+  - **`hagglezon.com`:** Supports direct ASIN deep-link in German (`https://www.hagglezon.com/de/s/{ASIN}`, Next.js route `/[lang]/s/[query]`, auto-detects `CH`, covers 8 EU stores: `DE/FR/IT/ES/UK/BE/SE/IE`). However, its GraphQL `searchProducts` backend is gated behind Cloudflare + client-side browser attestation (`attested: false`), blocking lightweight inline scraping. *(Revisit note: if a zero-fetch external reference link is ever wanted later, `https://www.hagglezon.com/de/s/${encodeURIComponent(asin)}` drops straight into existing `.tp-keepa-links` in `src/ui/sparkline.js` with 0 new CSS and 0 `@connect` changes.)*
+  - **`keepa.com`:** Unauthenticated `graph.keepa.com/pricehistory.png` serves PNG images only; structured JSON (`api.keepa.com`) requires a paid API key (~€19/mo).
+  - **`comparezon.eu`:** `/en/s/{ASIN}` returned `404 Not Found`.
+  - **`heidoc.net` (`amazon_global_check.php?asin=...`):** Does not return structured DE/FR/IT price rows on plain GET.
+- **Direct Amazon EU Storefront Fetch (`GM_xmlhttpRequest`) Probed:**
+  - Full product pages (`GET https://www.amazon.{de,fr,it,es,nl,co.uk}/dp/B09XS7JWHH`): `de`/`fr`/`es` returned 1.46–2.19 MB HTML (`de` auto-detected CH IP and rendered CHF `.a-offscreen` prices), `nl` ~299 KB, while `it` (~2.2 KB) and `co.uk` (~2.2 KB) returned bot/cookie gates.
+  - Lightweight AOD AJAX endpoint (`/gp/product/ajax/...&experienceId=aodAjaxMain`) returned 0.9–2.3 KB empty/gated responses across all 9 EU domains (`de/fr/it/es/nl/co.uk/pl/se/com.be`).
+  - Rejected for inline Top-5 display: ~10–15 MB download per multi-store lookup, CAPTCHA/bot-gate risk against user Amazon sessions, inaccurate CH checkout pricing (unauthenticated requests reflect 19–22% EU VAT vs 8.1% CH export VAT and omit CH shipping eligibility/fees), FX conversion needed for `GBP`/`PLN`/`SEK`, and extra `@connect` grants beyond `src/app.js`'s current `amazon.{de,com,fr,it,co.uk}`.
+- **Existing Codebase Contract (unchanged):** ASIN extraction/resolution (`isAllowedAmazonUrl`, `parseAmazonAsin`, `resolveAmazonAsin`, persistent `tp_asin_v1_*` cache) lives in `src/page/product-offers.js`; Keepa modal and `.tp-keepa-links` footer live in `src/ui/sparkline.js` (`openSparklinePopout`), gated on Amazon being cheapest merchant + `CONFIG.KEEPA_CHART_ENABLED !== false`.
 
