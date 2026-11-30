@@ -542,6 +542,12 @@ export const STYLES_OVERLAYS = `
     gap: 6px !important;
     flex-wrap: wrap !important;
   }
+  .tp-keepa-sep {
+    width: 1px !important;
+    height: 16px !important;
+    background: var(--tp-bdr) !important;
+    margin: 0 2px !important;
+  }
   .tp-keepa-body {
     min-height: 120px !important;
     display: flex !important;

@@ -48,7 +48,7 @@ Requires a userscript manager browser extension:
 - [Violentmonkey](https://violentmonkey.github.io/) (recommended: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.582)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.583)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > The userscript includes embedded `@updateURL` and `@downloadURL` metadata headers. Your userscript manager will automatically check GitHub in the background and keep your installation up to date.
@@ -88,11 +88,11 @@ Requires a userscript manager browser extension:
 | ① | **Interactive Price History Chart** | Full-resolution SVG curve with price and date axes, peak/trough benchmarks, and current price highlight. |
 | ② | **Copy Chart Image (`📋 Bild kopieren`)** | 1-click export of the Toppreise SVG price chart directly to the system clipboard as PNG. |
 | ③ | **Amazon.de Keepa Section** | Automatic dealer recognition and ASIN extraction for products with Amazon merchant offers. |
-| ④ | **Keepa Time Range Toggles** | Interactive historical filters (`90T`, `180T`, `365T`, `Alle`). |
-| ⑤ | **Copy Keepa Chart (`📋 Bild kopieren`)** | 1-click export of the Amazon Keepa graph to the clipboard. |
+| ④ | **Keepa EU Store & Time Range Toggles** | Interactive EU Amazon domain switcher (`DE`, `FR`, `IT`, `ES`, `UK`) and historical range filters (`90T`, `180T`, `365T`, `Alle`). |
+| ⑤ | **Copy Keepa Chart (`📋 Bild kopieren`)** | 1-click export of the active Amazon Keepa graph to the clipboard. |
 | ⑥ | **Amazon Keepa Price History** | Comprehensive multi-tier price history (Buy Box, Amazon, and New offers). |
-| ⑦ | **Direct Keepa Link** | One-click shortcut to the detailed Keepa product tracking page. |
-| ⑧ | **Direct Amazon.de Link** | One-click shortcut to the direct Amazon merchant offer. |
+| ⑦ | **Direct Keepa & EU Comparison Links** | One-click shortcuts to the active Keepa product page and `EU-Vergleich (Hagglezon) ↗` (8 EU Amazon stores by ASIN). |
+| ⑧ | **Direct Amazon Store Link** | One-click shortcut to the active Amazon storefront offer (`Amazon.de`, `.fr`, `.it`, `.es`, `.co.uk`). |
 
 * **Single-Hue Deal Heatmap (Grau→Rot):** Proportional inset color ramp following deal depth (neutral gray for small or zero discounts → warm amber → deep ruby for major discounts). The toolbar toggle supports 3 states: all deals (including fallbacks and unverified cards), verified deals only (qualified Gewichtete Differenz without fallbacks), or off. Unverified cards show a striped-gray badge with provisional card warmth when all deals heat.
 * **Fallback Lows (*Fallback-Tiefs*):** Verified lows lacking a qualified median (insufficient data points `< minPoints`, HTML scrape without time series, or flat history `< 2%`). Display the Vortief-Abstand instead of a blend (no `⚖️`) and can be filtered independently (Normal/Dim/Hide). Qualified deals with 0% savings display a neutral-gray 0% badge.

@@ -220,9 +220,23 @@ export function renderDiscordChart(timeSeries, width = 360, height = 100, title 
   return svg;
 }
 
-export function buildKeepaUrl(asin, days = 365, width = 560, height = 220) {
+export const KEEPA_DOMAINS = [
+  { code: 'DE', domain: 'de', keepaId: 3, store: 'Amazon.de' },
+  { code: 'FR', domain: 'fr', keepaId: 4, store: 'Amazon.fr' },
+  { code: 'IT', domain: 'it', keepaId: 8, store: 'Amazon.it' },
+  { code: 'ES', domain: 'es', keepaId: 9, store: 'Amazon.es' },
+  { code: 'UK', domain: 'co.uk', keepaId: 2, store: 'Amazon.co.uk' }
+];
+
+export function buildKeepaUrl(asin, days = 365, width = 560, height = 220, domain = 'de') {
   if (!asin || typeof asin !== 'string') return '';
-  return `https://graph.keepa.com/pricehistory.png?asin=${encodeURIComponent(asin.trim())}&domain=de&amazon=1&new=1&bb=1&range=${days}&width=${width}&height=${height}`;
+  const resolved = KEEPA_DOMAINS.find(d => d.domain === domain)?.domain || 'de';
+  return `https://graph.keepa.com/pricehistory.png?asin=${encodeURIComponent(asin.trim())}&domain=${resolved}&amazon=1&new=1&bb=1&range=${days}&width=${width}&height=${height}`;
+}
+
+export function buildHagglezonUrl(asin) {
+  if (!asin || typeof asin !== 'string' || !asin.trim()) return '';
+  return `https://www.hagglezon.com/de/s/${encodeURIComponent(asin.trim())}`;
 }
 
 export function rasterizeSvgToPngBlob(svgEl, width, height, { timeoutMs = 3000 } = {}) {
@@ -288,7 +302,7 @@ async function copySvgToClipboard(svgEl, width = 560, height = 220) {
   return false;
 }
 
-export async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallbackUrl = '') {
+export async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallbackUrl = '', storeLabel = 'Amazon.de') {
   let objectUrl = null;
   try {
     let sourceImg = imgEl;
@@ -331,7 +345,8 @@ export async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallback
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.textBaseline = 'middle';
-    const displayTitle = titleText ? `Amazon.de: ${titleText} (ASIN: ${asin})` : `Amazon.de: ASIN ${asin}`;
+    const store = storeLabel || 'Amazon.de';
+    const displayTitle = titleText ? `${store}: ${titleText} (ASIN: ${asin})` : `${store}: ASIN ${asin}`;
     ctx.fillText(displayTitle, 12, bannerHeight / 2, canvas.width - 24);
 
     ctx.drawImage(sourceImg, 0, bannerHeight, w, h);
@@ -423,7 +438,9 @@ export function openSparklinePopout(timeSeries, chartCtx = null) {
       { label: '365T', days: 365, active: true },
       { label: 'Alle', days: 'all' }
     ];
+    let currentDomain = KEEPA_DOMAINS[0];
     let currentDays = 365;
+    const domainBtns = [];
     const rangeBtns = [];
 
     const keepaBody = document.createElement('div');
@@ -440,6 +457,31 @@ export function openSparklinePopout(timeSeries, chartCtx = null) {
     copyKeepaBtn.textContent = '📋 Bild kopieren';
     copyKeepaBtn.hidden = true;
 
+    KEEPA_DOMAINS.forEach((d, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = d.code;
+      btn.setAttribute('title', `${d.store} Preisverlauf anzeigen`);
+      const setBtnStyle = active => {
+        btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      };
+      setBtnStyle(idx === 0);
+      btn.addEventListener('click', () => {
+        currentDomain = d;
+        domainBtns.forEach(b => b.setBtnStyle(b === btn));
+        if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
+      });
+      btn.setBtnStyle = setBtnStyle;
+      domainBtns.push(btn);
+      keepaToolbar.appendChild(btn);
+    });
+
+    const sep = document.createElement('span');
+    sep.className = 'tp-keepa-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    keepaToolbar.appendChild(sep);
+
     ranges.forEach(r => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -452,7 +494,7 @@ export function openSparklinePopout(timeSeries, chartCtx = null) {
       btn.addEventListener('click', () => {
         currentDays = r.days;
         rangeBtns.forEach(b => b.setBtnStyle(b === btn));
-        if (keepaBody._tpUpdateRange) keepaBody._tpUpdateRange(r.days);
+        if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
       });
       btn.setBtnStyle = setBtnStyle;
       rangeBtns.push(btn);
@@ -496,32 +538,47 @@ export function openSparklinePopout(timeSeries, chartCtx = null) {
         return;
       }
 
-      keepaTitle.textContent = `🛒 Amazon.de: ${productTitle || asin} (ASIN: ${asin})`;
       copyKeepaBtn.hidden = false;
 
-      const keepaUrlFor = days => buildKeepaUrl(asin, days);
+      const keepaUrlFor = (days = currentDays, domain = currentDomain.domain) =>
+        buildKeepaUrl(asin, days, 560, 220, domain);
+      const safeDirect = /^https?:\/\//i.test(chartCtx.directUrl || '') ? chartCtx.directUrl : null;
 
       const img = document.createElement('img');
       img.className = 'tp-keepa-img';
-      img.alt = `Keepa Preisverlauf für ${asin}`;
 
       const linksRow = document.createElement('div');
       linksRow.className = 'tp-keepa-links';
       const keepaLink = document.createElement('a');
-      keepaLink.href = `https://keepa.com/#!product/3-${asin}`;
       keepaLink.target = '_blank';
       keepaLink.rel = 'noopener';
       keepaLink.className = 'tp-popout-link';
       keepaLink.textContent = 'Auf Keepa ansehen ↗';
       const amzLink = document.createElement('a');
-      const safeDirect = /^https?:\/\//i.test(chartCtx.directUrl || '') ? chartCtx.directUrl : null;
-      amzLink.href = safeDirect || `https://www.amazon.de/dp/${asin}`;
       amzLink.target = '_blank';
       amzLink.rel = 'noopener';
       amzLink.className = 'tp-popout-link';
-      amzLink.textContent = 'Auf Amazon.de ansehen ↗';
+      const hagglezonLink = document.createElement('a');
+      hagglezonLink.href = buildHagglezonUrl(asin);
+      hagglezonLink.target = '_blank';
+      hagglezonLink.rel = 'noopener';
+      hagglezonLink.className = 'tp-popout-link';
+      hagglezonLink.textContent = 'EU-Vergleich (Hagglezon) ↗';
+      hagglezonLink.setAttribute('title', 'EU-Amazon-Preise per ASIN auf Hagglezon vergleichen (Versand & MwSt. können im Checkout abweichen)');
       linksRow.appendChild(keepaLink);
       linksRow.appendChild(amzLink);
+      linksRow.appendChild(hagglezonLink);
+
+      const syncMeta = () => {
+        keepaTitle.textContent = `🛒 ${currentDomain.store}: ${productTitle || asin} (ASIN: ${asin})`;
+        img.alt = `Keepa Preisverlauf (${currentDomain.store}) für ${asin}`;
+        keepaLink.href = `https://keepa.com/#!product/${currentDomain.keepaId}-${asin}`;
+        amzLink.href = (currentDomain.domain === 'de' && safeDirect)
+          ? safeDirect
+          : `https://www.amazon.${currentDomain.domain}/dp/${asin}`;
+        amzLink.textContent = `Auf ${currentDomain.store} ansehen ↗`;
+      };
+      syncMeta();
 
       img.onload = () => {
         if (!popoutClosed) copyKeepaBtn.hidden = false;
@@ -536,18 +593,19 @@ export function openSparklinePopout(timeSeries, chartCtx = null) {
         keepaBody.appendChild(errNotice);
         keepaBody.appendChild(linksRow);
       };
-      img.src = keepaUrlFor(currentDays);
+      img.src = keepaUrlFor();
 
       copyKeepaBtn.onclick = () => {
-        copyKeepaChartToClipboard(img, productTitle, asin, keepaUrlFor(currentDays));
+        copyKeepaChartToClipboard(img, productTitle, asin, keepaUrlFor(), currentDomain.store);
       };
 
-      keepaBody._tpUpdateRange = days => {
+      keepaBody._tpUpdateView = () => {
+        syncMeta();
         copyKeepaBtn.hidden = false;
         clearChildren(keepaBody);
         keepaBody.appendChild(img);
         keepaBody.appendChild(linksRow);
-        img.src = keepaUrlFor(days);
+        img.src = keepaUrlFor();
       };
 
       clearChildren(keepaBody);

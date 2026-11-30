@@ -31,10 +31,11 @@
 >   from `#Plugin_CategoryMainSelectionLeft` by design. Suite avoids synthetic root injection to
 >   prevent layout desync with native jQuery animations and AJAX filter reloads.
 >
-> **Update (2026-11-30):** EU Amazon cross-border price comparison evaluated and **not pursued** (§27):
-> `maxspar.de` rejects ASINs/Amazon URLs (title-only + `tdm-reservation: 1`), `hagglezon.com` gates GraphQL behind
-> Cloudflare/client attestation, `keepa.com` JSON API is paid, and direct Amazon EU `/dp/{ASIN}` scraping is
-> ~1.5–2.2 MB/store with bot/CAPTCHA gates and CH VAT/shipping skew. Existing Keepa chart links stay unchanged.
+> **Update (2026-11-30):** EU Amazon cross-border price comparison evaluated (§27):
+> inline scraping **not pursued** (`maxspar.de` rejects ASINs/Amazon URLs + `tdm-reservation: 1`, `hagglezon.com`
+> gates GraphQL behind Cloudflare/client attestation, `keepa.com` JSON API is paid, direct Amazon EU `/dp/{ASIN}`
+> is ~1.5–2.2 MB/store with bot/CAPTCHA gates and CH VAT/shipping skew). Shipped zero-fetch Keepa EU domain chips
+> (`DE/FR/IT/ES/UK`) + `EU-Vergleich (Hagglezon) ↗` ASIN link in `src/ui/sparkline.js`.
 
 ## 1. Live DOM reference
 
@@ -520,7 +521,7 @@ deliberately not pursued — nothing needs it.)
 
 ## 27. EU Amazon Cross-Border Price Comparison Feasibility (2026-11-30)
 
-- **Decision:** Evaluated and **not pursued** (neither inline Top-5 EU country prices nor `maxspar.de` integration). Existing Keepa chart + `Auf Keepa ansehen ↗` + `Auf Amazon.de ansehen ↗` in `src/ui/sparkline.js` remain unchanged.
+- **Decision:** Inline Top-5 EU price scraping and `maxspar.de` integration **not pursued**. Shipped zero-fetch alternative in `src/ui/sparkline.js`: Keepa EU domain chips (`DE/FR/IT/ES/UK` via `graph.keepa.com/pricehistory.png?domain=...`) + `EU-Vergleich (Hagglezon) ↗` ASIN link in `.tp-keepa-links`.
 - **Third-Party Aggregators Probed (2026-11-30):**
   - **`maxspar.de`:** Direct GET search route `https://www.maxspar.de/s/{query}` exists (confirmed via `opensearch.xml`, JSON-LD `SearchAction`, and `POST /s` → `302 Location: /s/{query}`; results load client-side via `POST /ajax.php` with `action=search`). **Rejects ASINs and Amazon URLs completely** — 5 live ASINs (homepage TopDeals `B0000ACOUK` / `B07KQKT82T`, MaxSpar's own search results `B0G4SHPH5K` / `B0DBLP647C`, plus `B0D1XD1ZV3`) and `https://www.amazon.de/dp/B0G4SHPH5K` all returned `"Leider keine Produkte zu … gefunden!"`. Matches free-text product titles only (truncates `%2F` at `/`, e.g. `16GB/512GB` → `16GB`), covers 5 stores (`DE/FR/IT/ES/UK`; no `NL` on `www.maxspar.de`), carries `<meta name="tdm-reservation" content="1">` and Cloudflare protection.
   - **`hagglezon.com`:** Supports direct ASIN deep-link in German (`https://www.hagglezon.com/de/s/{ASIN}`, Next.js route `/[lang]/s/[query]`, auto-detects `CH`, covers 8 EU stores: `DE/FR/IT/ES/UK/BE/SE/IE`). However, its GraphQL `searchProducts` backend is gated behind Cloudflare + client-side browser attestation (`attested: false`), blocking lightweight inline scraping. *(Revisit note: if a zero-fetch external reference link is ever wanted later, `https://www.hagglezon.com/de/s/${encodeURIComponent(asin)}` drops straight into existing `.tp-keepa-links` in `src/ui/sparkline.js` with 0 new CSS and 0 `@connect` changes.)*

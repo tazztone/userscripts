@@ -1,6 +1,6 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderSparkline, renderDiscordChart, openSparklinePopout, closeSparklinePopout } from '../../src/ui/sparkline.js';
+import { renderSparkline, renderDiscordChart, openSparklinePopout, closeSparklinePopout, buildKeepaUrl, buildHagglezonUrl, KEEPA_DOMAINS } from '../../src/ui/sparkline.js';
 import { STYLES_OVERLAYS } from '../../src/ui/styles/overlays.js';
 
 const DAY_S = 86400; // seconds, not helpers.js DAY (ms) — do not "fix"
@@ -17,6 +17,7 @@ describe('Interactive SVG Sparkline Component', () => {
         return {
           tagName: tag.toUpperCase(),
           id: '',
+          textContent: '',
           style: {},
           attributes: {},
           children: [],
@@ -33,8 +34,14 @@ describe('Interactive SVG Sparkline Component', () => {
             const idx = globalThis.document.body.children.indexOf(this);
             if (idx >= 0) globalThis.document.body.children.splice(idx, 1);
           },
-          addEventListener() {},
+          listeners: {},
+          addEventListener(type, fn) {
+            (this.listeners[type] ||= []).push(fn);
+          },
           removeEventListener() {},
+          click() {
+            (this.listeners.click || []).forEach(fn => fn());
+          },
           focus() {},
           attachShadow() {
             return { innerHTML: '', getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], appendChild: () => {} };
@@ -296,6 +303,75 @@ describe('Interactive SVG Sparkline Component', () => {
       if (prevNav === undefined) delete globalThis.navigator;
       else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
     }
+  });
+
+  it('buildKeepaUrl supports whitelisted EU domains and falls back to de', () => {
+    assert.equal(KEEPA_DOMAINS.length, 5);
+    assert.ok(buildKeepaUrl('B0FHWR36F6', 90, 560, 220, 'fr').includes('domain=fr'));
+    assert.ok(buildKeepaUrl('B0FHWR36F6', 365, 560, 220, 'co.uk').includes('domain=co.uk'));
+    assert.ok(buildKeepaUrl('B0FHWR36F6', 365, 560, 220, 'it').includes('domain=it'));
+    assert.ok(buildKeepaUrl('B0FHWR36F6', 365, 560, 220, 'es').includes('domain=es'));
+    assert.ok(buildKeepaUrl('B0FHWR36F6', 365, 560, 220, 'xx&evil=1').includes('domain=de'));
+  });
+
+  it('buildHagglezonUrl builds ASIN deep-link and rejects empty input', () => {
+    assert.equal(buildHagglezonUrl('B0FHWR36F6'), 'https://www.hagglezon.com/de/s/B0FHWR36F6');
+    assert.equal(buildHagglezonUrl('  B0FHWR36F6  '), 'https://www.hagglezon.com/de/s/B0FHWR36F6');
+    assert.equal(buildHagglezonUrl(''), '');
+    assert.equal(buildHagglezonUrl('   '), '');
+    assert.equal(buildHagglezonUrl(null), '');
+  });
+
+  it('openSparklinePopout switches EU Keepa domains and renders Hagglezon link only when ASIN resolves', async () => {
+    const timeSeries = [[1700000000, 100], [1700100000, 90]];
+    const popout = openSparklinePopout(timeSeries, {
+      title: 'Thermaltake View 390',
+      pid: 'eu-test-1',
+      dealer: 'Amazon.de',
+      directUrl: 'https://www.amazon.de/dp/B0FHWR36F6'
+    });
+    await new Promise(r => setTimeout(r, 0));
+    const panel = popout.children[0];
+    const keepaSection = panel.children.find(c => c.id === 'tp-keepa-section');
+    const keepaTitle = keepaSection.children[0].children[0];
+    const keepaToolbar = keepaSection.children[0].children[1];
+    const keepaBody = keepaSection.children[1];
+
+    const deBtn = keepaToolbar.children.find(c => c.textContent === 'DE');
+    const frBtn = keepaToolbar.children.find(c => c.textContent === 'FR');
+    assert.equal(deBtn?.getAttribute('aria-pressed'), 'true');
+    assert.equal(frBtn?.getAttribute('aria-pressed'), 'false');
+
+    const linksRow = keepaBody.children.find(c => c.className === 'tp-keepa-links');
+    assert.ok(linksRow, 'expected .tp-keepa-links');
+    const hagglezonLink = linksRow.children.find(c => c.textContent.includes('Hagglezon'));
+    assert.equal(hagglezonLink?.href, 'https://www.hagglezon.com/de/s/B0FHWR36F6');
+
+    // Switch to FR
+    frBtn.click();
+    assert.equal(frBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(deBtn.getAttribute('aria-pressed'), 'false');
+    const img = keepaBody.children.find(c => c.tagName === 'IMG');
+    assert.ok(img.src.includes('domain=fr'));
+    assert.ok(keepaTitle.textContent.includes('Amazon.fr'));
+    const keepaLink = linksRow.children[0];
+    const amzLink = linksRow.children[1];
+    assert.equal(keepaLink.href, 'https://keepa.com/#!product/4-B0FHWR36F6');
+    assert.equal(amzLink.href, 'https://www.amazon.fr/dp/B0FHWR36F6');
+    assert.equal(amzLink.textContent, 'Auf Amazon.fr ansehen ↗');
+    closeSparklinePopout();
+
+    // Missing ASIN omits Hagglezon link
+    const popoutNoAsin = openSparklinePopout(timeSeries, {
+      title: 'No ASIN Product',
+      pid: 'eu-test-no-asin',
+      dealer: 'Amazon.de',
+      directUrl: ''
+    });
+    await new Promise(r => setTimeout(r, 0));
+    const noAsinBody = popoutNoAsin.children[0].children.find(c => c.id === 'tp-keepa-section').children[1];
+    assert.equal(noAsinBody.children.some(c => c.className === 'tp-keepa-links'), false);
+    closeSparklinePopout();
   });
 });
 
