@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.581
+// @version      2.18.582
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -5681,7 +5681,7 @@ const SHADOW_MODAL_STYLES = `
     ENABLE_SPARKLINES: { type: 'bool', default: true },
     KEEPA_CHART_ENABLED: { type: 'bool', default: true },
     REVIEW_SEARCH_ENABLED: { type: 'bool', default: true },
-    REVIEW_SEARCH_KEYWORD: { type: 'string', default: 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.' },
+    REVIEW_SEARCH_KEYWORD: { type: 'string', default: 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.' },
     REVIEW_SEARCH_AI_MODE: { type: 'bool', default: false },
     AI_SEARCH_PROVIDER: { type: 'enum', default: 'google', allowed: ['google', 'openrouter', 'tavily'] },
     TAVILY_ENABLED: { type: 'bool', default: false },
@@ -6136,7 +6136,8 @@ const SHADOW_MODAL_STYLES = `
     CONFIG.REVIEW_SEARCH_KEYWORD === 'Testbericht' ||
     CONFIG.REVIEW_SEARCH_KEYWORD === 'Testbericht - {preis} Preiseinschätzung' ||
     CONFIG.REVIEW_SEARCH_KEYWORD === 'Testbericht Erfahrungen. Ist der Preis von {preis} ein guter Deal?' ||
-    CONFIG.REVIEW_SEARCH_KEYWORD === 'Testberichte zu: [Produkt]. zum preis: {preis}. Antworte kurz mit Stärken, Schwächen und Deal-Urteil.'
+    CONFIG.REVIEW_SEARCH_KEYWORD === 'Testberichte zu: [Produkt]. zum preis: {preis}. Antworte kurz mit Stärken, Schwächen und Deal-Urteil.' ||
+    CONFIG.REVIEW_SEARCH_KEYWORD === 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
   ) {
     CONFIG.REVIEW_SEARCH_KEYWORD = DEFAULTS.REVIEW_SEARCH_KEYWORD;
   }
@@ -16928,7 +16929,7 @@ const SHADOW_MODAL_STYLES = `
           <div class="tp-settings-group">
             <label for="tp-review-keyword-input" title="Dieser Prompt wird für Karte 🌐 und Batch Einzelsuche verwendet.">Einzel-Suche Prompt (🌐 Karte &amp; Batch-Einzelsuche)</label>
             <div class="tp-prompt-row">
-              <textarea id="tp-review-keyword-input" class="tp-field-dark tp-prompt-textarea" rows="2" maxlength="500" placeholder="Suchbegriff eingeben…" spellcheck="false" autocomplete="off">Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.</textarea>
+              <textarea id="tp-review-keyword-input" class="tp-field-dark tp-prompt-textarea" rows="3" maxlength="500" placeholder="Suchbegriff eingeben…" spellcheck="false" autocomplete="off">${DEFAULTS.REVIEW_SEARCH_KEYWORD}</textarea>
               <button type="button" id="tp-review-keyword-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Suchbegriff zurücksetzen">↺ Standard</button>
             </div>
             <span class="tp-switch-desc tp-field-hint">Platzhalter: <code>[Produkt]</code> (wird sonst vorangestellt) und <code>{preis}</code> (ohne Preisdaten automatisch entfernt).</span>
@@ -23204,7 +23205,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.581';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.582';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

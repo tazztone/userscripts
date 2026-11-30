@@ -36,14 +36,14 @@ describe('tavily-search: query & normalization', () => {
       expandKeywordWithPrice('Preiseinschätzung {preis}', ''),
       'Preiseinschätzung'
     );
-    const newTemplate = 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.';
+    const newTemplate = 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.';
     assert.equal(
       expandKeywordWithPrice(newTemplate, 'CHF 13.95'),
-      'Testberichte zu: [Produkt]. Ist der Preis von CHF 13.95 ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+      'Testberichte zu: [Produkt]. Ist der Preis von CHF 13.95 ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.'
     );
     assert.equal(
       expandKeywordWithPrice(newTemplate, ''),
-      'Testberichte zu: [Produkt]. Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+      'Testberichte zu: [Produkt]. Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.'
     );
     assert.equal(
       expandKeywordWithPrice('Testberichte zu: [Produkt]. Ist {preis} ein guter Deal? Bewerte Stärken und Schwächen.', ''),
@@ -52,14 +52,14 @@ describe('tavily-search: query & normalization', () => {
   });
 
   it('formats search query with product and price tokens', () => {
-    const template = 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.';
+    const template = 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.';
     assert.equal(
       formatSearchQuery('MUSE M-272 BT', template, 'CHF 13.95'),
-      'Testberichte zu: MUSE M-272 BT. Ist der Preis von CHF 13.95 ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+      'Testberichte zu: MUSE M-272 BT. Ist der Preis von CHF 13.95 ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.'
     );
     assert.equal(
       formatSearchQuery('MUSE M-272 BT', template, ''),
-      'Testberichte zu: MUSE M-272 BT. Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+      'Testberichte zu: MUSE M-272 BT. Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.'
     );
     assert.equal(
       formatSearchQuery('MUSE M-272 BT', 'Testbericht', ''),
@@ -68,7 +68,7 @@ describe('tavily-search: query & normalization', () => {
   });
 
   it('builds query with title, keyword and price', () => {
-    const q1 = buildTavilyQuery('Roborock S8 Pro Ultra', 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.', 'CHF 899.00');
+    const q1 = buildTavilyQuery('Roborock S8 Pro Ultra', 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.', 'CHF 899.00');
     assert.ok(q1.includes('Roborock S8 Pro Ultra'));
     assert.ok(q1.includes('CHF 899.00'));
     assert.ok(q1.includes('Preis-Leistung'));

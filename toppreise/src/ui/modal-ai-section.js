@@ -136,7 +136,7 @@ export function renderReviewSection() {
         <div class="tp-settings-group">
           <label for="tp-review-keyword-input" title="Dieser Prompt wird für Karte 🌐 und Batch Einzelsuche verwendet.">Einzel-Suche Prompt (🌐 Karte &amp; Batch-Einzelsuche)</label>
           <div class="tp-prompt-row">
-            <textarea id="tp-review-keyword-input" class="tp-field-dark tp-prompt-textarea" rows="2" maxlength="500" placeholder="Suchbegriff eingeben…" spellcheck="false" autocomplete="off">Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.</textarea>
+            <textarea id="tp-review-keyword-input" class="tp-field-dark tp-prompt-textarea" rows="3" maxlength="500" placeholder="Suchbegriff eingeben…" spellcheck="false" autocomplete="off">${DEFAULTS.REVIEW_SEARCH_KEYWORD}</textarea>
             <button type="button" id="tp-review-keyword-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Suchbegriff zurücksetzen">↺ Standard</button>
           </div>
           <span class="tp-switch-desc tp-field-hint">Platzhalter: <code>[Produkt]</code> (wird sonst vorangestellt) und <code>{preis}</code> (ohne Preisdaten automatisch entfernt).</span>

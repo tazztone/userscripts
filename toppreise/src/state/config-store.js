@@ -59,7 +59,7 @@ export const SETTING_SCHEMA = {
   ENABLE_SPARKLINES: { type: 'bool', default: true },
   KEEPA_CHART_ENABLED: { type: 'bool', default: true },
   REVIEW_SEARCH_ENABLED: { type: 'bool', default: true },
-  REVIEW_SEARCH_KEYWORD: { type: 'string', default: 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.' },
+  REVIEW_SEARCH_KEYWORD: { type: 'string', default: 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.' },
   REVIEW_SEARCH_AI_MODE: { type: 'bool', default: false },
   AI_SEARCH_PROVIDER: { type: 'enum', default: 'google', allowed: ['google', 'openrouter', 'tavily'] },
   TAVILY_ENABLED: { type: 'bool', default: false },

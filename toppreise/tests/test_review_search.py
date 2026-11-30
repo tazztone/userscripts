@@ -7,11 +7,12 @@ from conftest import open_settings, seed_verified_deal
 
 def _google_url(name, keyword=None):
     query = f'{name} {keyword}' if keyword is not None else name
-    return 'https://www.google.com/search?q=' + quote(query)
+    return 'https://www.google.com/search?q=' + quote(query, safe="-_.!~*'()")
 
 
-DEFAULT_KEYWORD = 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
-DEFAULT_UNVERIFIED_QUERY = 'Testberichte zu: Nvidia GeForce RTX 4090 24GB. Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+PREVIOUS_DEFAULT_KEYWORD = 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+DEFAULT_KEYWORD = 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen auf Deutsch. Gib am Ende ein kopierbares TL;DR in einem Markdown-Codeblock (max. 700 Zeichen, ohne Links): Deal-Urteil + Marktpreis, 2–3 Pro, 1–2 Contra.'
+DEFAULT_UNVERIFIED_QUERY = DEFAULT_KEYWORD.replace('[Produkt]', 'Nvidia GeForce RTX 4090 24GB').replace('Ist der Preis von {preis} ein guter Deal? ', '')
 
 
 def test_review_icon_per_card_default(page: Page):
@@ -113,6 +114,23 @@ def test_review_legacy_ki_modus_migrates(page: Page, userscript_content):
     page.click('#tp-root >> #tp-btn-close')
 
 
+def test_review_previous_default_migrates(page: Page, userscript_content):
+    """Stored previous default prompt auto-migrates to new default with TL;DR codeblock."""
+    import json
+    page.evaluate(
+        "val => localStorage.setItem('tp_suite_v2_REVIEW_SEARCH_KEYWORD', val)",
+        json.dumps(PREVIOUS_DEFAULT_KEYWORD),
+    )
+    page.reload()
+    page.evaluate(userscript_content)
+    page.wait_for_selector('#tp-root >> #tp-settings-fab')
+    assert page.locator('#card-cheapest a.tp-review-search-btn').get_attribute('href') == \
+        _google_url(DEFAULT_UNVERIFIED_QUERY)
+    open_settings(page)
+    assert page.locator('#tp-root >> #tp-review-keyword-input').input_value() == DEFAULT_KEYWORD
+    page.click('#tp-root >> #tp-btn-close')
+
+
 def test_review_price_token_expands_when_verified(page: Page):
     """{preis} expands to the verified card price (CHF) in the search query."""
     seed_verified_deal(page)  # pid 797571, mock card price CHF 1800.00
@@ -146,8 +164,8 @@ def test_review_keyword_reset_to_default(page: Page):
     assert preview_el.inner_text() == 'Sony WH-1000XM5 Eigene Suche'
 
     page.click('#tp-root >> #tp-review-keyword-reset')
-    assert input_el.input_value() == 'Testberichte zu: [Produkt]. Ist der Preis von {preis} ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
-    assert preview_el.inner_text() == 'Testberichte zu: Sony WH-1000XM5. Ist der Preis von CHF 279.00 ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+    assert input_el.input_value() == DEFAULT_KEYWORD
+    assert preview_el.inner_text() == DEFAULT_KEYWORD.replace('[Produkt]', 'Sony WH-1000XM5').replace('{preis}', 'CHF 279.00')
     page.click('#tp-root >> #tp-btn-close')
 
 
@@ -158,8 +176,8 @@ def test_review_keyword_live_preview(page: Page):
     preview_noprice = page.locator('#tp-root >> #tp-review-keyword-preview-noprice')
     noprice_row = page.locator('#tp-root >> #tp-review-keyword-preview-noprice-row')
 
-    assert preview_price.inner_text() == 'Testberichte zu: Sony WH-1000XM5. Ist der Preis von CHF 279.00 ein guter Deal? Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
-    assert preview_noprice.inner_text() == 'Testberichte zu: Sony WH-1000XM5. Bewerte Preis-Leistung, Stärken und Schwächen kurz auf Deutsch.'
+    assert preview_price.inner_text() == DEFAULT_KEYWORD.replace('[Produkt]', 'Sony WH-1000XM5').replace('{preis}', 'CHF 279.00')
+    assert preview_noprice.inner_text() == DEFAULT_KEYWORD.replace('[Produkt]', 'Sony WH-1000XM5').replace('Ist der Preis von {preis} ein guter Deal? ', '')
     assert noprice_row.is_visible()
 
     page.fill('#tp-root >> #tp-review-keyword-input', 'Kaufberatung')
