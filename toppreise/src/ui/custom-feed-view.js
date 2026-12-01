@@ -62,6 +62,8 @@ export function ensureNavbarFeedLink() {
       if (isSearchPage()) {
         e.preventDefault();
         if (typeof location !== 'undefined') location.hash = '#tp-feed';
+      } else {
+        try { sessionStorage.setItem('tp_pending_custom_feed', '1'); } catch {}
       }
     });
     const host =

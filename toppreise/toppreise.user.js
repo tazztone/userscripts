@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.589
+// @version      2.18.590
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -92,13 +92,6 @@ const STYLES_CARDS = `
   .Plugin_Product.tp-heat-blend,
   .mixedBrowsingListProduct.tp-heat-blend {
     box-shadow: var(--tp-heat-glow, 0 2px 8px rgba(0,0,0,0.25)) !important;
-  }
-  .tp-heat-blend .product-name,
-  .tp-heat-blend .product-name a,
-  .tp-heat-blend a.product-name,
-  .tp-heat-blend .Plugin_ProductName,
-  .tp-heat-blend .Plugin_ProductName a {
-    color: #0f172a !important;
   }
   /* Fresh-deal glow (session-scoped, post-verification): outline-only so the
   heat box-shadow underneath keeps showing the deal color. "Neu" pill is a
@@ -3462,6 +3455,8 @@ const STYLES_CUSTOM_FEED = `
   #tp-nav-custom-feed {
     display: inline-flex !important;
     align-items: center !important;
+    align-self: center !important;
+    height: auto !important;
     gap: 5px !important;
     padding: 5px 11px !important;
     margin: 0 6px !important;
@@ -3587,6 +3582,16 @@ const STYLES_CUSTOM_FEED = `
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
+  }
+  .tp-sighting-badge-wrap {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    order: -1 !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px !important;
+    margin: 0 0 4px 0 !important;
   }
   .tp-sighting-badge {
     display: inline-flex !important;
@@ -23951,6 +23956,8 @@ const SHADOW_MODAL_STYLES = `
         if (isSearchPage()) {
           e.preventDefault();
           if (typeof location !== 'undefined') location.hash = '#tp-feed';
+        } else {
+          try { sessionStorage.setItem('tp_pending_custom_feed', '1'); } catch {}
         }
       });
       const host =
@@ -25488,7 +25495,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.589';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.590';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {
@@ -25547,6 +25554,12 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
     }
   }
 
+  try {
+    if (isSearchPage() && sessionStorage.getItem('tp_pending_custom_feed') === '1') {
+      sessionStorage.removeItem('tp_pending_custom_feed');
+      if (!isCustomFeedPage()) history.replaceState(null, '', location.pathname + location.search + '#tp-feed');
+    }
+  } catch {}
   initPageProfiles();
   setupUI();
   triggerProcessListings();

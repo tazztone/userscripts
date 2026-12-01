@@ -25,6 +25,8 @@ export const STYLES_CUSTOM_FEED = `
   #tp-nav-custom-feed {
     display: inline-flex !important;
     align-items: center !important;
+    align-self: center !important;
+    height: auto !important;
     gap: 5px !important;
     padding: 5px 11px !important;
     margin: 0 6px !important;
@@ -150,6 +152,16 @@ export const STYLES_CUSTOM_FEED = `
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
+  }
+  .tp-sighting-badge-wrap {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    order: -1 !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px !important;
+    margin: 0 0 4px 0 !important;
   }
   .tp-sighting-badge {
     display: inline-flex !important;
