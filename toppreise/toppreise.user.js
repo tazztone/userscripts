@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.592
+// @version      2.18.593
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3542,6 +3542,9 @@ const STYLES_CUSTOM_FEED = `
     white-space: nowrap !important;
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
   }
+  .tp-cf-btn[hidden] {
+    display: none !important;
+  }
   .tp-cf-btn:hover {
     background: rgba(15, 23, 42, 0.09) !important;
     color: var(--tp-txt, #0f172a) !important;
@@ -3755,6 +3758,19 @@ const STYLES_CUSTOM_FEED = `
     grid-template-columns: 1fr 1fr !important;
     gap: 10px !important;
   }
+  .tp-cfc-range {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  .tp-cfc-range .tp-cfc-input {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+  }
+  .tp-cfc-range-sep {
+    color: var(--tp-mut, #64748b) !important;
+    font-weight: 600 !important;
+  }
   .tp-cfc-chips {
     display: flex !important;
     flex-wrap: wrap !important;
@@ -3880,6 +3896,12 @@ const STYLES_CUSTOM_FEED = `
     align-items: center !important;
     padding: 10px 16px !important;
     border-top: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
+    gap: 8px !important;
+  }
+  .tp-cfc-foot-left {
+    display: inline-flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
     gap: 8px !important;
   }
   .tp-cf-empty {
@@ -5572,6 +5594,8 @@ const SHADOW_MODAL_STYLES = `
     '1': Object.freeze({ code: '1', key: 'low', label: 'niedrig', badge: 'Niedrig' })
   });
 
+  const PRICE_RATING_ORDER = Object.freeze(['4', '2', '3', '1']);
+
   const AVAILABILITY_OPTIONS = Object.freeze([
     { value: '', label: 'Alle' },
     { value: '1', label: 'ab Lager' },
@@ -5631,6 +5655,19 @@ const SHADOW_MODAL_STYLES = `
     pagesPerSource: 2
   });
 
+  function parseDealerId(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    const sfhMatch = s.match(/(?:^|[?&+=%]|2b)d~([0-9]+(?:\.[0-9]+)*)/i);
+    if (sfhMatch) return sfhMatch[1].slice(0, 40);
+    const shopMatch = s.match(/-d(\d+)(?:[/?#]|$)/i);
+    if (shopMatch) return shopMatch[1].slice(0, 40);
+    if (/^\d+(?:[.,;\s]+\d+)*$/.test(s)) {
+      return s.replace(/[.,;\s]+/g, '.').slice(0, 40);
+    }
+    return '';
+  }
+
   function normalizeCatId(raw) {
     const s = String(raw ?? '').trim();
     if (!s) return '';
@@ -5658,7 +5695,7 @@ const SHADOW_MODAL_STYLES = `
     const availability = availAllowed.has(String(src.availability ?? '')) ? String(src.availability ?? '') : '1';
     const minYearNum = parseInt(src.minYear, 10);
     const minYear = Number.isFinite(minYearNum) && minYearNum >= 2000 && minYearNum <= 2035 ? minYearNum : 0;
-    const dealerId = String(src.dealerId ?? '').replace(/[^0-9.]/g, '').slice(0, 40);
+    const dealerId = parseDealerId(src.dealerId);
     const sortAllowed = new Set(['rd', 'od', 'td', 'va', 'pa', 'pd']);
     const sourceSort = sortAllowed.has(String(src.sourceSort || '')) ? String(src.sourceSort) : 'rd';
     const pagesNum = parseInt(src.pagesPerSource, 10);
@@ -23821,7 +23858,7 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
-  function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, onDelete } = {}) {
+  function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, onDelete, onCreateNew } = {}) {
     if (typeof document === 'undefined') return null;
     closeCustomFeedConfig();
 
@@ -23833,9 +23870,9 @@ const SHADOW_MODAL_STYLES = `
     const dlg = document.createElement('dialog');
     dlg.id = CONFIG_DIALOG_ID;
 
-    const ratingChecks = Object.values(PRICE_RATING_SOURCES).map(r => {
+    const ratingChecks = PRICE_RATING_ORDER.map(code => PRICE_RATING_SOURCES[code]).filter(Boolean).map(r => {
       const checked = prof.ratings.includes(r.code) ? 'checked' : '';
-      return `<label class="tp-cfc-chip"><input type="checkbox" name="tp-cfc-rating" value="${r.code}" ${checked}> ${escHtml(r.label)}</label>`;
+      return `<label class="tp-cfc-chip"><input type="checkbox" name="tp-cfc-rating" value="${r.code}" ${checked}> <span>${escHtml(r.label)}</span></label>`;
     }).join('');
 
     const availOpts = AVAILABILITY_OPTIONS.map(o =>
@@ -23851,12 +23888,6 @@ const SHADOW_MODAL_STYLES = `
       return `<label class="tp-cfc-chip"><input type="checkbox" name="tp-cfc-cat" value="${c.id}" ${checked}> <span>${escHtml(c.title)}</span></label>`;
     }).join('');
 
-    const hasNonDefaultAdvanced =
-      prof.availability !== '1' ||
-      prof.minYear > 0 ||
-      !!prof.dealerId ||
-      prof.sourceSort !== 'rd' ||
-      prof.pagesPerSource !== 2;
     const ippRaw = document.querySelector('.f_PaginationItemsPerPage_NoOfItems')?.value;
     const ippVal = parseInt(ippRaw, 10);
     const showIppHint = Number.isFinite(ippVal) && ippVal > 0 && ippVal < 96;
@@ -23872,15 +23903,15 @@ const SHADOW_MODAL_STYLES = `
           <input id="tp-cfc-name" class="tp-cfc-input" type="text" maxlength="50" value="${escHtml(prof.name)}">
         </div>
         <div class="tp-cfc-field">
-          <label>Preiseinschätzung (Quellen — Doppeltreffer werden markiert)</label>
+          <label title="Mehrfach-Treffer werden auf ungeprüften Karten als Top-Treffer markiert">Deal-Quellen</label>
           <div class="tp-cfc-chips">${ratingChecks}</div>
         </div>
         <div class="tp-cfc-field">
           <label>Kategorien</label>
           <div class="tp-cfc-chips">
-            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</label>
-            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> Eigene Auswahl</label>
-            <button type="button" class="tp-cf-btn" id="tp-cfc-sync-btn" title="Ignorierte Kategorien von /neue-toppreise aktualisieren">↻ Sync</button>
+            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> <span>Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</span></label>
+            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> <span>Eigene Auswahl</span></label>
+            <button type="button" class="tp-cf-btn" id="tp-cfc-sync-btn"${prof.categoryMode === 'sync' ? '' : ' hidden'} title="Ignorierte Kategorien von /neue-toppreise aktualisieren">↻ Sync</button>
           </div>
           <div id="tp-cfc-cats-wrap" style="display:${prof.categoryMode === 'custom' ? 'flex' : 'none'};flex-direction:column;gap:6px;">
             <div class="tp-cfc-search-wrap">
@@ -23891,18 +23922,16 @@ const SHADOW_MODAL_STYLES = `
             <div class="tp-cfc-cats-grid">${catChecks}</div>
           </div>
         </div>
-        <div class="tp-cfc-grid2">
-          <div class="tp-cfc-field">
-            <label for="tp-cfc-minp">Preis ab (CHF, 0 = egal)</label>
-            <input id="tp-cfc-minp" class="tp-cfc-input" type="number" min="0" step="1" value="${prof.minPriceChf || ''}">
-          </div>
-          <div class="tp-cfc-field">
-            <label for="tp-cfc-maxp">Preis bis (CHF, 0 = egal)</label>
-            <input id="tp-cfc-maxp" class="tp-cfc-input" type="number" min="0" step="1" value="${prof.maxPriceChf || ''}">
+        <div class="tp-cfc-field">
+          <label for="tp-cfc-minp">Preis (CHF)</label>
+          <div class="tp-cfc-range">
+            <input id="tp-cfc-minp" class="tp-cfc-input" type="number" min="0" step="1" placeholder="Min" aria-label="Mindestpreis (CHF)" value="${prof.minPriceChf || ''}">
+            <span class="tp-cfc-range-sep">–</span>
+            <input id="tp-cfc-maxp" class="tp-cfc-input" type="number" min="0" step="1" placeholder="Max" aria-label="Höchstpreis (CHF)" value="${prof.maxPriceChf || ''}">
           </div>
         </div>
-        <details class="tp-cfc-advanced"${hasNonDefaultAdvanced ? ' open' : ''}>
-          <summary>Erweitert (Verfügbarkeit, Jahr, Händler, Abruf)</summary>
+        <details class="tp-cfc-advanced">
+          <summary id="tp-cfc-adv-summary">Erweitert</summary>
           <div class="tp-cfc-advanced-body">
             <div class="tp-cfc-grid2">
               <div class="tp-cfc-field">
@@ -23910,8 +23939,8 @@ const SHADOW_MODAL_STYLES = `
                 <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
               </div>
               <div class="tp-cfc-field">
-                <label for="tp-cfc-year">Gelistet ab Jahr (0 = alle)</label>
-                <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" value="${prof.minYear || ''}">
+                <label for="tp-cfc-year">Gelistet ab Jahr</label>
+                <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" placeholder="alle" value="${prof.minYear || ''}">
               </div>
             </div>
             <div class="tp-cfc-grid2">
@@ -23925,19 +23954,22 @@ const SHADOW_MODAL_STYLES = `
               </div>
             </div>
             <div class="tp-cfc-field">
-              <label for="tp-cfc-dealer">Händler-ID (optional, z.B. 2066)</label>
-              <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="40" placeholder="leer = alle Händler" value="${escHtml(prof.dealerId || '')}">
+              <label for="tp-cfc-dealer">Händler (optional)</label>
+              <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="200" placeholder="Händler-ID oder Toppreise-Link (d~…)" value="${escHtml(prof.dealerId || '')}">
             </div>
             <div class="tp-cfc-field">
-              <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> Neue & gefallene Deals nach Refresh automatisch prüfen</label>
+              <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> <span>Neue & gefallene Deals automatisch prüfen (alle Feeds)</span></label>
             </div>
             ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
           </div>
         </details>
-        <div id="tp-cfc-preview" class="tp-cfc-preview"></div>
       </form>
       <div class="tp-cfc-foot">
-        <div>${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete">🗑️ Löschen</button>' : ''}</div>
+        <div class="tp-cfc-foot-left">
+          ${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete">🗑️ Löschen</button>' : ''}
+          ${typeof onCreateNew === 'function' ? '<button type="button" class="tp-cf-btn" id="tp-cfc-new" title="Neues Feed-Profil erstellen">+ Neu</button>' : ''}
+          <span id="tp-cfc-preview" class="tp-cfc-preview"></span>
+        </div>
         <div class="tp-cf-actions">
           <button type="button" class="tp-cf-btn" id="tp-cfc-cancel">Abbrechen</button>
           <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save">💾 Speichern & laden</button>
@@ -23951,9 +23983,35 @@ const SHADOW_MODAL_STYLES = `
       const rCount = dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked').length || 1;
       const pages = Math.max(1, Math.min(4, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
       const prevEl = dlg.querySelector('#tp-cfc-preview');
-      if (prevEl) prevEl.textContent = `Abrufplan: ${rCount} Quelle(n) × ${pages} Seite(n) = ${rCount * pages} Requests`;
+      if (prevEl) {
+        prevEl.textContent = `≈ ${rCount * pages} Abrufe`;
+        prevEl.title = `${rCount} Quelle(n) × ${pages} Seite(n)`;
+      }
     };
+
+    const updateAdvancedSummary = () => {
+      const sumEl = dlg.querySelector('#tp-cfc-adv-summary');
+      if (!sumEl) return;
+      const availVal = dlg.querySelector('#tp-cfc-avail')?.value ?? '';
+      const availLabel = AVAILABILITY_OPTIONS.find(o => o.value === availVal)?.label || '';
+      const yearNum = parseInt(dlg.querySelector('#tp-cfc-year')?.value, 10);
+      const sortVal = dlg.querySelector('#tp-cfc-sort')?.value || 'rd';
+      const sortLabel = sortVal !== 'rd' ? (SOURCE_SORT_OPTIONS.find(o => o.value === sortVal)?.label || '') : '';
+      const pages = Math.max(1, Math.min(4, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
+      const dealerParsed = parseDealerId(dlg.querySelector('#tp-cfc-dealer')?.value || '');
+      const parts = [
+        'Erweitert',
+        availLabel || null,
+        Number.isFinite(yearNum) && yearNum >= 2000 ? `ab ${yearNum}` : null,
+        sortLabel || null,
+        `${pages} ${pages === 1 ? 'Seite' : 'Seiten'}`,
+        dealerParsed ? `Händler ${dealerParsed}` : null
+      ].filter(Boolean);
+      sumEl.textContent = parts.join(' · ');
+    };
+
     updatePreview();
+    updateAdvancedSummary();
 
     const renderSelectedSubcatChips = () => {
       const chipsEl = dlg.querySelector('#tp-cfc-selected-subcats');
@@ -24042,12 +24100,20 @@ const SHADOW_MODAL_STYLES = `
 
     dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {
       radio.addEventListener('change', () => {
+        const isCustom = radio.value === 'custom' && radio.checked;
         const wrap = dlg.querySelector('#tp-cfc-cats-wrap');
-        if (wrap) wrap.style.display = radio.value === 'custom' && radio.checked ? 'flex' : 'none';
+        if (wrap) wrap.style.display = isCustom ? 'flex' : 'none';
+        const syncBtn = dlg.querySelector('#tp-cfc-sync-btn');
+        if (syncBtn) syncBtn.hidden = isCustom;
       });
     });
     dlg.querySelectorAll('input[name="tp-cfc-rating"], #tp-cfc-pages').forEach(el => {
       el.addEventListener('change', updatePreview);
+      el.addEventListener('input', updatePreview);
+    });
+    dlg.querySelectorAll('#tp-cfc-avail, #tp-cfc-year, #tp-cfc-sort, #tp-cfc-pages, #tp-cfc-dealer').forEach(el => {
+      el.addEventListener('change', updateAdvancedSummary);
+      el.addEventListener('input', updateAdvancedSummary);
     });
 
     dlg.querySelector('#tp-cfc-sync-btn')?.addEventListener('click', async () => {
@@ -24070,6 +24136,10 @@ const SHADOW_MODAL_STYLES = `
     dlg.querySelector('#tp-cfc-delete')?.addEventListener('click', () => {
       closeCustomFeedConfig();
       onDelete?.(prof.id);
+    });
+    dlg.querySelector('#tp-cfc-new')?.addEventListener('click', () => {
+      closeCustomFeedConfig();
+      onCreateNew?.();
     });
     dlg.querySelector('#tp-cfc-save')?.addEventListener('click', () => {
       const ratings = Array.from(dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked')).map(el => el.value);
@@ -24124,24 +24194,51 @@ const SHADOW_MODAL_STYLES = `
   let currentSnapshot = null;
   let autoVerifyCallback = null;
   let savedDocumentTitle = null;
+  let unloadListenerBound = false;
 
-  function markPendingCustomFeed() {
-    try { sessionStorage.setItem(PENDING_FEED_KEY, String(Date.now())); } catch {}
+  function markPendingCustomFeed(opts = {}) {
+    try {
+      const path = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
+      sessionStorage.setItem(PENDING_FEED_KEY, JSON.stringify({
+        ts: Date.now(),
+        reloadOnly: Boolean(opts?.reloadOnly),
+        path
+      }));
+    } catch {}
   }
 
   function clearPendingCustomFeed() {
     try { sessionStorage.removeItem(PENDING_FEED_KEY); } catch {}
   }
 
-  function isPendingCustomFeedFresh(now = Date.now()) {
+  function isPendingCustomFeedFresh(now = Date.now(), navTypeOverride = null) {
     try {
       const raw = sessionStorage.getItem(PENDING_FEED_KEY);
       if (!raw) return false;
-      const ts = Number(raw);
-      if (Number.isFinite(ts) && ts > 0 && now - ts >= 0 && now - ts <= PENDING_FEED_TTL_MS) {
-        return true;
+      let ts = 0;
+      let reloadOnly = false;
+      let savedPath = '';
+      if (raw.startsWith('{')) {
+        const parsed = JSON.parse(raw);
+        ts = Number(parsed?.ts);
+        reloadOnly = Boolean(parsed?.reloadOnly);
+        savedPath = String(parsed?.path || '');
+      } else {
+        ts = Number(raw);
       }
-      sessionStorage.removeItem(PENDING_FEED_KEY);
+      if (!Number.isFinite(ts) || ts <= 0 || now - ts < 0 || now - ts > PENDING_FEED_TTL_MS) {
+        sessionStorage.removeItem(PENDING_FEED_KEY);
+        return false;
+      }
+      if (reloadOnly) {
+        const currentPath = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
+        if (savedPath && currentPath !== savedPath) return false;
+        const navType = navTypeOverride ?? (typeof performance !== 'undefined'
+          ? performance.getEntriesByType?.('navigation')?.[0]?.type
+          : null);
+        if (navType && navType !== 'reload') return false;
+      }
+      return true;
     } catch {}
     return false;
   }
@@ -24249,12 +24346,14 @@ const SHADOW_MODAL_STYLES = `
     const seenHtml = counts.seen > 0
       ? `<button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen">${counts.seen} Gesehen</button>`
       : `<span class="tp-cf-stat-seen">0 Gesehen</span>`;
+    const updatedHtml = isStale
+      ? `<button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren">${updatedText}</button>`
+      : `<span>${updatedText}</span>`;
 
     header.innerHTML = `
       <div class="tp-cf-left">
         ${profileControlHtml}
         <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
-        <button type="button" class="tp-cf-btn" id="tp-cf-add-btn" title="Neues Feed-Profil erstellen">+</button>
       </div>
       <div class="tp-cf-status">
         <span class="tp-cf-stat-new">${counts.fresh} Neu</span>
@@ -24263,7 +24362,7 @@ const SHADOW_MODAL_STYLES = `
         <span>·</span>
         ${seenHtml}
         <span>·</span>
-        <span class="${isStale ? 'tp-cf-stat-stale' : ''}"${isStale ? ' title="Feed-Daten sind älter als 6 Stunden – Aktualisieren empfohlen"' : ''}>${updatedText}</span>
+        ${updatedHtml}
       </div>
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
@@ -24281,7 +24380,11 @@ const SHADOW_MODAL_STYLES = `
     header.querySelector('#tp-cf-jump-seen')?.addEventListener('click', () => {
       document.getElementById('tp-custom-feed-seen-sep')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
-    header.querySelector('#tp-cf-add-btn')?.addEventListener('click', () => {
+    header.querySelector('#tp-cf-stale-refresh')?.addEventListener('click', () => {
+      triggerCustomFeedRefresh();
+    });
+
+    const openCreateProfileDialog = () => {
       const nextProf = normalizeFeedProfile({
         ...DEFAULT_FEED_PROFILE,
         id: `feed_${Date.now().toString(36)}`,
@@ -24295,10 +24398,12 @@ const SHADOW_MODAL_STYLES = `
           triggerCustomFeedRefresh();
         }
       });
-    });
+    };
+
     header.querySelector('#tp-cf-cfg-btn')?.addEventListener('click', () => {
       openCustomFeedConfig(active, {
         canDelete: profiles.length > 1,
+        onCreateNew: openCreateProfileDialog,
         onSave: saved => {
           const nextList = profiles.map(p => (p.id === saved.id ? saved : p));
           saveFeedProfiles(nextList, saved.id);
@@ -24450,6 +24555,13 @@ const SHADOW_MODAL_STYLES = `
       } else {
         host.appendChild(listWrap);
       }
+    }
+
+    if (!unloadListenerBound && typeof window !== 'undefined') {
+      unloadListenerBound = true;
+      window.addEventListener('beforeunload', () => {
+        if (isCustomFeedPage()) markPendingCustomFeed({ reloadOnly: true });
+      });
     }
 
     setSightingsChangeListener(() => {
@@ -25753,7 +25865,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.592';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.593';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

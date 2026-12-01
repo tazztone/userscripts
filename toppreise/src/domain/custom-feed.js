@@ -12,6 +12,8 @@ export const PRICE_RATING_SOURCES = Object.freeze({
   '1': Object.freeze({ code: '1', key: 'low', label: 'niedrig', badge: 'Niedrig' })
 });
 
+export const PRICE_RATING_ORDER = Object.freeze(['4', '2', '3', '1']);
+
 export const AVAILABILITY_OPTIONS = Object.freeze([
   { value: '', label: 'Alle' },
   { value: '1', label: 'ab Lager' },
@@ -71,6 +73,19 @@ export const DEFAULT_FEED_PROFILE = Object.freeze({
   pagesPerSource: 2
 });
 
+export function parseDealerId(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  const sfhMatch = s.match(/(?:^|[?&+=%]|2b)d~([0-9]+(?:\.[0-9]+)*)/i);
+  if (sfhMatch) return sfhMatch[1].slice(0, 40);
+  const shopMatch = s.match(/-d(\d+)(?:[/?#]|$)/i);
+  if (shopMatch) return shopMatch[1].slice(0, 40);
+  if (/^\d+(?:[.,;\s]+\d+)*$/.test(s)) {
+    return s.replace(/[.,;\s]+/g, '.').slice(0, 40);
+  }
+  return '';
+}
+
 export function normalizeCatId(raw) {
   const s = String(raw ?? '').trim();
   if (!s) return '';
@@ -98,7 +113,7 @@ export function normalizeFeedProfile(raw = {}) {
   const availability = availAllowed.has(String(src.availability ?? '')) ? String(src.availability ?? '') : '1';
   const minYearNum = parseInt(src.minYear, 10);
   const minYear = Number.isFinite(minYearNum) && minYearNum >= 2000 && minYearNum <= 2035 ? minYearNum : 0;
-  const dealerId = String(src.dealerId ?? '').replace(/[^0-9.]/g, '').slice(0, 40);
+  const dealerId = parseDealerId(src.dealerId);
   const sortAllowed = new Set(['rd', 'od', 'td', 'va', 'pa', 'pd']);
   const sourceSort = sortAllowed.has(String(src.sourceSort || '')) ? String(src.sourceSort) : 'rd';
   const pagesNum = parseInt(src.pagesPerSource, 10);

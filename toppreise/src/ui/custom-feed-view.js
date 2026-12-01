@@ -31,24 +31,51 @@ let nativeListHiddenByUs = null;
 let currentSnapshot = null;
 let autoVerifyCallback = null;
 let savedDocumentTitle = null;
+let unloadListenerBound = false;
 
-export function markPendingCustomFeed() {
-  try { sessionStorage.setItem(PENDING_FEED_KEY, String(Date.now())); } catch {}
+export function markPendingCustomFeed(opts = {}) {
+  try {
+    const path = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
+    sessionStorage.setItem(PENDING_FEED_KEY, JSON.stringify({
+      ts: Date.now(),
+      reloadOnly: Boolean(opts?.reloadOnly),
+      path
+    }));
+  } catch {}
 }
 
 export function clearPendingCustomFeed() {
   try { sessionStorage.removeItem(PENDING_FEED_KEY); } catch {}
 }
 
-export function isPendingCustomFeedFresh(now = Date.now()) {
+export function isPendingCustomFeedFresh(now = Date.now(), navTypeOverride = null) {
   try {
     const raw = sessionStorage.getItem(PENDING_FEED_KEY);
     if (!raw) return false;
-    const ts = Number(raw);
-    if (Number.isFinite(ts) && ts > 0 && now - ts >= 0 && now - ts <= PENDING_FEED_TTL_MS) {
-      return true;
+    let ts = 0;
+    let reloadOnly = false;
+    let savedPath = '';
+    if (raw.startsWith('{')) {
+      const parsed = JSON.parse(raw);
+      ts = Number(parsed?.ts);
+      reloadOnly = Boolean(parsed?.reloadOnly);
+      savedPath = String(parsed?.path || '');
+    } else {
+      ts = Number(raw);
     }
-    sessionStorage.removeItem(PENDING_FEED_KEY);
+    if (!Number.isFinite(ts) || ts <= 0 || now - ts < 0 || now - ts > PENDING_FEED_TTL_MS) {
+      sessionStorage.removeItem(PENDING_FEED_KEY);
+      return false;
+    }
+    if (reloadOnly) {
+      const currentPath = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
+      if (savedPath && currentPath !== savedPath) return false;
+      const navType = navTypeOverride ?? (typeof performance !== 'undefined'
+        ? performance.getEntriesByType?.('navigation')?.[0]?.type
+        : null);
+      if (navType && navType !== 'reload') return false;
+    }
+    return true;
   } catch {}
   return false;
 }
@@ -156,12 +183,14 @@ export function renderCustomFeedHeader(progress = null) {
   const seenHtml = counts.seen > 0
     ? `<button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen">${counts.seen} Gesehen</button>`
     : `<span class="tp-cf-stat-seen">0 Gesehen</span>`;
+  const updatedHtml = isStale
+    ? `<button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren">${updatedText}</button>`
+    : `<span>${updatedText}</span>`;
 
   header.innerHTML = `
     <div class="tp-cf-left">
       ${profileControlHtml}
       <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
-      <button type="button" class="tp-cf-btn" id="tp-cf-add-btn" title="Neues Feed-Profil erstellen">+</button>
     </div>
     <div class="tp-cf-status">
       <span class="tp-cf-stat-new">${counts.fresh} Neu</span>
@@ -170,7 +199,7 @@ export function renderCustomFeedHeader(progress = null) {
       <span>·</span>
       ${seenHtml}
       <span>·</span>
-      <span class="${isStale ? 'tp-cf-stat-stale' : ''}"${isStale ? ' title="Feed-Daten sind älter als 6 Stunden – Aktualisieren empfohlen"' : ''}>${updatedText}</span>
+      ${updatedHtml}
     </div>
     <div class="tp-cf-actions">
       <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
@@ -188,7 +217,11 @@ export function renderCustomFeedHeader(progress = null) {
   header.querySelector('#tp-cf-jump-seen')?.addEventListener('click', () => {
     document.getElementById('tp-custom-feed-seen-sep')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
-  header.querySelector('#tp-cf-add-btn')?.addEventListener('click', () => {
+  header.querySelector('#tp-cf-stale-refresh')?.addEventListener('click', () => {
+    triggerCustomFeedRefresh();
+  });
+
+  const openCreateProfileDialog = () => {
     const nextProf = normalizeFeedProfile({
       ...DEFAULT_FEED_PROFILE,
       id: `feed_${Date.now().toString(36)}`,
@@ -202,10 +235,12 @@ export function renderCustomFeedHeader(progress = null) {
         triggerCustomFeedRefresh();
       }
     });
-  });
+  };
+
   header.querySelector('#tp-cf-cfg-btn')?.addEventListener('click', () => {
     openCustomFeedConfig(active, {
       canDelete: profiles.length > 1,
+      onCreateNew: openCreateProfileDialog,
       onSave: saved => {
         const nextList = profiles.map(p => (p.id === saved.id ? saved : p));
         saveFeedProfiles(nextList, saved.id);
@@ -357,6 +392,13 @@ export function mountCustomFeedView() {
     } else {
       host.appendChild(listWrap);
     }
+  }
+
+  if (!unloadListenerBound && typeof window !== 'undefined') {
+    unloadListenerBound = true;
+    window.addEventListener('beforeunload', () => {
+      if (isCustomFeedPage()) markPendingCustomFeed({ reloadOnly: true });
+    });
   }
 
   setSightingsChangeListener(() => {

@@ -177,8 +177,29 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
             }
         ]));
     }""")
+    # Header has no separate + button; it lives inside the config modal footer
+    assert page.locator('#tp-cf-add-btn').count() == 0
+
     page.click('#tp-cf-cfg-btn')
     page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
+    assert page.locator('#tp-cfc-new').is_visible() is True
+
+    # Rating checkboxes appear strongest-first: 4, 2, 3, 1
+    rating_order = page.evaluate("""() => Array.from(document.querySelectorAll('#tp-custom-feed-config-dialog input[name="tp-cfc-rating"]')).map(el => el.value)""")
+    assert rating_order == ['4', '2', '3', '1']
+
+    # Advanced section starts collapsed with dynamic inline summary
+    assert page.locator('.tp-cfc-advanced').get_attribute('open') is None
+    adv_summary = page.locator('#tp-cfc-adv-summary').text_content() or ''
+    assert 'ab Lager' in adv_summary and 'ab 2024' in adv_summary and '1 Seite' in adv_summary
+
+    # Sync button hidden in custom mode, visible when switching to sync mode
+    assert page.locator('#tp-cfc-sync-btn').is_visible() is False
+    page.click('input[name="tp-cfc-catmode"][value="sync"]')
+    assert page.locator('#tp-cfc-sync-btn').is_visible() is True
+    page.click('input[name="tp-cfc-catmode"][value="custom"]')
+    assert page.locator('#tp-cfc-sync-btn').is_visible() is False
+
     # Pressing Enter inside form input must NOT submit/reload page
     page.focus('#tp-cfc-name')
     page.keyboard.press('Enter')
@@ -189,14 +210,13 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_selector('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
     page.click('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
     assert page.locator('.tp-cfc-subcat-chip[data-subcat-id="c1267"]').count() == 1
-    if not page.locator('.tp-cfc-advanced').get_attribute('open') is not None:
-        page.click('.tp-cfc-advanced summary')
-    page.fill('#tp-cfc-dealer', '2066')
+    page.click('.tp-cfc-advanced summary')
+    page.fill('#tp-cfc-dealer', 'https://www.toppreise.ch/produktsuche?cpsids=c200&sfh=pr~2%2bd~2066')
     page.evaluate("() => { window.__tpSeenUrls = []; }")
     page.click('#tp-cfc-save')
     page.wait_for_function("() => window.__tpSeenUrls.length >= 2")
     saved_urls = page.evaluate("() => window.__tpSeenUrls")
-    assert all('c1267' in u and 'd~2066' in u for u in saved_urls)
+    assert all('c1267' in u and 'd~2066' in u and 'd~200' not in u for u in saved_urls)
 
     # Floating CTA hides /neue-toppreise threshold input on custom feed, keeps refresh button
     assert page.locator('#tp-floating-threshold-input').is_visible() is False
@@ -243,6 +263,16 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert sort_state2 == {"best": True, "offers": "none"}
     assert "tp-bestpreise-active" in (page.locator('#tp-bar-bestpreise-btn').get_attribute('class') or '')
     assert "tp-bestpreise-active" not in (page.locator('#tp-bar-chrono-btn').get_attribute('class') or '')
+
+    # beforeunload on #tp-feed stores reloadOnly pending marker with path, and does NOT hijack ?q= search
+    pending_raw = page.evaluate("""() => {
+        window.dispatchEvent(new Event('beforeunload'));
+        return sessionStorage.getItem('tp_pending_custom_feed');
+    }""")
+    assert pending_raw is not None
+    pending_info = page.evaluate("(raw) => JSON.parse(raw)", pending_raw)
+    assert pending_info["reloadOnly"] is True
+    assert "path" in pending_info
 
     # Clicking active navbar pill toggles out of #tp-feed cleanly
     page.click('#tp-nav-custom-feed')

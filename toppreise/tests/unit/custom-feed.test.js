@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  PRICE_RATING_ORDER,
   STATIC_ROOT_CATEGORIES,
+  parseDealerId,
   normalizeFeedProfile,
   resolveFeedCategories,
   buildProduktsucheUrl,
@@ -105,6 +107,17 @@ test('normalizeFeedProfile swaps inverted minPriceChf > maxPriceChf and STATIC_R
   assert.equal(byId.get('c651'), 'Auto & Motorrad');
   assert.equal(byId.get('c650'), 'Haus & Garten');
   assert.equal(byId.get('c644'), 'Haushalt & Küche');
+});
+
+test('PRICE_RATING_ORDER puts strongest signals first and parseDealerId extracts IDs from URLs or plain input', () => {
+  assert.deepEqual(PRICE_RATING_ORDER, ['4', '2', '3', '1']);
+  assert.equal(parseDealerId('2066'), '2066');
+  assert.equal(parseDealerId('2066, 2100'), '2066.2100');
+  assert.equal(parseDealerId('https://www.toppreise.ch/produktsuche?cpsids=c200&sfh=pr~2%2bd~2066'), '2066');
+  assert.equal(parseDealerId('https://www.toppreise.ch/produktsuche?sfh=d~2066.2100'), '2066.2100');
+  assert.equal(parseDealerId('https://www.toppreise.ch/shops/Digitec-d2066'), '2066');
+  assert.equal(parseDealerId('https://www.toppreise.ch/produktsuche?cpsids=c200'), '');
+  assert.equal(normalizeFeedProfile({ dealerId: 'https://www.toppreise.ch/produktsuche?cpsids=c200&sfh=pr~2%2bd~2066' }).dealerId, '2066');
 });
 
 test('resolveFeedCategories: custom mode passes explicit whitelist', () => {

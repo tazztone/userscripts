@@ -112,6 +112,9 @@ export const STYLES_CUSTOM_FEED = `
     white-space: nowrap !important;
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
   }
+  .tp-cf-btn[hidden] {
+    display: none !important;
+  }
   .tp-cf-btn:hover {
     background: rgba(15, 23, 42, 0.09) !important;
     color: var(--tp-txt, #0f172a) !important;
@@ -325,6 +328,19 @@ export const STYLES_CUSTOM_FEED = `
     grid-template-columns: 1fr 1fr !important;
     gap: 10px !important;
   }
+  .tp-cfc-range {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  .tp-cfc-range .tp-cfc-input {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+  }
+  .tp-cfc-range-sep {
+    color: var(--tp-mut, #64748b) !important;
+    font-weight: 600 !important;
+  }
   .tp-cfc-chips {
     display: flex !important;
     flex-wrap: wrap !important;
@@ -450,6 +466,12 @@ export const STYLES_CUSTOM_FEED = `
     align-items: center !important;
     padding: 10px 16px !important;
     border-top: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
+    gap: 8px !important;
+  }
+  .tp-cfc-foot-left {
+    display: inline-flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
     gap: 8px !important;
   }
   .tp-cf-empty {
