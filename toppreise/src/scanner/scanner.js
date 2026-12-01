@@ -245,7 +245,7 @@ export async function runProductScanner(options = {}) {
     if (!elig?.canScan) continue;
 
     const discount = cd.discountVal ?? 0;
-    if (filterFn && !filterFn({ pid: cd.pid, card, discount })) continue;
+    if (filterFn && !filterFn({ pid: cd.pid, card, discount, cardPrice: cd.cardPrice })) continue;
 
     seenTargets.add(targetKey);
     targets.push({ pid: cd.pid, card, discount });

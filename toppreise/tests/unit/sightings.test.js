@@ -51,6 +51,35 @@ test('sightings: records new deals, marks seen, and resurfaces on price drop', (
   clearSightings();
 });
 
+test('sightings: ignores price flicker and shipping-basis mismatch, drops on true new low', () => {
+  clearSightings();
+  const t0 = 1_700_000_000_000;
+
+  recordFeedSightings([{ pid: '2001', price: 100.0, sources: ['2'] }], t0, 's');
+  markSightingsSeen(['2001'], t0 + 1000);
+  assert.equal(classifySighting('2001', 100.0), 'seen');
+
+  // Price bounces up to 105 then back to 100 -> must stay seen (not dropped)
+  recordFeedSightings([{ pid: '2001', price: 105.0, sources: ['2'] }], t0 + 2000, 's');
+  const bounce = recordFeedSightings([{ pid: '2001', price: 100.0, sources: ['2'] }], t0 + 3000, 's');
+  assert.equal(bounce.droppedCount, 0);
+  assert.equal(bounce.seenCount, 1);
+  assert.equal(classifySighting('2001', 100.0), 'seen');
+
+  // Toggling shipping off ('p') reports CHF 92 -> must NOT falsely drop an 's' sighting
+  const mismatch = recordFeedSightings([{ pid: '2001', price: 92.0, sources: ['2'] }], t0 + 4000, 'p');
+  assert.equal(mismatch.droppedCount, 0);
+  assert.equal(mismatch.seenCount, 1);
+  assert.equal(classifySighting('2001', 100.0), 'seen');
+
+  // True drop below seenPrice on matching basis ('s') -> resurfaces as dropped
+  const realDrop = recordFeedSightings([{ pid: '2001', price: 89.0, sources: ['2'] }], t0 + 5000, 's');
+  assert.equal(realDrop.droppedCount, 1);
+  assert.equal(classifySighting('2001', 89.0), 'dropped');
+  assert.equal(getSighting('2001').prevPrice, 100.0);
+  clearSightings();
+});
+
 test('sightings: formatRelativeAge renders compact German labels', () => {
   const now = 1_700_000_000_000;
   assert.equal(formatRelativeAge(now - 30_000, now), 'gerade eben');

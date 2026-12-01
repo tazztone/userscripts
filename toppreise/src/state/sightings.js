@@ -4,9 +4,10 @@
  * Synchronous RAM Map backed asynchronously by IndexedDB (fallback: localStorage).
  */
 
-import { IDB_STORES, isIdbAvailable, idbGetAll, idbPut, idbClear, idbPrune } from './idb.js';
+import { IDB_STORES, isIdbAvailable, idbGetAll, idbPutBatch, idbClear, idbPrune } from './idb.js';
 
 export const SIGHTINGS_LS_KEY = 'tp_sightings_v1';
+const SIGHTINGS_BC_NAME = 'tp_suite_sightings_v1';
 const SIGHTINGS_MAX_AGE_MS = 90 * 86400000;
 const SIGHTINGS_MAX_IDB_ITEMS = 10000;
 const SIGHTINGS_MAX_LS_ITEMS = 500;
@@ -14,6 +15,35 @@ const SIGHTINGS_MAX_LS_ITEMS = 500;
 export const sightingsMap = new Map();
 let sightingsHydrated = false;
 let sightingsChangeListener = null;
+let sightingsChannel = null;
+
+function getSightingsChannel() {
+  if (sightingsChannel) return sightingsChannel;
+  try {
+    const BC = typeof window !== 'undefined' ? globalThis.BroadcastChannel : null;
+    if (typeof BC === 'function') {
+      sightingsChannel = new BC(SIGHTINGS_BC_NAME);
+      sightingsChannel.onmessage = ev => {
+        const msg = ev?.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'clear') {
+          sightingsMap.clear();
+          try { sightingsChangeListener?.(); } catch {}
+        } else if (msg.type === 'upsert' && Array.isArray(msg.records)) {
+          for (const rec of msg.records) {
+            if (rec?.pid) sightingsMap.set(String(rec.pid), { ...rec, pid: String(rec.pid) });
+          }
+          try { sightingsChangeListener?.(); } catch {}
+        }
+      };
+    }
+  } catch {}
+  return sightingsChannel;
+}
+
+function broadcastSightings(msg) {
+  try { getSightingsChannel()?.postMessage(msg); } catch {}
+}
 
 export function setSightingsChangeListener(fn) {
   sightingsChangeListener = typeof fn === 'function' ? fn : null;
@@ -92,7 +122,7 @@ export function classifySighting(pid, currentPrice = 0) {
   return 'new';
 }
 
-export function recordFeedSightings(entries, now = Date.now()) {
+export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') {
   let freshCount = 0;
   let droppedCount = 0;
   let seenCount = 0;
@@ -104,6 +134,7 @@ export function recordFeedSightings(entries, now = Date.now()) {
     const pid = item?.pid ? String(item.pid) : '';
     if (!pid) continue;
     const price = Number(item.price) > 0 ? Number(item.price) : 0;
+    const entryBasis = String(item.priceBasis || priceBasis || '');
     const incomingSources = Array.isArray(item.sources) ? item.sources.map(String) : [];
     const prev = sightingsMap.get(pid);
     if (!prev) {
@@ -115,6 +146,8 @@ export function recordFeedSightings(entries, now = Date.now()) {
         lastPrice: price,
         minPrice: price,
         seenAt: 0,
+        seenPrice: 0,
+        priceBasis: entryBasis,
         lastDropAt: 0,
         prevPrice: null,
         sources: Array.from(new Set(incomingSources))
@@ -125,19 +158,25 @@ export function recordFeedSightings(entries, now = Date.now()) {
     } else {
       const mergedSources = Array.from(new Set([...(prev.sources || []), ...incomingSources]));
       const next = { ...prev, lastSeen: now, sources: mergedSources };
-      if (price > 0 && prev.lastPrice > 0 && price < prev.lastPrice - 0.005) {
-        next.prevPrice = prev.lastPrice;
+      const basisMatches = !entryBasis || !prev.priceBasis || entryBasis === prev.priceBasis;
+      const refCandidates = [prev.seenPrice, prev.minPrice, prev.lastPrice].filter(v => Number(v) > 0);
+      const refPrice = refCandidates.length ? Math.min(...refCandidates) : 0;
+      if (basisMatches && price > 0 && refPrice > 0 && price < refPrice - 0.005) {
+        next.prevPrice = prev.seenPrice > 0 ? prev.seenPrice : prev.lastPrice;
         next.lastDropAt = now;
         next.lastPrice = price;
         next.minPrice = prev.minPrice > 0 ? Math.min(prev.minPrice, price) : price;
         next.seenAt = 0;
+        if (entryBasis) next.priceBasis = entryBasis;
         droppedCount++;
       } else {
-        if (price > 0) {
+        if (basisMatches && price > 0) {
           next.lastPrice = price;
           if (!next.minPrice || price < next.minPrice) next.minPrice = price;
+          if (!prev.priceBasis && entryBasis) next.priceBasis = entryBasis;
         }
-        const st = classifySighting(pid, price);
+        const evalPrice = basisMatches ? price : (prev.lastPrice || 0);
+        const st = classifySighting(pid, evalPrice);
         if (st === 'seen') seenCount++;
         else if (st === 'dropped') droppedCount++;
         else freshCount++;
@@ -148,10 +187,11 @@ export function recordFeedSightings(entries, now = Date.now()) {
   }
   if (changed.length) {
     if (isIdbAvailable()) {
-      for (const rec of changed) idbPut(IDB_STORES.SIGHTINGS, rec);
+      idbPutBatch(IDB_STORES.SIGHTINGS, changed);
     } else {
       writeLsSightings();
     }
+    broadcastSightings({ type: 'upsert', records: changed });
   }
   return { freshCount, droppedCount, seenCount };
 }
@@ -165,17 +205,22 @@ export function markSightingsSeen(pids = null, now = Date.now()) {
     if (!rec) continue;
     const latestEvent = Math.max(rec.firstSeen || 0, rec.lastDropAt || 0);
     if (rec.seenAt >= latestEvent && rec.seenAt > 0) continue;
-    const next = { ...rec, seenAt: now };
+    const next = {
+      ...rec,
+      seenAt: now,
+      seenPrice: rec.lastPrice > 0 ? rec.lastPrice : (rec.seenPrice || rec.minPrice || 0)
+    };
     sightingsMap.set(pid, next);
     changed.push(next);
     marked++;
   }
   if (changed.length) {
     if (isIdbAvailable()) {
-      for (const rec of changed) idbPut(IDB_STORES.SIGHTINGS, rec);
+      idbPutBatch(IDB_STORES.SIGHTINGS, changed);
     } else {
       writeLsSightings();
     }
+    broadcastSightings({ type: 'upsert', records: changed });
     try { sightingsChangeListener?.(); } catch {}
   }
   return marked;
@@ -193,6 +238,7 @@ export function clearSightings() {
       window.localStorage.removeItem(SIGHTINGS_LS_KEY);
     }
   } catch {}
+  broadcastSightings({ type: 'clear' });
   try { sightingsChangeListener?.(); } catch {}
   return count;
 }

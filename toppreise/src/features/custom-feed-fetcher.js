@@ -14,6 +14,7 @@ import {
 } from '../domain/custom-feed.js';
 import { extractCanonicalPrice } from '../domain/price.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
+import { isShippingPriceActive } from '../page/adapter.js';
 import { sanitizeImportedNode } from '../page/sanitize.js';
 import {
   getCachedCategoryTree,
@@ -221,8 +222,11 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
     }
 
     const merged = mergeFetchedCards(batches);
+    const priceBasis = isShippingPriceActive() ? 's' : 'p';
     const sightingsSummary = recordFeedSightings(
-      merged.map(it => ({ pid: it.pid, price: it.price, sources: it.sources }))
+      merged.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+      Date.now(),
+      priceBasis
     );
 
     const snapshot = {

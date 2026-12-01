@@ -16,7 +16,7 @@ import { showToast } from '../toast.js';
 import { renderSparkline, openSparklinePopout } from '../sparkline.js';
 import { getCardSortableUnit } from '../../page/sort.js';
 import { openTabUrl } from '../../utils/common.js';
-import { isShippingPriceActive, scheduleProcessListings, triggerProcessListings } from '../../page/adapter.js';
+import { isShippingPriceActive, isCustomFeedPage, scheduleProcessListings, triggerProcessListings } from '../../page/adapter.js';
 import { scanState } from '../../state/store.js';
 import { getSighting, classifySighting, markSightingsSeen, formatRelativeAge } from '../../state/sightings.js';
 import { startBatchCheck } from '../floating-cta.js';
@@ -295,11 +295,15 @@ export function renderEmptyState(cards, counts) {
 function renderSightingBadge(ctx) {
   const { card, pid, cardPrice, stats } = ctx;
   if (!card || !pid) return;
+  const existing = card.querySelector('.tp-sighting-badge-wrap');
+  if (!isCustomFeedPage()) {
+    existing?.remove();
+    return;
+  }
   const rec = getSighting(pid);
   const isDouble = card.dataset?.tpFeedDoubleHit === '1';
   const verified = hasUsablePriceStats(stats);
   const showDouble = isDouble && !verified;
-  const existing = card.querySelector('.tp-sighting-badge-wrap');
   if (!rec && !showDouble) {
     existing?.remove();
     return;
