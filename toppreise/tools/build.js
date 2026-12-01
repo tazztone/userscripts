@@ -115,6 +115,7 @@ export function buildBundle() {
     'ui/badges/card-chrome.js',
     'ui/badges.js',
     'ui/toast.js',
+    'ui/duplicate-guard.js',
     'ui/diag-modal.js',
     'ui/shell.js',
     'ui/modal-template-sections.js',

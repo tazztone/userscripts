@@ -8,7 +8,7 @@ import time
 
 from playwright.sync_api import Page
 
-from conftest import open_filter_popover, seed_verified_deal
+from conftest import open_filter_popover, seed_verified_deal, SCRIPT_PATH
 
 CARD = '#card-cheapest'
 BADGE = '#card-cheapest .badge-dif'
@@ -129,3 +129,28 @@ def test_escape_blurs_negative_input(page: Page):
     assert page.evaluate("() => document.activeElement?.id") == 'tp-inline-negative-input'
     page.keyboard.press('Escape')
     assert page.evaluate("() => document.activeElement?.id") != 'tp-inline-negative-input'
+
+
+def test_duplicate_instance_aborts_and_warns_when_second_script_loads(page: Page):
+    """Re-evaluating the bundle on an already-booted page aborts cleanly and shows alert banner."""
+    with open(SCRIPT_PATH, 'r', encoding='utf-8') as f:
+        bundle = f.read()
+    page.evaluate(bundle)
+    banner = page.locator('#tp-duplicate-instance-banner')
+    banner.wait_for(state='visible')
+    assert banner.get_attribute('data-tp-duplicate-aborted') == 'true'
+    assert 'Toppreise Suite läuft doppelt' in (banner.text_content() or '')
+    banner.locator('button').click()
+    banner.wait_for(state='detached')
+
+
+def test_duplicate_instance_detects_late_conflicting_script(page: Page):
+    """A late-arriving unguarded instance overwriting #tp-root data-tp-diag triggers the warning."""
+    page.evaluate("""() => {
+        const root = document.getElementById('tp-root');
+        root.setAttribute('data-tp-diag', JSON.stringify({ version: '2.18.583' }));
+    }""")
+    banner = page.locator('#tp-duplicate-instance-banner')
+    banner.wait_for(state='visible')
+    assert banner.get_attribute('data-tp-duplicate-aborted') == 'false'
+    assert 'v2.18.583' in (banner.text_content() or '')
