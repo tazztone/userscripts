@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { isCustomFeedPage, getPageProfileType, getPageProfileLabel } from '../../src/page/adapter.js';
-import { getFeedProfiles, getActiveFeedProfile } from '../../src/ui/custom-feed-view.js';
+import { getFeedProfiles, getActiveFeedProfile, markPendingCustomFeed, isPendingCustomFeedFresh, clearPendingCustomFeed } from '../../src/ui/custom-feed-view.js';
 import { hydrateImportedImages } from '../../src/page/sanitize.js';
 
 test('adapter: detects /produktsuche#tp-feed as custom-feed profile', () => {
@@ -23,6 +23,27 @@ test('custom-feed-view: returns normalized default profile when none saved', () 
   assert.equal(profiles[0].id, 'default');
   assert.deepEqual(profiles[0].ratings, ['2', '4']);
   assert.equal(getActiveFeedProfile().id, 'default');
+});
+
+test('custom-feed-view: isPendingCustomFeedFresh enforces 15s TTL and reloadOnly navType', () => {
+  const prevStorage = globalThis.sessionStorage;
+  const map = new Map();
+  globalThis.sessionStorage = {
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: k => map.delete(k)
+  };
+  try {
+    const t0 = Date.now();
+    markPendingCustomFeed({ reloadOnly: true });
+    assert.equal(isPendingCustomFeedFresh(t0 + 10_000, 'reload'), true);
+    assert.equal(isPendingCustomFeedFresh(t0 + 10_000, 'navigate'), false);
+    assert.equal(isPendingCustomFeedFresh(t0 + 20_000, 'reload'), false);
+    clearPendingCustomFeed();
+    assert.equal(isPendingCustomFeedFresh(t0 + 1000, 'reload'), false);
+  } finally {
+    globalThis.sessionStorage = prevStorage;
+  }
 });
 
 test('hydrateImportedImages: promotes safe data-src/data-srcset, preserves data-secsrc, blocks unsafe schemes', () => {

@@ -243,6 +243,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
       return;
     }
     const tree = getCachedCategoryTree() || await loadNativeCategoryTree().catch(() => null);
+    if (!dlg.isConnected || searchInput.value.trim() !== q) return;
     const hits = searchCategoryTree(tree, q, 10);
     if (!hits.length) {
       resultsEl.innerHTML = '<div class="tp-cfc-cat-empty">Keine Kategorien gefunden</div>';
@@ -268,8 +269,9 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     const pickId = btn?.getAttribute('data-pick-id');
     if (!pickId) return;
     selectedCatIds.add(pickId);
-    const rootCb = dlg.querySelector(`input[name="tp-cfc-cat"][value="${pickId}"]`);
-    if (rootCb) rootCb.checked = true;
+    for (const cb of dlg.querySelectorAll('input[name="tp-cfc-cat"]')) {
+      if (cb.value === pickId) { cb.checked = true; break; }
+    }
     renderSelectedSubcatChips();
     if (searchInput) searchInput.value = '';
     resultsEl.innerHTML = '';

@@ -9,6 +9,7 @@ import { CONFIG, clampIntensity01 } from '../state/config.js';
 import { extractCanonicalPrice, pctRise, priceToCents, recordRefForPrice, computeSavingsChf } from '../domain/price.js';
 import { computeDealScore, getDisplayDelta, vortiefDropPct } from '../domain/deal-score.js';
 import { getCachedPriceStats, hasUsablePriceStats } from '../scanner/cache.js';
+import { isCustomFeedPage } from './adapter.js';
 
 const normalizeName = name => name ? name.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
 
@@ -36,6 +37,11 @@ export function getDistinctProductIds(el) {
 
 export function getProductCards(root = (typeof document !== 'undefined' ? document : null)) {
   if (!root || !root.querySelectorAll) return [];
+  if (typeof document !== 'undefined' && root === document && isCustomFeedPage()) {
+    const feedRoot = document.getElementById('tp-custom-feed-list');
+    if (!feedRoot) return [];
+    root = feedRoot;
+  }
   const bodyEl = root.body || (root.ownerDocument ? root.ownerDocument.body : root);
   const rawCards = Array.from(root.querySelectorAll(SELECTORS.cards.standard));
   const standardCards = rawCards.filter(c => {

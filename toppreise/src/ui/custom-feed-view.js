@@ -25,13 +25,14 @@ export const NAV_FEED_ID = 'tp-nav-custom-feed';
 export const FEED_HEADER_ID = 'tp-custom-feed-header';
 export const FEED_LIST_ID = 'tp-custom-feed-list';
 const PENDING_FEED_KEY = 'tp_pending_custom_feed';
-const PENDING_FEED_TTL_MS = 6000;
+const PENDING_FEED_TTL_MS = 15000;
 
 let nativeListHiddenByUs = null;
 let currentSnapshot = null;
 let autoVerifyCallback = null;
 let savedDocumentTitle = null;
 let unloadListenerBound = false;
+let snapshotLoadSeq = 0;
 
 export function markPendingCustomFeed(opts = {}) {
   try {
@@ -153,62 +154,35 @@ function computeStatusCounts(items) {
   return { fresh, dropped, seen, total: (items || []).length };
 }
 
-export function renderCustomFeedHeader(progress = null) {
-  if (typeof document === 'undefined') return;
-  const header = document.getElementById(FEED_HEADER_ID);
-  if (!header) return;
-  const profiles = getFeedProfiles();
-  const active = getActiveFeedProfile();
-  const counts = computeStatusCounts(currentSnapshot?.items || []);
-  const fetching = isCustomFeedFetching();
-  const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
-
-  if (isCustomFeedPage()) {
-    document.title = `✨ ${active.name} – Toppreise.ch`;
-  }
-
-  const escText = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const escAttr = s => escText(s).replace(/"/g, '&quot;');
-
-  const profileControlHtml = profiles.length > 1
-    ? `<select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil">${profiles.map(p => `<option value="${escAttr(p.id)}"${p.id === active.id ? ' selected' : ''}>✨ ${escText(p.name)}</option>`).join('')}</select>`
-    : `<span class="tp-cf-title">✨ ${escText(active.name)}</span>`;
-
-  const refreshLabel = fetching
-    ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-    : '🔄 Aktualisieren';
-
-  const STALE_MS = 6 * 3600 * 1000;
-  const isStale = !!currentSnapshot?.updatedAt && (Date.now() - currentSnapshot.updatedAt > STALE_MS);
-  const seenHtml = counts.seen > 0
-    ? `<button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen">${counts.seen} Gesehen</button>`
-    : `<span class="tp-cf-stat-seen">0 Gesehen</span>`;
-  const updatedHtml = isStale
-    ? `<button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren">${updatedText}</button>`
-    : `<span>${updatedText}</span>`;
-
+function ensureHeaderSkeleton(header) {
+  if (header.dataset.tpCfBound === '1') return;
+  header.dataset.tpCfBound = '1';
   header.innerHTML = `
     <div class="tp-cf-left">
-      ${profileControlHtml}
+      <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" hidden></select>
+      <span id="tp-cf-title" class="tp-cf-title"></span>
       <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
     </div>
     <div class="tp-cf-status">
-      <span class="tp-cf-stat-new">${counts.fresh} Neu</span>
+      <span id="tp-cf-stat-new" class="tp-cf-stat-new"></span>
       <span>·</span>
-      <span class="tp-cf-stat-drop">${counts.dropped} Gefallen</span>
+      <span id="tp-cf-stat-drop" class="tp-cf-stat-drop"></span>
       <span>·</span>
-      ${seenHtml}
+      <button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen" hidden></button>
+      <span id="tp-cf-stat-seen" class="tp-cf-stat-seen"></span>
       <span>·</span>
-      ${updatedHtml}
+      <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren" hidden></button>
+      <span id="tp-cf-updated"></span>
     </div>
     <div class="tp-cf-actions">
-      <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
+      <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
       <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle Deals als gesehen markieren">✓ Alle gesehen</button>
     </div>
   `;
 
   header.querySelector('#tp-cf-profile-select')?.addEventListener('change', e => {
     const pid = e.target?.value;
+    const active = getActiveFeedProfile();
     if (!pid || pid === active.id) return;
     cancelCustomFeedFetch();
     updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
@@ -222,15 +196,17 @@ export function renderCustomFeedHeader(progress = null) {
   });
 
   const openCreateProfileDialog = () => {
+    const freshProfiles = getFeedProfiles();
     const nextProf = normalizeFeedProfile({
       ...DEFAULT_FEED_PROFILE,
       id: `feed_${Date.now().toString(36)}`,
-      name: `Feed ${profiles.length + 1}`
+      name: `Feed ${freshProfiles.length + 1}`
     });
     openCustomFeedConfig(nextProf, {
       canDelete: false,
       onSave: saved => {
-        saveFeedProfiles([...profiles, saved], saved.id);
+        const latest = getFeedProfiles();
+        saveFeedProfiles([...latest, saved], saved.id);
         renderCustomFeedHeader();
         triggerCustomFeedRefresh();
       }
@@ -238,11 +214,14 @@ export function renderCustomFeedHeader(progress = null) {
   };
 
   header.querySelector('#tp-cf-cfg-btn')?.addEventListener('click', () => {
+    const freshProfiles = getFeedProfiles();
+    const active = getActiveFeedProfile();
     openCustomFeedConfig(active, {
-      canDelete: profiles.length > 1,
+      canDelete: freshProfiles.length > 1,
       onCreateNew: openCreateProfileDialog,
       onSave: saved => {
-        const nextList = profiles.map(p => (p.id === saved.id ? saved : p));
+        const latest = getFeedProfiles();
+        const nextList = latest.map(p => (p.id === saved.id ? saved : p));
         saveFeedProfiles(nextList, saved.id);
         renderCustomFeedHeader();
         triggerCustomFeedRefresh();
@@ -250,7 +229,8 @@ export function renderCustomFeedHeader(progress = null) {
       onDelete: delId => {
         cancelCustomFeedFetch();
         deleteCustomFeedSnapshot(delId).catch(() => {});
-        const remaining = profiles.filter(p => p.id !== delId);
+        const latest = getFeedProfiles();
+        const remaining = latest.filter(p => p.id !== delId);
         const fallback = remaining.length ? remaining : [normalizeFeedProfile(DEFAULT_FEED_PROFILE)];
         saveFeedProfiles(fallback, fallback[0].id);
         loadActiveProfileSnapshot();
@@ -275,6 +255,96 @@ export function renderCustomFeedHeader(progress = null) {
   });
 }
 
+export function renderCustomFeedHeader(progress = null) {
+  if (typeof document === 'undefined') return;
+  const header = document.getElementById(FEED_HEADER_ID);
+  if (!header) return;
+  ensureHeaderSkeleton(header);
+
+  const profiles = getFeedProfiles();
+  const active = getActiveFeedProfile();
+  const counts = computeStatusCounts(currentSnapshot?.items || []);
+  const fetching = isCustomFeedFetching();
+  const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
+
+  if (isCustomFeedPage()) {
+    document.title = `✨ ${active.name} – Toppreise.ch`;
+  }
+
+  const selectEl = header.querySelector('#tp-cf-profile-select');
+  const titleEl = header.querySelector('#tp-cf-title');
+  if (profiles.length > 1) {
+    const sig = profiles.map(p => `${p.id}:${p.name}`).join('|');
+    if (selectEl) {
+      if (selectEl.dataset.tpProfSig !== sig) {
+        selectEl.dataset.tpProfSig = sig;
+        selectEl.replaceChildren(...profiles.map(p => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = `✨ ${p.name}`;
+          return opt;
+        }));
+      }
+      if (selectEl.value !== active.id) selectEl.value = active.id;
+      selectEl.hidden = false;
+    }
+    if (titleEl) titleEl.hidden = true;
+  } else {
+    if (selectEl) selectEl.hidden = true;
+    if (titleEl) {
+      titleEl.textContent = `✨ ${active.name}`;
+      titleEl.hidden = false;
+    }
+  }
+
+  const newEl = header.querySelector('#tp-cf-stat-new');
+  if (newEl) newEl.textContent = `${counts.fresh} Neu`;
+  const dropEl = header.querySelector('#tp-cf-stat-drop');
+  if (dropEl) dropEl.textContent = `${counts.dropped} Gefallen`;
+
+  const jumpSeenEl = header.querySelector('#tp-cf-jump-seen');
+  const seenSpanEl = header.querySelector('#tp-cf-stat-seen');
+  if (counts.seen > 0) {
+    if (jumpSeenEl) {
+      jumpSeenEl.textContent = `${counts.seen} Gesehen`;
+      jumpSeenEl.hidden = false;
+    }
+    if (seenSpanEl) seenSpanEl.hidden = true;
+  } else {
+    if (jumpSeenEl) jumpSeenEl.hidden = true;
+    if (seenSpanEl) {
+      seenSpanEl.textContent = '0 Gesehen';
+      seenSpanEl.hidden = false;
+    }
+  }
+
+  const STALE_MS = 6 * 3600 * 1000;
+  const isStale = !!currentSnapshot?.updatedAt && (Date.now() - currentSnapshot.updatedAt > STALE_MS);
+  const staleBtnEl = header.querySelector('#tp-cf-stale-refresh');
+  const updatedSpanEl = header.querySelector('#tp-cf-updated');
+  if (isStale) {
+    if (staleBtnEl) {
+      staleBtnEl.textContent = updatedText;
+      staleBtnEl.hidden = false;
+    }
+    if (updatedSpanEl) updatedSpanEl.hidden = true;
+  } else {
+    if (staleBtnEl) staleBtnEl.hidden = true;
+    if (updatedSpanEl) {
+      updatedSpanEl.textContent = updatedText;
+      updatedSpanEl.hidden = false;
+    }
+  }
+
+  const refreshLabel = fetching
+    ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+    : '🔄 Aktualisieren';
+  const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
+  if (refreshBtnEl && refreshBtnEl.textContent !== refreshLabel) {
+    refreshBtnEl.textContent = refreshLabel;
+  }
+}
+
 export function renderSnapshotIntoFeedList(snapshot) {
   if (typeof document === 'undefined') return 0;
   const listWrap = document.getElementById(FEED_LIST_ID);
@@ -294,18 +364,23 @@ export function renderSnapshotIntoFeedList(snapshot) {
   const parser = typeof DOMParser === 'function' ? new DOMParser() : null;
   let rendered = 0;
 
-  for (const item of items) {
-    if (!item?.html || !parser) continue;
-    const parsed = parser.parseFromString(item.html, 'text/html');
-    const card = parsed.body?.firstElementChild;
-    if (!card) continue;
-    const adopted = typeof document.importNode === 'function' ? document.importNode(card, true) : card;
-    if (sanitizeImportedNode(adopted) === null) continue;
-    hydrateImportedImages(adopted);
-    adopted.dataset.tpFeedSources = (item.sources || []).join(',');
-    if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
-    frag.appendChild(adopted);
-    rendered++;
+  if (parser) {
+    const wrappedHtml = `<div id="tp-snap-root">${items.map((it, idx) => (it?.html ? `<div data-tp-snap-idx="${idx}">${it.html}</div>` : '')).join('')}</div>`;
+    const parsed = parser.parseFromString(wrappedHtml, 'text/html');
+    const wrappers = parsed.getElementById('tp-snap-root')?.children || [];
+    for (const wrap of Array.from(wrappers)) {
+      const idx = parseInt(wrap.getAttribute('data-tp-snap-idx') || '-1', 10);
+      const item = items[idx];
+      const card = wrap.firstElementChild;
+      if (!item || !card) continue;
+      const adopted = typeof document.importNode === 'function' ? document.importNode(card, true) : card;
+      if (sanitizeImportedNode(adopted) === null) continue;
+      hydrateImportedImages(adopted);
+      adopted.dataset.tpFeedSources = (item.sources || []).join(',');
+      if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
+      frag.appendChild(adopted);
+      rendered++;
+    }
   }
 
   row.replaceChildren(frag);
@@ -315,8 +390,10 @@ export function renderSnapshotIntoFeedList(snapshot) {
 }
 
 async function loadActiveProfileSnapshot() {
+  const seq = ++snapshotLoadSeq;
   const active = getActiveFeedProfile();
   const snap = await loadCustomFeedSnapshot(active.id);
+  if (seq !== snapshotLoadSeq || getActiveFeedProfile().id !== active.id || !isCustomFeedPage()) return;
   renderSnapshotIntoFeedList(snap);
   if (!snap && isCustomFeedPage() && !isCustomFeedFetching()) {
     renderCustomFeedHeader();
@@ -363,7 +440,7 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
   }
 }
 
-export function mountCustomFeedView() {
+export function mountCustomFeedView({ deferSnapshot = false } = {}) {
   if (typeof document === 'undefined') return false;
   if (savedDocumentTitle === null) savedDocumentTitle = document.title;
   document.documentElement.classList.add('tp-custom-feed-active');
@@ -405,8 +482,10 @@ export function mountCustomFeedView() {
     if (isCustomFeedPage()) renderCustomFeedHeader();
   });
   renderCustomFeedHeader();
-  loadNativeCategoryTree().catch(() => {});
-  loadActiveProfileSnapshot();
+  if (!deferSnapshot) {
+    loadNativeCategoryTree().catch(() => {});
+    loadActiveProfileSnapshot();
+  }
   return true;
 }
 

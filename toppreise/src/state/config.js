@@ -130,6 +130,14 @@ export function getActiveProfileType() {
   return activeProfileType || getPageProfileType();
 }
 
+const defaultCustomFeedProfile = seed => ({
+  ...seed,
+  BESTPREISE_MODE_ACTIVE: true,
+  HEATMAP_ENABLED: true,
+  FILTER_SEEN_ENABLED: true,
+  FILTER_SEEN_MODE: 'dim'
+});
+
 export function initPageProfiles(forceType = null) {
   if (!CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE) return;
   const profileType = forceType || getPageProfileType();
@@ -144,13 +152,7 @@ export function initPageProfiles(forceType = null) {
     profiles = {
       neue: { ...initialSeed },
       search: { ...initialSeed },
-      'custom-feed': {
-        ...initialSeed,
-        BESTPREISE_MODE_ACTIVE: true,
-        HEATMAP_ENABLED: true,
-        FILTER_SEEN_ENABLED: true,
-        FILTER_SEEN_MODE: 'dim'
-      }
+      'custom-feed': defaultCustomFeedProfile(initialSeed)
     };
     _setValue('PAGE_PROFILES', profiles);
     return;
@@ -170,13 +172,7 @@ export function initPageProfiles(forceType = null) {
     modified = true;
   }
   if (profileType === 'custom-feed' && (!profiles['custom-feed'] || typeof profiles['custom-feed'] !== 'object' || Array.isArray(profiles['custom-feed']))) {
-    profiles['custom-feed'] = {
-      ...initialSeed,
-      BESTPREISE_MODE_ACTIVE: true,
-      HEATMAP_ENABLED: true,
-      FILTER_SEEN_ENABLED: true,
-      FILTER_SEEN_MODE: 'dim'
-    };
+    profiles['custom-feed'] = defaultCustomFeedProfile(initialSeed);
     modified = true;
   }
   if (modified) {
@@ -337,7 +333,11 @@ export function resetConfigToDefaults({ includeSecrets = false, skipRender = fal
     for (const k of PAGE_SCOPED_KEYS) {
       if (CONFIG[k] !== undefined) seed[k] = CONFIG[k];
     }
-    _setValue('PAGE_PROFILES', { neue: { ...seed }, search: { ...seed } });
+    _setValue('PAGE_PROFILES', {
+      neue: { ...seed },
+      search: { ...seed },
+      'custom-feed': defaultCustomFeedProfile(seed)
+    });
     activeProfileType = typeof document !== 'undefined' ? getPageProfileType() : null;
   } else {
     _setValue('PAGE_PROFILES', null);

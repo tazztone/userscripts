@@ -88,7 +88,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.596
+// @version      2.18.597
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -153,6 +153,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     .then(([hCount, sCount]) => {
       if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
         try { history.replaceState(null, '', location.pathname + location.search + '#tp-feed'); } catch {}
+        checkPageProfileTransition();
       }
       ensureNavbarFeedLink();
       if (isCustomFeedPage()) mountCustomFeedView();
@@ -462,6 +463,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
       try { history.replaceState(null, '', location.pathname + location.search + '#tp-feed'); } catch {}
       lastKnownHref = typeof location !== 'undefined' ? location.href : '';
+      checkPageProfileTransition();
       ensureNavbarFeedLink();
       if (!document.getElementById('tp-custom-feed-header')) mountCustomFeedView();
       return;
@@ -516,7 +518,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.596';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.597';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {
@@ -582,5 +584,8 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   } catch {}
   initPageProfiles();
   setupUI();
+  if (isCustomFeedPage()) {
+    mountCustomFeedView({ deferSnapshot: true });
+  }
   triggerProcessListings();
 })();
