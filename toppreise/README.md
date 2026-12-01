@@ -266,7 +266,7 @@ node toppreise/tools/build.js
 # Verify bundle integrity and detect drift (CI gate)
 node toppreise/tools/build.js --check
 
-# Check module boundaries (30 KB size warning only, non-blocking)
+# Check module boundaries (size warning only, non-blocking; override via --warn-kb=<KB> or TP_MODULE_WARN_KB)
 node toppreise/tools/check-modules.js
 
 # Verify JavaScript syntax of the generated bundle

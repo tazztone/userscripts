@@ -266,7 +266,7 @@ node toppreise/tools/build.js
 # Prüft Bundle-Integrität gegen Drift (CI-Gate)
 node toppreise/tools/build.js --check
 
-# Prüft Modulgrenzen (nur Warnung ab 30 KB, nicht blockierend)
+# Prüft Modulgrenzen (nur Grössenwarnung, nicht blockierend; anpassbar per --warn-kb=<KB> oder TP_MODULE_WARN_KB)
 node toppreise/tools/check-modules.js
 
 # Überprüft die JavaScript-Syntax des Bundles

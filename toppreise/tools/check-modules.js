@@ -9,8 +9,9 @@
  *     failure; ownerless names are warn-only (console.warn, exit stays 0).
  *     String/comment/regex literals are stripped before scanning so copy
  *     text never fires the gate.
- * (c) Module size warning (>30 KB): warn-only (console.warn, exit stays 0),
- *     no hard size constraint.
+ * (c) Module size warning: warn-only (console.warn, exit stays 0), no hard
+ *     size constraint. Single-source default in DEFAULT_SIZE_WARN_KB;
+ *     override via --warn-kb=<KB> or TP_MODULE_WARN_KB=<KB> (0 disables).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +20,15 @@ import { fileURLToPath } from 'node:url';
 // Entry (app.js) and raw-loaded styles are consumed directly by build.js,
 // never via MODULES — exempt by design, not by accident.
 const MODULE_EXEMPT = new Set(['app.js', 'ui/styles.js']);
+// Single-source size warning threshold (KB); override via --warn-kb=<n> or TP_MODULE_WARN_KB=<n> (0 disables).
+const DEFAULT_SIZE_WARN_KB = 40;
+const resolveWarnKb = (argv = process.argv, env = process.env) => {
+  const arg = argv.find(a => a.startsWith('--warn-kb='))?.slice('--warn-kb='.length);
+  const raw = arg ?? env.TP_MODULE_WARN_KB;
+  if (raw === undefined || raw === '') return DEFAULT_SIZE_WARN_KB;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_SIZE_WARN_KB;
+};
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TOPPREISE_DIR = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(TOPPREISE_DIR, 'src');
@@ -246,8 +256,11 @@ if (failures.length) {
 }
 console.log(`check-modules: ok (${srcFiles.length} modules, boundaries clean)`);
 // Size warning (warn-only, never fails): no hard module size constraint.
-const SIZE_WARN_BYTES = 30 * 1024;
-for (const f of srcFiles) {
-  const bytes = fs.statSync(path.join(SRC_DIR, f)).size;
-  if (bytes > SIZE_WARN_BYTES) console.warn(`check-modules: warning: src/${f} is ${(bytes / 1024).toFixed(1)} KB (>30 KB, warn-only)`);
+const SIZE_WARN_KB = resolveWarnKb();
+const SIZE_WARN_BYTES = SIZE_WARN_KB * 1024;
+if (SIZE_WARN_BYTES > 0) {
+  for (const f of srcFiles) {
+    const bytes = fs.statSync(path.join(SRC_DIR, f)).size;
+    if (bytes > SIZE_WARN_BYTES) console.warn(`check-modules: warning: src/${f} is ${(bytes / 1024).toFixed(1)} KB (>${SIZE_WARN_KB} KB, warn-only)`);
+  }
 }
