@@ -96,6 +96,78 @@ test('resolveFeedCategories: recursively excludes descendant subcategory slugs w
   assert.equal(matchesExcludedSubcatSlug('/preisvergleich/Software-fuer-Windows/Win11-p99', res.excludedSubcatSlugs), true);
 });
 
+test('resolveFeedCategories: expands ignored subcats server-side into sibling cpsids and respects 60-ID cap', () => {
+  const categoryIndex = indexCategoryData([
+    {
+      id: 'c643',
+      title: 'Drogerie',
+      url: '/produktsuche/Drogerie-c643',
+      parentID: 'root',
+      children: [
+        { id: 'c828', title: 'Parfum', url: '/produktsuche/Drogerie/Parfum-c828', parentID: 'c643' },
+        { id: 'c829', title: 'Elektrozahnbürsten', url: '/produktsuche/Drogerie/Elektrozahnbuersten-c829', parentID: 'c643' },
+        { id: 'c830', title: 'Rasierer', url: '/produktsuche/Drogerie/Rasierer-c830', parentID: 'c643' }
+      ]
+    }
+  ]);
+  const res = resolveFeedCategories(
+    { categoryMode: 'sync' },
+    { allRootIds: ['c200', 'c643'], ignoredIds: ['829'], categoryIndex }
+  );
+  assert.deepEqual(res.cpsids, ['c200', 'c828', 'c830']);
+  assert.equal(res.excludedSubcatSlugs.has('elektrozahnbuersten'), true);
+
+  // Exceeding 60-ID expansion cap falls back to unexpanded root + slug filter
+  const manyKids = Array.from({ length: 65 }, (_, i) => ({
+    id: `c${5000 + i}`,
+    title: `Sub ${i}`,
+    url: `/produktsuche/Drogerie/Sub-${i}-c${5000 + i}`,
+    parentID: 'c643'
+  }));
+  const bigIndex = indexCategoryData([
+    { id: 'c643', title: 'Drogerie', url: '/produktsuche/Drogerie-c643', parentID: 'root', children: manyKids }
+  ]);
+  const capped = resolveFeedCategories(
+    { categoryMode: 'sync' },
+    { allRootIds: ['c200', 'c643'], ignoredIds: ['5000'], categoryIndex: bigIndex }
+  );
+  assert.deepEqual(capped.cpsids, []);
+  assert.equal(capped.excludedSubcatSlugs.has('sub-0'), true);
+});
+
+test('refreshCustomFeed: early-stops pagination when a rating is exhausted on page 0', async () => {
+  clearSightings();
+  const prevDOMParser = globalThis.DOMParser;
+  const makeCard = pid => ({
+    dataset: {},
+    getAttribute: a => (a === 'data-entity-id' ? pid : `/preisvergleich/Smartphones/P-${pid}-p${pid}`),
+    querySelector: sel => (sel.includes('Plugin_Price') ? { textContent: '99.00', closest: () => null } : null),
+    querySelectorAll: () => [],
+    closest: () => null,
+    cloneNode: () => ({ nodeType: 1, outerHTML: `<div class="Plugin_Product" data-entity-id="${pid}"></div>`, querySelectorAll: () => [], attributes: [] })
+  });
+  globalThis.DOMParser = class {
+    parseFromString() {
+      return { body: {}, querySelectorAll: sel => (sel.includes('Plugin_Product') ? [makeCard('501'), makeCard('502')] : []) };
+    }
+  };
+  let reqCount = 0;
+  const customFetch = async () => {
+    reqCount++;
+    return { ok: true, status: 200, text: async () => '<span class="f_hits">2 Treffer</span>' };
+  };
+  try {
+    await refreshCustomFeed(
+      { id: 'early-stop', ratings: ['2'], pagesPerSource: 3, categoryMode: 'custom', includeCatIds: ['c200'] },
+      { customFetch, pacingMs: 0 }
+    );
+    assert.equal(reqCount, 1);
+  } finally {
+    globalThis.DOMParser = prevDOMParser;
+    clearSightings();
+  }
+});
+
 test('normalizeFeedProfile swaps inverted minPriceChf > maxPriceChf and STATIC_ROOT_CATEGORIES matches live IDs', () => {
   const swapped = normalizeFeedProfile({ minPriceChf: 500, maxPriceChf: 100 });
   assert.equal(swapped.minPriceChf, 100);

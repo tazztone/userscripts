@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.595
+// @version      2.18.596
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -5728,6 +5728,8 @@ const SHADOW_MODAL_STYLES = `
     return last;
   }
 
+  const MAX_EXPANDED_CPSIDS = 60;
+
   function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [], categoryIndex = null } = {}) {
     const norm = normalizeFeedProfile(profile);
     if (norm.categoryMode === 'custom') {
@@ -5736,36 +5738,109 @@ const SHADOW_MODAL_STYLES = `
     const roots = Array.from(new Set((allRootIds || []).map(normalizeCatId).filter(Boolean)));
     const rootSet = new Set(roots);
     const ignoredNorm = Array.from(new Set((ignoredIds || []).map(normalizeCatId).filter(Boolean)));
+    const ignoredSet = new Set(ignoredNorm);
     const ignoredRoots = new Set();
+    const ignoredSubIds = new Set();
     const excludedSubcatSlugs = new Set();
 
     for (const cid of ignoredNorm) {
       if (rootSet.has(cid)) {
         ignoredRoots.add(cid);
-      } else if (categoryIndex?.byId) {
-        const startNode = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
-        if (!startNode) continue;
-        const queue = [startNode];
-        const visited = new Set([startNode.id]);
-        while (queue.length > 0) {
-          const node = queue.shift();
-          const slug = extractSlugFromHref(node?.url || node?.href || '');
-          if (slug) excludedSubcatSlugs.add(slug);
-          const kids = categoryIndex.childrenOf?.get(node.id) || [];
-          for (const child of kids) {
-            if (child?.id && !visited.has(child.id)) {
-              visited.add(child.id);
-              queue.push(child);
+      } else {
+        ignoredSubIds.add(cid);
+        if (categoryIndex?.byId) {
+          const startNode = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
+          if (!startNode) continue;
+          const queue = [startNode];
+          const visited = new Set([startNode.id]);
+          while (queue.length > 0) {
+            const node = queue.shift();
+            const slug = extractSlugFromHref(node?.url || node?.href || '');
+            if (slug) excludedSubcatSlugs.add(slug);
+            const kids = categoryIndex.childrenOf?.get(node.id) || [];
+            for (const child of kids) {
+              if (child?.id && !visited.has(child.id)) {
+                visited.add(child.id);
+                queue.push(child);
+              }
             }
           }
         }
       }
     }
 
-    const cpsids = ignoredRoots.size > 0
+    const baseCpsids = ignoredRoots.size > 0
       ? roots.filter(id => !ignoredRoots.has(id))
       : [];
-    return { cpsids, excludedSubcatSlugs };
+
+    // Server-side subcategory exclusion: when ignored subcategories sit under active
+    // roots, expand those roots into their non-ignored sibling IDs (capped to keep
+    // URLs compact; falls back to parent root + excludedSubcatSlugs if cap exceeded
+    // or tree is incomplete).
+    if (ignoredSubIds.size > 0 && categoryIndex?.byId && categoryIndex?.childrenOf && roots.length > 0) {
+      const ancestorsOfIgnored = new Set();
+      for (const cid of ignoredSubIds) {
+        let curr = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
+        let depth = 0;
+        while (curr && curr.parentID && curr.parentID !== 'root' && curr.parentID !== 'start' && depth++ < 20) {
+          const pNorm = normalizeCatId(curr.parentID);
+          if (pNorm) ancestorsOfIgnored.add(pNorm);
+          curr = categoryIndex.byId.get(curr.parentID) || categoryIndex.byId.get(pNorm) || categoryIndex.byId.get(pNorm.slice(1));
+        }
+      }
+
+      const expandNode = (catId, seen = new Set()) => {
+        if (seen.has(catId)) return null;
+        seen.add(catId);
+        const node = categoryIndex.byId.get(catId) || categoryIndex.byId.get(catId.slice(1));
+        if (!node) return null;
+        const kids = categoryIndex.childrenOf.get(node.id) || [];
+        if (kids.length === 0) return null;
+        const nonIgnored = kids.filter(k => {
+          const kidId = normalizeCatId(k?.id);
+          return kidId && !ignoredSet.has(kidId);
+        });
+        if (nonIgnored.length === 0) {
+          // Single-child partial tree -> keep parent + client-side slug filter.
+          return kids.length === 1 ? null : [];
+        }
+        const out = [];
+        for (const k of nonIgnored) {
+          const kidId = normalizeCatId(k.id);
+          if (ancestorsOfIgnored.has(kidId)) {
+            const sub = expandNode(kidId, seen);
+            if (sub === null) return null;
+            out.push(...sub);
+          } else {
+            out.push(kidId);
+          }
+        }
+        return out;
+      };
+
+      const activeRoots = roots.filter(id => !ignoredRoots.has(id));
+      const expanded = [];
+      let didExpand = false;
+      for (const r of activeRoots) {
+        if (!ancestorsOfIgnored.has(r)) {
+          expanded.push(r);
+          continue;
+        }
+        const sub = expandNode(r);
+        if (sub === null) {
+          expanded.push(r);
+        } else {
+          expanded.push(...sub);
+          didExpand = true;
+        }
+      }
+
+      if (didExpand && expanded.length > 0 && expanded.length <= MAX_EXPANDED_CPSIDS) {
+        return { cpsids: Array.from(new Set(expanded)), excludedSubcatSlugs };
+      }
+    }
+
+    return { cpsids: baseCpsids, excludedSubcatSlugs };
   }
 
   /**
@@ -14984,8 +15059,14 @@ const SHADOW_MODAL_STYLES = `
     try {
       const batches = [];
       let totalHits = 0;
+      const ratingState = new Map();
 
       for (let i = 0; i < plan.length; i++) {
+        const step = plan[i];
+        const rState = ratingState.get(step.rating) || { exhausted: false, page0Count: 0, hits: 0, fetchedRaw: 0 };
+        ratingState.set(step.rating, rState);
+        if (rState.exhausted) continue;
+
         if (signal?.aborted) {
           const e = new Error('cancelled');
           e.cancelled = true;
@@ -15000,15 +15081,27 @@ const SHADOW_MODAL_STYLES = `
           await sleepAbortable(cooldownMs + 200, signal);
         }
 
-        const step = plan[i];
         onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
 
         const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
-        if (step.page === 0) totalHits += parseHitsFromHtml(html);
+        if (step.page === 0) {
+          rState.hits = parseHitsFromHtml(html);
+          totalHits += rState.hits;
+        }
 
         if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const cards = getProductCards(doc);
+        rState.fetchedRaw += cards.length;
+        if (step.page === 0) rState.page0Count = cards.length;
+        if (
+          cards.length === 0 ||
+          (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
+          (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
+        ) {
+          rState.exhausted = true;
+        }
+
         const items = [];
         for (const card of cards) {
           const pid = getCardProductId(card);
@@ -15018,6 +15111,7 @@ const SHADOW_MODAL_STYLES = `
           const { price } = extractCanonicalPrice(card);
           const clone = card.cloneNode(true);
           if (sanitizeImportedNode(clone) === null) continue;
+          hydrateImportedImages(clone);
           items.push({
             pid,
             price: Number.isFinite(price) ? price : 0,
@@ -15027,7 +15121,8 @@ const SHADOW_MODAL_STYLES = `
         }
         batches.push({ rating: step.rating, items });
 
-        if (i + 1 < plan.length && pacingMs > 0) {
+        const hasMoreSteps = plan.slice(i + 1).some(nextStep => !ratingState.get(nextStep.rating)?.exhausted);
+        if (hasMoreSteps && pacingMs > 0) {
           await sleepAbortable(pacingMs, signal);
         }
       }
@@ -25972,7 +26067,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.595';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.596';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

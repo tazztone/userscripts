@@ -146,6 +146,8 @@ function extractSlugFromHref(href) {
   return last;
 }
 
+const MAX_EXPANDED_CPSIDS = 60;
+
 export function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [], categoryIndex = null } = {}) {
   const norm = normalizeFeedProfile(profile);
   if (norm.categoryMode === 'custom') {
@@ -154,36 +156,109 @@ export function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [
   const roots = Array.from(new Set((allRootIds || []).map(normalizeCatId).filter(Boolean)));
   const rootSet = new Set(roots);
   const ignoredNorm = Array.from(new Set((ignoredIds || []).map(normalizeCatId).filter(Boolean)));
+  const ignoredSet = new Set(ignoredNorm);
   const ignoredRoots = new Set();
+  const ignoredSubIds = new Set();
   const excludedSubcatSlugs = new Set();
 
   for (const cid of ignoredNorm) {
     if (rootSet.has(cid)) {
       ignoredRoots.add(cid);
-    } else if (categoryIndex?.byId) {
-      const startNode = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
-      if (!startNode) continue;
-      const queue = [startNode];
-      const visited = new Set([startNode.id]);
-      while (queue.length > 0) {
-        const node = queue.shift();
-        const slug = extractSlugFromHref(node?.url || node?.href || '');
-        if (slug) excludedSubcatSlugs.add(slug);
-        const kids = categoryIndex.childrenOf?.get(node.id) || [];
-        for (const child of kids) {
-          if (child?.id && !visited.has(child.id)) {
-            visited.add(child.id);
-            queue.push(child);
+    } else {
+      ignoredSubIds.add(cid);
+      if (categoryIndex?.byId) {
+        const startNode = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
+        if (!startNode) continue;
+        const queue = [startNode];
+        const visited = new Set([startNode.id]);
+        while (queue.length > 0) {
+          const node = queue.shift();
+          const slug = extractSlugFromHref(node?.url || node?.href || '');
+          if (slug) excludedSubcatSlugs.add(slug);
+          const kids = categoryIndex.childrenOf?.get(node.id) || [];
+          for (const child of kids) {
+            if (child?.id && !visited.has(child.id)) {
+              visited.add(child.id);
+              queue.push(child);
+            }
           }
         }
       }
     }
   }
 
-  const cpsids = ignoredRoots.size > 0
+  const baseCpsids = ignoredRoots.size > 0
     ? roots.filter(id => !ignoredRoots.has(id))
     : [];
-  return { cpsids, excludedSubcatSlugs };
+
+  // Server-side subcategory exclusion: when ignored subcategories sit under active
+  // roots, expand those roots into their non-ignored sibling IDs (capped to keep
+  // URLs compact; falls back to parent root + excludedSubcatSlugs if cap exceeded
+  // or tree is incomplete).
+  if (ignoredSubIds.size > 0 && categoryIndex?.byId && categoryIndex?.childrenOf && roots.length > 0) {
+    const ancestorsOfIgnored = new Set();
+    for (const cid of ignoredSubIds) {
+      let curr = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
+      let depth = 0;
+      while (curr && curr.parentID && curr.parentID !== 'root' && curr.parentID !== 'start' && depth++ < 20) {
+        const pNorm = normalizeCatId(curr.parentID);
+        if (pNorm) ancestorsOfIgnored.add(pNorm);
+        curr = categoryIndex.byId.get(curr.parentID) || categoryIndex.byId.get(pNorm) || categoryIndex.byId.get(pNorm.slice(1));
+      }
+    }
+
+    const expandNode = (catId, seen = new Set()) => {
+      if (seen.has(catId)) return null;
+      seen.add(catId);
+      const node = categoryIndex.byId.get(catId) || categoryIndex.byId.get(catId.slice(1));
+      if (!node) return null;
+      const kids = categoryIndex.childrenOf.get(node.id) || [];
+      if (kids.length === 0) return null;
+      const nonIgnored = kids.filter(k => {
+        const kidId = normalizeCatId(k?.id);
+        return kidId && !ignoredSet.has(kidId);
+      });
+      if (nonIgnored.length === 0) {
+        // Single-child partial tree -> keep parent + client-side slug filter.
+        return kids.length === 1 ? null : [];
+      }
+      const out = [];
+      for (const k of nonIgnored) {
+        const kidId = normalizeCatId(k.id);
+        if (ancestorsOfIgnored.has(kidId)) {
+          const sub = expandNode(kidId, seen);
+          if (sub === null) return null;
+          out.push(...sub);
+        } else {
+          out.push(kidId);
+        }
+      }
+      return out;
+    };
+
+    const activeRoots = roots.filter(id => !ignoredRoots.has(id));
+    const expanded = [];
+    let didExpand = false;
+    for (const r of activeRoots) {
+      if (!ancestorsOfIgnored.has(r)) {
+        expanded.push(r);
+        continue;
+      }
+      const sub = expandNode(r);
+      if (sub === null) {
+        expanded.push(r);
+      } else {
+        expanded.push(...sub);
+        didExpand = true;
+      }
+    }
+
+    if (didExpand && expanded.length > 0 && expanded.length <= MAX_EXPANDED_CPSIDS) {
+      return { cpsids: Array.from(new Set(expanded)), excludedSubcatSlugs };
+    }
+  }
+
+  return { cpsids: baseCpsids, excludedSubcatSlugs };
 }
 
 /**

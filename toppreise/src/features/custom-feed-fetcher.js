@@ -15,7 +15,7 @@ import {
 import { extractCanonicalPrice } from '../domain/price.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
 import { isShippingPriceActive } from '../page/adapter.js';
-import { sanitizeImportedNode } from '../page/sanitize.js';
+import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import {
   getCachedCategoryTree,
   loadNativeCategoryTree,
@@ -173,8 +173,14 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
   try {
     const batches = [];
     let totalHits = 0;
+    const ratingState = new Map();
 
     for (let i = 0; i < plan.length; i++) {
+      const step = plan[i];
+      const rState = ratingState.get(step.rating) || { exhausted: false, page0Count: 0, hits: 0, fetchedRaw: 0 };
+      ratingState.set(step.rating, rState);
+      if (rState.exhausted) continue;
+
       if (signal?.aborted) {
         const e = new Error('cancelled');
         e.cancelled = true;
@@ -189,15 +195,27 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
         await sleepAbortable(cooldownMs + 200, signal);
       }
 
-      const step = plan[i];
       onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
 
       const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
-      if (step.page === 0) totalHits += parseHitsFromHtml(html);
+      if (step.page === 0) {
+        rState.hits = parseHitsFromHtml(html);
+        totalHits += rState.hits;
+      }
 
       if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const cards = getProductCards(doc);
+      rState.fetchedRaw += cards.length;
+      if (step.page === 0) rState.page0Count = cards.length;
+      if (
+        cards.length === 0 ||
+        (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
+        (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
+      ) {
+        rState.exhausted = true;
+      }
+
       const items = [];
       for (const card of cards) {
         const pid = getCardProductId(card);
@@ -207,6 +225,7 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
         const { price } = extractCanonicalPrice(card);
         const clone = card.cloneNode(true);
         if (sanitizeImportedNode(clone) === null) continue;
+        hydrateImportedImages(clone);
         items.push({
           pid,
           price: Number.isFinite(price) ? price : 0,
@@ -216,7 +235,8 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
       }
       batches.push({ rating: step.rating, items });
 
-      if (i + 1 < plan.length && pacingMs > 0) {
+      const hasMoreSteps = plan.slice(i + 1).some(nextStep => !ratingState.get(nextStep.rating)?.exhausted);
+      if (hasMoreSteps && pacingMs > 0) {
         await sleepAbortable(pacingMs, signal);
       }
     }
