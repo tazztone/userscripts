@@ -72,7 +72,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   dlg.innerHTML = `
     <div class="tp-cfc-head">
       <span>⚙️ Feed konfigurieren</span>
-      <button type="button" class="tp-cf-btn" id="tp-cfc-close" aria-label="Schliessen">✕</button>
+      <button type="button" class="tp-cf-btn" id="tp-cfc-close" title="Schliessen" aria-label="Schliessen">✕</button>
     </div>
     <form class="tp-cfc-body" id="tp-cfc-form">
       <div class="tp-cfc-field">
@@ -86,8 +86,8 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
       <div class="tp-cfc-field">
         <label>Kategorien</label>
         <div class="tp-cfc-chips">
-          <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> <span>Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</span></label>
-          <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> <span>Eigene Auswahl</span></label>
+          <label class="tp-cfc-chip" title="Übernimmt automatisch deine ignorierten Kategorien von /neue-toppreise"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> <span>Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</span></label>
+          <label class="tp-cfc-chip" title="Nur gewählte Haupt- und Unterkategorien laden"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> <span>Eigene Auswahl</span></label>
           <button type="button" class="tp-cf-btn" id="tp-cfc-sync-btn"${prof.categoryMode === 'sync' ? '' : ' hidden'} title="Ignorierte Kategorien von /neue-toppreise aktualisieren">↻ Sync</button>
         </div>
         <div id="tp-cfc-cats-wrap" style="display:${prof.categoryMode === 'custom' ? 'flex' : 'none'};flex-direction:column;gap:6px;">
@@ -116,22 +116,22 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
               <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
             </div>
             <div class="tp-cfc-field">
-              <label for="tp-cfc-year">Gelistet ab Jahr</label>
+              <label for="tp-cfc-year" title="Nur Produkte ab diesem Katalog-Erstellungsjahr auf Toppreise">Gelistet ab Jahr</label>
               <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" placeholder="alle" value="${prof.minYear || ''}">
             </div>
           </div>
           <div class="tp-cfc-grid2">
             <div class="tp-cfc-field">
-              <label for="tp-cfc-sort">Quell-Sortierung</label>
+              <label for="tp-cfc-sort" title="Serverseitige Sortierung der abgerufenen Toppreise-Seiten">Quell-Sortierung</label>
               <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
             </div>
             <div class="tp-cfc-field">
-              <label for="tp-cfc-pages">Seiten pro Quelle (1–4)</label>
+              <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–4)</label>
               <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
             </div>
           </div>
           <div class="tp-cfc-field">
-            <label for="tp-cfc-dealer">Händler (optional)</label>
+            <label for="tp-cfc-dealer" title="Optional auf bestimmte Händler beschränken (ID oder Link mit d~…)">Händler (optional)</label>
             <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="200" placeholder="Händler-ID oder Toppreise-Link (d~…)" value="${escHtml(prof.dealerId || '')}">
           </div>
           ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
@@ -140,13 +140,13 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     </form>
     <div class="tp-cfc-foot">
       <div class="tp-cfc-foot-left">
-        ${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete">🗑️ Löschen</button>' : ''}
+        ${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete" title="Aktives Feed-Profil und gespeicherten Snapshot löschen">🗑️ Löschen</button>' : ''}
         ${typeof onCreateNew === 'function' ? '<button type="button" class="tp-cf-btn" id="tp-cfc-new" title="Neues Feed-Profil erstellen">+ Neu</button>' : ''}
         <span id="tp-cfc-preview" class="tp-cfc-preview"></span>
       </div>
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn" id="tp-cfc-cancel">Abbrechen</button>
-        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save">💾 Speichern & laden</button>
+        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save" title="Profil speichern und Feed sofort neu laden">💾 Speichern & laden</button>
       </div>
     </div>
   `;

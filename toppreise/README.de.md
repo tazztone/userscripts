@@ -48,7 +48,7 @@ Erfordert einen Userscript-Manager als Browser-Erweiterung:
 - [Violentmonkey](https://violentmonkey.github.io/) (empfohlen: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**HIER KLICKEN ZUR INSTALLATION (v2.18.600)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**HIER KLICKEN ZUR INSTALLATION (v2.18.601)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > Das Skript enthält `@updateURL`- und `@downloadURL`-Metadaten. Dein Userscript-Manager prüft GitHub automatisch im Hintergrund und hält die Installation aktuell.
@@ -114,7 +114,8 @@ Erfordert einen Userscript-Manager als Browser-Erweiterung:
 | ⑥ | **Min-Rabatt** | Filtert geprüfte Angebote mit weniger als **X%** Rabatt aus (ungeprüfte bleiben sichtbar). |
 | ⑦ | **Batch-Scanner CTA** | 1-Klick Batch-Verifizierung aller sichtbaren Angebote ab dem gewählten Rabatt (`💰 N verifizieren`). |
 
-* **Kontextsensitive Leiste:** Passt sich automatisch an Deal-Feeds (`/neue-toppreise`), Suchseiten (`/produktsuche/...`) und Produktseiten an.
+* **Kontextsensitive Leiste:** Passt sich automatisch an Deal-Feeds (`/neue-toppreise`), `Mein Feed` (`/produktsuche#tp-feed`), Suchseiten (`/produktsuche/...`) und Produktseiten an.
+* **Einstellungen pro Seitentyp merken:** Filter, Heatmap und Sortierung werden getrennt für **Neue Toppreise**, **Mein Feed** sowie **Suche & Katalog** gespeichert (konfigurierbar in den Einstellungen mit aktivem Profil-Indikator).
 * **4-stufiger Filter pro Ursache:** Jeder Filtergrund kann unabhängig geschaltet werden zwischen **Normal**, **Dimmen** (einstellbare Deckkraft), **Verbergen** und **Hervorheben** (gepunkteter Rahmen):
   * **Negativer Textfilter:** Unerwünschte Begriffe ausschliessen (Komma/Semikolon/Zeilenumbruch; lange Begriffe `>3` Zeichen als Teilstring, kurze Begriffe `≤3` Zeichen wortgenau).
   * **Mindest-Angebote:** Marktplatz-Einträge mit weniger als **N** Händlern filtern.
@@ -123,8 +124,9 @@ Erfordert einen Userscript-Manager als Browser-Erweiterung:
   * **Mindest-Ersparnis (*Min-Ersparnis*):** Filtert geprüfte Angebote mit weniger als **X CHF** Ersparnis aus (ungeprüfte Angebote bleiben unberührt).
   * **Ungeprüfte:** Unverifizierte Angebote im Feed ausblenden oder dimmen.
   * **Fallback-Tiefs:** Sichtbarkeit von Tiefstpreisen mit dünner Historie steuern.
+  * **Gesehen:** Bereits gesehene Deals in `Mein Feed` dimmen, verbergen oder hervorheben.
   * **Händler-Bestpreis-Prüfung:** Hebt Karten mit grünem Rahmen und `Toppreis`-Badge hervor, wenn der gefilterte Shop das beste Angebot hält (innerhalb einer Toleranz von `0%–50%`).
-* **Live-Grid-Sortierung:** Sortiert Angebote direkt im Raster nach **Gewichteter Differenz (`Tiefstpreis-Sortierung`)** (verifizierte Deals und Fallback-Tiefs nach Badge-% > Ungeprüfte > Aufschläge), **Rabatt (`% Rabatt ⬇`)** oder **Händleranzahl (`Meiste ⬇` / `Wenigste ⬆`)** — stellt beim Deaktivieren die exakte Ursprungsreihenfolge wieder her.
+* **Live-Grid-Sortierung:** Sortiert Angebote direkt im Raster nach **Gewichteter Differenz (`Tiefstpreis-Sortierung`)** (verifizierte Deals und Fallback-Tiefs nach Badge-% > Ungeprüfte > Aufschläge), **Entdeckungszeit (`🕒 Entdeckt`)** in `Mein Feed`, **Rabatt (`% Rabatt ⬇`)** oder **Händleranzahl (`Meiste ⬇` / `Wenigste ⬆`)** — stellt beim Deaktivieren die exakte Ursprungsreihenfolge wieder her.
 * **Leere-Feed-Hinweis (Empty State):** Sind alle Produkte ausgeblendet, bietet ein Hinweis 1-Klick-Aktionen zur Wiederherstellung (`[ ⚡ Filter ausschalten ]`, `[ 💰 Tiefstpreise verifizieren ]` oder `[ Ungeprüfte einblenden ]`).
 
 ### 🌳 Aufklappbarer Kategorie-Baum & Sofortsuche
@@ -156,7 +158,8 @@ Erfordert einen Userscript-Manager als Browser-Erweiterung:
 | --- | --- | --- |
 | **Sticky Filterleiste** | Oberhalb der Produktliste | Negativ-Begriffe, Mindestangebote und Filtergründe einstellen; Heatmap und Tiefstpreis-Sortierung umschalten; `⚖️`-Berechnungspopover öffnen. |
 | **Kategorie-Baum (`▸`/`▾`)** | Linke Sidebar im Deal-Feed | Unterkategorien aufklappen, Kategorien durchsuchen oder zu Unter-Feeds springen. |
-| **Batch-Checker-CTA** | Schwebend unten links | Alle sichtbaren Deals ab Mindestdifferenz (`≥X%`) mit einem Klick prüfen; Schalter für automatisches Händlerladen (`🏬`). |
+| **Eigener Deal-Feed (`✨ Mein Feed`)** | Kopfzeile (Navbar-Pill) | Öffnet/verlässt den eigenen Deal-Feed `/produktsuche#tp-feed` (aktiv mit `✨ Mein Feed · ✕`). |
+| **Floating Verifizieren-CTA (`💰 N verifizieren`)** | Schwebend unten links | 1-Klick Batch-Verifizierung (auf `/neue-toppreise` inkl. `≥X%`-Schwelle & `🔄` Feed-Aktualisierung; `Mein Feed` nutzt `🔄 Feed laden` im Header). |
 | **Differenz-Badge (`🔍` / `⚖️`)** | Oben rechts auf Karte | Einzelprodukt prüfen oder Historie aktualisieren. |
 | **Günstigster Händler (`🏬`)** | Neben Preis auf Karte | Direktlink zum Händlershop im neuen Tab; bei Hover Händler im Feed nachladen. |
 | **Mini-Sparkline** | Unten auf geprüfter Karte | Klick öffnet den grossen interaktiven Preishistorien-Chart. |
@@ -206,7 +209,7 @@ Klick auf das **Zahnrad-Symbol (`⚙️`)** unten rechts öffnet das Einstellung
 |---|---|---|
 | ① | **🖥️ Ansicht** | Regelt Deckkraft gedimmter Angebote, Deal-Intensität, Werbe-Ausblendung, Mini-Preiskurven & Keepa-Verlauf. |
 | ② | **💎 Deals & Sortieren** | Tiefstpreis-Sortierung (`💎`), Angebots-/Rabatt-Sortierung sowie einklappbare Berechnungsparameter & Prüfung. |
-| ③ | **🧹 Filtern** | Seitentyp-Profile (`Neue Toppreise` vs. Suche/Katalog) und Preis-Toleranz (%) für Händler-Bestpreis. |
+| ③ | **🧹 Filtern** | Seitentyp-Profile (`Neue Toppreise`, `Mein Feed`, Suche/Katalog) und Preis-Toleranz (%) für Händler-Bestpreis. |
 | ④ | **🌐 Web-Suche** | 1-Klick-Google-Suche (`{preis}`-Token) sowie einklappbare Unterbereiche für Google, OpenRouter, Tavily & Batch. |
 | ⑤ | **🔔 Preisalarm** | Automatische Vorbelegung von Zielpreis in Prozent (5%–99%), Laufzeit & Auto-Submit. |
 
@@ -222,18 +225,18 @@ Klick auf das **Zahnrad-Symbol (`⚙️`)** unten rechts öffnet das Einstellung
 
 1. **🖥️ Ansicht:** Deckkraft für gedimmte Karten, Deal-Intensität / Heatmap-Stärke (20%–100%), Werbeplätze/Banner ausblenden, Mini-Preiskurven (Sparklines) und Amazon Keepa-Verlauf.
 2. **💎 Deals & Sortieren:** Tiefstpreis-Sortierung nach Gewichteter Differenz (`💎`), Angebots-/Rabatt-Sortierung (`Standard`, `Meiste ⬇`, `Wenigste ⬆`, `% Rabatt ⬇`) sowie einklappbare **Berechnungsparameter & Prüfung** (Gewichtung Rekord vs. Ø, Mindest-Datenpunkte, Median-Zeitraum, Prüf-Vorauswahl für Batch-Check, `inkl. Versand`).
-3. **🧹 Filtern:** Seitentyp-Profile merken, aktives Profil und Preis-Toleranz (%) für Händler-Bestpreis.
+3. **🧹 Filtern:** Seitentyp-Profile merken (`Neue Toppreise`, `Mein Feed`, `Suche & Katalog`), aktives Profil und Preis-Toleranz (%) für Händler-Bestpreis.
 4. **🌐 Web-Suche:** Schalter für Suche (`🌐`), anpassbare Prompts für Einzel-Suche (`[Produkt]`, `{preis}`) sowie **KI-Vergleich Prompt & Produktdaten-Payload** (`{anzahl}`, `{angebote}`, `{nr}`, `{titel}`, `{preis}`, `{rabatt}`, `{tief}`, `{median}`, `{haendler}`, `{offerten}`, `{specs}`, `{url}`) mit Live-Vorschau, KI-Anbieter-Auswahl sowie einklappbare Unterbereiche für **Google-Suche** (`&udm=50`), **OpenRouter `openrouter:web_search`**, **Tavily KI-Suche** und **Batch-Aktionen** (Batch-KI-Ziel & Bestätigung ab N Karten).
 5. **🔔 Preisalarm:** Zielpreis-Prozentsatz (5%–99%, Standard 60%), Laufzeit (3, 6, 12, 24 Monate) und automatisches Absenden & Schliessen.
 6. **💬 Discord Share:** Vertrauliche Webhook-Kanäle (nur lokal in `GM_setValue`) plus einklappbare **Embed- & Foren-Optionen** und **Nachrichten-Layout (Baukasten)** (`{title}`, `{price}`, `{ai}`, `{comment}`, etc.).
-7. **💾 Daten & Cache:** Einklappbare Unterbereiche für **Cache, Abruf & Limits** (Cache-Zähler, Cache leeren `🗑️`, Händler-Autoload, TTLs, RAM/Disk-Limits), **Sicherung** (JSON-Export/Import) und **Gefahrenzone** (`🧨 Alle Daten löschen`) ganz unten.
+7. **💾 Daten & Cache:** Einklappbare Unterbereiche für **Cache, Abruf & Limits** (IndexedDB-Cache-Zähler & leeren `🗑️`, Deal-Sichtungen leeren `👁️ Sichtungen leeren`, Händler-Autoload, TTLs, RAM/Disk-Limits), **Sicherung** (JSON-Export/Import) und **Gefahrenzone** (`🧨 Alle Daten löschen`) ganz unten.
 8. **ℹ️ Über & Hilfe:** Aktuelle Version & Script-Handler, Autor/MIT-Lizenz, direkte Links zu GitHub Repository, Doku & Video-Demos, Issues und Userscript-Update sowie `🛠️ Dev-Diagnose-Log öffnen`.
 
 ---
 
 ## 🔒 Datenschutz, Speicherung & Berechtigungen
 
-* **Lokaler Cache:** Preishistorien (`tp_hist_v1_*`), Händlerdaten (`tp_dealer_v1_*`) und Deal-Marker (`tp_shared_v1_*`) liegen in `localStorage` mit einem 500-Einträge-LRU-Speicher im Arbeitsspeicher und werden per TTL bereinigt (48h für gültige Daten, 2h für nicht verfügbare Charts).
+* **Lokaler Cache:** Preishistorien (`tp_hist_v1_*`), chronologische Deal-Sichtungen und Feed-Snapshots liegen in **IndexedDB (`tp_suite_idb_v1`)** mit synchroner RAM-LRU-Hydration (Standard: 2'000 RAM / 2'000 Disk, bis 5'000) und `localStorage`-Fallback und werden per TTL bereinigt (48h für gültige Daten, 2h für nicht verfügbare Charts).
 * **2-Ebenen-Persistenz:** Einstellungen und Negativfilter nutzen ein ausfallsicheres System (`GM_setValue` / `GM_getValue` mit automatischem `localStorage`-Backup), das Skript-Neuinstallationen übersteht.
 * **Sicherheit vertraulicher Keys:** Webhook-URL, OpenRouter- und Tavily-API-Key werden ausschliesslich im privaten Userscript-Manager-Speicher (`GM_setValue`) gehalten. Sie gelangen **niemals** in das seitenlesbare `localStorage` und werden bei JSON-Exporten automatisch entfernt.
 * **Erforderliche Berechtigungen:**
@@ -245,16 +248,16 @@ Klick auf das **Zahnrad-Symbol (`⚙️`)** unten rechts öffnet das Einstellung
 
 ## 🛠️ Architektur & Entwicklung
 
-Der Quellcode ist modular in 77 ESM-Dateien unter `src/` gegliedert und wird durch `tools/build.js` in exakter Ladereihenfolge gebündelt:
+Der Quellcode ist modular in 85 ESM-Dateien unter `src/` gegliedert und wird durch `tools/build.js` in exakter Ladereihenfolge gebündelt:
 
 ```text
 src/
-├── domain/       # Reine Preisberechnung, Ausreisser-Filter, Median & Deal-Scoring
-├── scanner/      # LRU/localStorage-Cache & ratenbegrenzter Batch-Scanner
+├── domain/       # Reine Preisberechnung, Ausreisser-Filter, Deal-Scoring & Custom-Feed-Query-Engine
+├── scanner/      # LRU/IndexedDB-Cache & ratenbegrenzter Batch-Scanner
 ├── page/         # DOM-Selektoren, Seiten-Adapter, Extraktion & Grid-Sortierung
-├── state/        # Konfigurationsschema, Migrationen, GM/Storage-Sync & Scan-Store
-├── ui/           # Styles, Shadow DOM, Modal, Filterleiste, Badges & SVG-Sparklines
-├── features/     # Discord-Webhook, Preisalarm-Autofill & Detailseiten-Logik
+├── state/        # Konfigurationsschema, Migrationen, GM/Storage-Sync, IndexedDB & Sichtungs-Ledger
+├── ui/           # Styles, Shadow DOM, Modal, Filterleiste, Custom-Feed-UI, Badges & Sparklines
+├── features/     # Custom-Feed-Fetcher, Discord-Webhook, Preisalarm-Autofill & Detailseiten-Logik
 └── app.js        # Pipeline-Einstiegspunkt, MutationObserver & Lebenszyklus
 ```
 
@@ -266,6 +269,9 @@ node toppreise/tools/build.js
 
 # Prüft Bundle-Integrität gegen Drift (CI-Gate)
 node toppreise/tools/build.js --check
+
+# Erzeugt paralleles Beta-Userscript (toppreise/toppreise.beta.user.js)
+npm run build:beta
 
 # Prüft Modulgrenzen (nur Grössenwarnung, nicht blockierend; anpassbar per --warn-kb=<KB> oder TP_MODULE_WARN_KB)
 node toppreise/tools/check-modules.js

@@ -115,7 +115,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
               <button class="tp-filter-mode-btn" data-mode-key="VORTIEF_MODE">Normal</button>
             </div>
             <div class="tp-filter-row" data-filter-row="seen">
-              <span class="tp-filter-label tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen oder verbergen.">Gesehen</span>
+              <span class="tp-filter-label tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen, verbergen oder hervorheben.">Gesehen</span>
               <span class="tp-count-badge" data-row-count="seen" style="display: none;"></span>
               <button class="tp-filter-mode-btn" data-mode-key="FILTER_SEEN_MODE">Normal</button>
             </div>

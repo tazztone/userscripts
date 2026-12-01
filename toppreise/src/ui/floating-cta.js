@@ -201,7 +201,7 @@ function ensureCta() {
   el.setAttribute('aria-label', 'Tiefstpreise verifizieren');
   el.innerHTML = `
     <div id="tp-floating-check-col">
-      <button type="button" id="tp-floating-check-btn" title="Differenzen anhand der Historie verifizieren (ungeprüft ≠ Tiefstpreis)">
+      <button type="button" id="tp-floating-check-btn" title="Preishistorie abgleichen &amp; echte Tiefstpreise verifizieren (ungeprüft ≠ Tiefstpreis)">
         <span id="tp-floating-check-labels">
           <span id="tp-floating-check-main">💰 verifizieren</span>
           <span id="tp-floating-check-sub">Preishistorie abgleichen</span>

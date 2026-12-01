@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.600
+// @version      2.18.601
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -18833,11 +18833,11 @@ const SHADOW_MODAL_STYLES = `
           </div>
           <div class="tp-settings-group tp-cache-row">
             <div id="tp-cache-stats-label">Lokaler Cache: 0 Einträge</div>
-            <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary">🗑️ Cache leeren</button>
+            <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary" title="Löscht alle zwischengespeicherten Preishistorien (RAM &amp; IndexedDB)">🗑️ Cache leeren</button>
           </div>
           <div class="tp-settings-group tp-cache-row">
             <div id="tp-sightings-stats-label">Deal-Sichtungen: 0 Einträge</div>
-            <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary">👁️ Sichtungen leeren</button>
+            <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary" title="Löscht die Sichtungshistorie (Neu / Gefallen / Gesehen) für Mein Feed">👁️ Sichtungen leeren</button>
           </div>
           <div class="tp-settings-group tp-switch-container">
             <div class="tp-switch-label">
@@ -18904,7 +18904,7 @@ const SHADOW_MODAL_STYLES = `
             <div class="tp-subsection-body">
           <div class="tp-settings-group tp-danger-zone">
             <span class="tp-switch-desc">Gefahrenzone: löscht Cache und setzt alle Einstellungen zurück.</span>
-            <button type="button" id="tp-data-reset-btn" class="tp-btn tp-btn-danger" title="Löscht Preis- und Händler-Cache und setzt ALLE Einstellungen (inkl. Discord-Webhook) auf Standard zurück.">🧨 Alle Daten löschen</button>
+            <button type="button" id="tp-data-reset-btn" class="tp-btn tp-btn-danger" title="Löscht Preis-/Händler-Cache, Sichtungen &amp; Feed-Snapshots und setzt ALLE Einstellungen (inkl. Discord-Webhook) auf Standard zurück.">🧨 Alle Daten löschen</button>
           </div>
             </div>
           </details>
@@ -19561,8 +19561,8 @@ const SHADOW_MODAL_STYLES = `
           </div>
           <div class="tp-settings-group tp-switch-container">
             <div class="tp-switch-label">
-              <label title="Merkt sich Filter, Heatmap und Sortierung getrennt für Neue Toppreise vs. Suche &amp; Katalog.">Einstellungen pro Seitentyp merken</label>
-              <span class="tp-switch-desc">Eigene Filter, Heatmap und Sortierung für Neue Toppreise vs. Suche/Katalog</span>
+              <label title="Merkt sich Filter, Heatmap und Sortierung getrennt für Neue Toppreise, Mein Feed sowie Suche &amp; Katalog.">Einstellungen pro Seitentyp merken</label>
+              <span class="tp-switch-desc">Eigene Filter, Heatmap und Sortierung für Neue Toppreise, Mein Feed &amp; Suche/Katalog</span>
             </div>
             <label class="tp-switch tp-purple">
               <input type="checkbox" id="tp-filter-remember-per-page-type-toggle">
@@ -19573,7 +19573,7 @@ const SHADOW_MODAL_STYLES = `
             <span class="tp-switch-desc tp-field-hint">Aktives Profil: <span id="tp-profile-active-badge" class="tp-profile-pill">⚡ Neue Toppreise</span></span>
           </div>
           <div class="tp-settings-group">
-            <span class="tp-switch-desc tp-field-hint">Negativ-Terme, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span> und Händler stehen im Filter-Popover der Filterleiste.</span>
+            <span class="tp-switch-desc tp-field-hint">Negativ-Terme, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>, <span class="tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen, verbergen oder hervorheben.">Gesehen</span> und Händler stehen im Filter-Popover der Filterleiste.</span>
           </div>
           <div class="tp-settings-group">
             <label title="So viel teurer darf der gewählte Händler als der Bestpreis sein">Preis-Toleranz (%)</label>
@@ -21852,7 +21852,7 @@ const SHADOW_MODAL_STYLES = `
       filterBtn.classList.toggle('tp-tool-dim', !isPaused && hiddenTotal === 0 && dimmedTotal === 0 && highlightedTotal === 0);
       const hlText = highlightedTotal > 0 ? ` + Hervorgehoben (${highlightedTotal})` : '';
       const prefix = isPaused ? 'Filter (pausiert)' : 'Filter';
-      filterBtn.title = `${prefix} – Verbergen (${hiddenTotal}) + Gedimmt (${dimmedTotal})${hlText} — Neg:${negHidden} Min:${minHidden} Preis:${priceHidden} Rabatt:${dealDiscHidden} Ersparnis:${savingsHidden} Händler:${dealerHidden} Fallback:${vortiefHidden} Ungeprüft:${uncheckedHiddenCount}`;
+      filterBtn.title = `${prefix} – Verbergen (${hiddenTotal}) + Gedimmt (${dimmedTotal})${hlText} — Neg:${negHidden} Min:${minHidden} Preis:${priceHidden} Rabatt:${dealDiscHidden} Ersparnis:${savingsHidden} Händler:${dealerHidden} Fallback:${vortiefHidden} Ungeprüft:${uncheckedHiddenCount}${isCustomFeedPage() || seenHidden > 0 ? ` Gesehen:${seenHidden}` : ''}`;
     }
     const setRowCount = (name, n, show) => {
       const badge = bar.querySelector(`[data-row-count="${name}"]`);
@@ -22038,7 +22038,7 @@ const SHADOW_MODAL_STYLES = `
                 <button class="tp-filter-mode-btn" data-mode-key="VORTIEF_MODE">Normal</button>
               </div>
               <div class="tp-filter-row" data-filter-row="seen">
-                <span class="tp-filter-label tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen oder verbergen.">Gesehen</span>
+                <span class="tp-filter-label tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen, verbergen oder hervorheben.">Gesehen</span>
                 <span class="tp-count-badge" data-row-count="seen" style="display: none;"></span>
                 <button class="tp-filter-mode-btn" data-mode-key="FILTER_SEEN_MODE">Normal</button>
               </div>
@@ -23794,7 +23794,7 @@ const SHADOW_MODAL_STYLES = `
           <button type="button" id="tp-batch-dealers-btn" class="tp-bp-item">
             <span class="tp-bp-item-main">🏬 Händler laden</span>
           </button>
-          <label class="tp-bp-auto-label" title="Günstigste Händler beim Tiefstpreis-Prüfen automatisch mitladen">
+          <label class="tp-bp-auto-label" title="Günstigste Händler beim Verifizieren automatisch mitladen">
             <input type="checkbox" id="tp-batch-dealer-autofetch">
             <span>Auto</span>
           </label>
@@ -24296,7 +24296,7 @@ const SHADOW_MODAL_STYLES = `
     dlg.innerHTML = `
       <div class="tp-cfc-head">
         <span>⚙️ Feed konfigurieren</span>
-        <button type="button" class="tp-cf-btn" id="tp-cfc-close" aria-label="Schliessen">✕</button>
+        <button type="button" class="tp-cf-btn" id="tp-cfc-close" title="Schliessen" aria-label="Schliessen">✕</button>
       </div>
       <form class="tp-cfc-body" id="tp-cfc-form">
         <div class="tp-cfc-field">
@@ -24310,8 +24310,8 @@ const SHADOW_MODAL_STYLES = `
         <div class="tp-cfc-field">
           <label>Kategorien</label>
           <div class="tp-cfc-chips">
-            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> <span>Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</span></label>
-            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> <span>Eigene Auswahl</span></label>
+            <label class="tp-cfc-chip" title="Übernimmt automatisch deine ignorierten Kategorien von /neue-toppreise"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> <span>Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</span></label>
+            <label class="tp-cfc-chip" title="Nur gewählte Haupt- und Unterkategorien laden"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> <span>Eigene Auswahl</span></label>
             <button type="button" class="tp-cf-btn" id="tp-cfc-sync-btn"${prof.categoryMode === 'sync' ? '' : ' hidden'} title="Ignorierte Kategorien von /neue-toppreise aktualisieren">↻ Sync</button>
           </div>
           <div id="tp-cfc-cats-wrap" style="display:${prof.categoryMode === 'custom' ? 'flex' : 'none'};flex-direction:column;gap:6px;">
@@ -24340,22 +24340,22 @@ const SHADOW_MODAL_STYLES = `
                 <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
               </div>
               <div class="tp-cfc-field">
-                <label for="tp-cfc-year">Gelistet ab Jahr</label>
+                <label for="tp-cfc-year" title="Nur Produkte ab diesem Katalog-Erstellungsjahr auf Toppreise">Gelistet ab Jahr</label>
                 <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" placeholder="alle" value="${prof.minYear || ''}">
               </div>
             </div>
             <div class="tp-cfc-grid2">
               <div class="tp-cfc-field">
-                <label for="tp-cfc-sort">Quell-Sortierung</label>
+                <label for="tp-cfc-sort" title="Serverseitige Sortierung der abgerufenen Toppreise-Seiten">Quell-Sortierung</label>
                 <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
               </div>
               <div class="tp-cfc-field">
-                <label for="tp-cfc-pages">Seiten pro Quelle (1–4)</label>
+                <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–4)</label>
                 <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
               </div>
             </div>
             <div class="tp-cfc-field">
-              <label for="tp-cfc-dealer">Händler (optional)</label>
+              <label for="tp-cfc-dealer" title="Optional auf bestimmte Händler beschränken (ID oder Link mit d~…)">Händler (optional)</label>
               <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="200" placeholder="Händler-ID oder Toppreise-Link (d~…)" value="${escHtml(prof.dealerId || '')}">
             </div>
             ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
@@ -24364,13 +24364,13 @@ const SHADOW_MODAL_STYLES = `
       </form>
       <div class="tp-cfc-foot">
         <div class="tp-cfc-foot-left">
-          ${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete">🗑️ Löschen</button>' : ''}
+          ${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete" title="Aktives Feed-Profil und gespeicherten Snapshot löschen">🗑️ Löschen</button>' : ''}
           ${typeof onCreateNew === 'function' ? '<button type="button" class="tp-cf-btn" id="tp-cfc-new" title="Neues Feed-Profil erstellen">+ Neu</button>' : ''}
           <span id="tp-cfc-preview" class="tp-cfc-preview"></span>
         </div>
         <div class="tp-cf-actions">
           <button type="button" class="tp-cf-btn" id="tp-cfc-cancel">Abbrechen</button>
-          <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save">💾 Speichern & laden</button>
+          <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save" title="Profil speichern und Feed sofort neu laden">💾 Speichern & laden</button>
         </div>
       </div>
     `;
@@ -24735,7 +24735,7 @@ const SHADOW_MODAL_STYLES = `
     header.dataset.tpCfBound = '1';
     header.innerHTML = `
       <div class="tp-cf-left">
-        <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" hidden></select>
+        <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
         <span id="tp-cf-title" class="tp-cf-title"></span>
         <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
       </div>
@@ -24746,9 +24746,9 @@ const SHADOW_MODAL_STYLES = `
         <span>·</span>
         <button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen" hidden></button>
         <span id="tp-cf-stat-seen" class="tp-cf-stat-seen"></span>
-        <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" hidden></span>
+        <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" title="Durch aktive Filter in der Filterleiste ausgeblendete Deals" hidden></span>
         <span>·</span>
-        <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren" hidden></button>
+        <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Neuladen" hidden></button>
         <span id="tp-cf-updated"></span>
       </div>
       <div class="tp-cf-actions">
@@ -24933,12 +24933,18 @@ const SHADOW_MODAL_STYLES = `
       ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
       : '🔄 Feed laden';
     const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
-    if (refreshBtnEl && refreshBtnEl.textContent !== refreshLabel) {
-      refreshBtnEl.textContent = refreshLabel;
+    if (refreshBtnEl) {
+      if (refreshBtnEl.textContent !== refreshLabel) refreshBtnEl.textContent = refreshLabel;
+      refreshBtnEl.title = fetching
+        ? 'Laufenden Feed-Abruf abbrechen'
+        : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
     }
     const markSeenBtnEl = header.querySelector('#tp-cf-mark-seen-btn');
     if (markSeenBtnEl) {
       markSeenBtnEl.disabled = !hasUnseen;
+      markSeenBtnEl.title = hasUnseen
+        ? 'Alle sichtbaren Deals als gesehen markieren'
+        : 'Alle sichtbaren Deals sind bereits gesehen';
     }
   }
 
@@ -25299,7 +25305,7 @@ const SHADOW_MODAL_STYLES = `
     el.setAttribute('aria-label', 'Tiefstpreise verifizieren');
     el.innerHTML = `
       <div id="tp-floating-check-col">
-        <button type="button" id="tp-floating-check-btn" title="Differenzen anhand der Historie verifizieren (ungeprüft ≠ Tiefstpreis)">
+        <button type="button" id="tp-floating-check-btn" title="Preishistorie abgleichen &amp; echte Tiefstpreise verifizieren (ungeprüft ≠ Tiefstpreis)">
           <span id="tp-floating-check-labels">
             <span id="tp-floating-check-main">💰 verifizieren</span>
             <span id="tp-floating-check-sub">Preishistorie abgleichen</span>
@@ -25985,7 +25991,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.600';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.601';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

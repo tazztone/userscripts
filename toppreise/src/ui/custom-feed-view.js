@@ -177,7 +177,7 @@ function ensureHeaderSkeleton(header) {
   header.dataset.tpCfBound = '1';
   header.innerHTML = `
     <div class="tp-cf-left">
-      <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" hidden></select>
+      <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
       <span id="tp-cf-title" class="tp-cf-title"></span>
       <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
     </div>
@@ -188,9 +188,9 @@ function ensureHeaderSkeleton(header) {
       <span>·</span>
       <button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen" hidden></button>
       <span id="tp-cf-stat-seen" class="tp-cf-stat-seen"></span>
-      <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" hidden></span>
+      <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" title="Durch aktive Filter in der Filterleiste ausgeblendete Deals" hidden></span>
       <span>·</span>
-      <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren" hidden></button>
+      <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Neuladen" hidden></button>
       <span id="tp-cf-updated"></span>
     </div>
     <div class="tp-cf-actions">
@@ -375,12 +375,18 @@ export function renderCustomFeedHeader(progress = null) {
     ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
     : '🔄 Feed laden';
   const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
-  if (refreshBtnEl && refreshBtnEl.textContent !== refreshLabel) {
-    refreshBtnEl.textContent = refreshLabel;
+  if (refreshBtnEl) {
+    if (refreshBtnEl.textContent !== refreshLabel) refreshBtnEl.textContent = refreshLabel;
+    refreshBtnEl.title = fetching
+      ? 'Laufenden Feed-Abruf abbrechen'
+      : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
   }
   const markSeenBtnEl = header.querySelector('#tp-cf-mark-seen-btn');
   if (markSeenBtnEl) {
     markSeenBtnEl.disabled = !hasUnseen;
+    markSeenBtnEl.title = hasUnseen
+      ? 'Alle sichtbaren Deals als gesehen markieren'
+      : 'Alle sichtbaren Deals sind bereits gesehen';
   }
 }
 

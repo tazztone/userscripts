@@ -48,7 +48,7 @@ Requires a userscript manager browser extension:
 - [Violentmonkey](https://violentmonkey.github.io/) (recommended: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.600)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.601)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > The userscript includes embedded `@updateURL` and `@downloadURL` metadata headers. Your userscript manager will automatically check GitHub in the background and keep your installation up to date.
@@ -115,7 +115,7 @@ Requires a userscript manager browser extension:
 | ⑦ | **Batch Verification CTA** | One-click batch scanner (`💰 N verifizieren`) to verify all visible offers meeting discount criteria. |
 
 * **Context-Aware Toolbar:** Automatically adapts to deal feeds (`/neue-toppreise`), search listings (`/produktsuche/...`), and detail pages without UI clutter.
-* **Per-Page-Type Settings Memory:** Filters, heatmap, and deal sorting are remembered independently for **Neue Toppreise** (`/neue-toppreise`) versus **Search & Catalog** (`/produktsuche` / `/katalog`), configurable via modal setting (*Einstellungen pro Seitentyp merken*) with an active context indicator badge.
+* **Per-Page-Type Settings Memory:** Filters, heatmap, and deal sorting are remembered independently for **Neue Toppreise** (`/neue-toppreise`), **Mein Feed** (`/produktsuche#tp-feed`), and **Search & Catalog** (`/produktsuche` / `/katalog`), configurable via modal setting (*Einstellungen pro Seitentyp merken*) with an active context indicator badge.
 * **4-State Per-Cause Filtering:** Every filter rule can be independently cycled between **Normal**, **Dimmen** (adjustable opacity), **Verbergen** (hide), and **Hervorheben** (highlight outline):
   * **Negative Keywords:** Exclude unwanted terms (comma/semicolon/newline lists; long terms `>3` chars match as substrings, short terms `≤3` chars enforce word boundaries).
   * **Minimum Offer Count:** Filter out marketplace listings with fewer than **N** merchants (shows inactive notice on pages without offer counts).
@@ -124,8 +124,9 @@ Requires a userscript manager browser extension:
   * **Minimum Savings (*Min-Ersparnis*):** Filter out verified offers saving less than Min CHF (unverified offers remain visible).
   * **Unverified (*Ungeprüfte*):** Dim or hide unverified offers across all pages.
   * **Fallback Lows (*Fallback-Tiefs*):** Control visibility of low-history verified offers across all pages.
+  * **Seen (*Gesehen*):** Dim, hide, or highlight already-seen deals in `Mein Feed`.
   * **Selected Dealer Best-Price Check:** Highlights cards with an emerald border and glow when your active dealer filter holds the cheapest offer (within a configurable `0%–50%` price tolerance margin).
-* **Live Grid Sorting:** Sort listings in-place by **Weighted Deal Score (`Tiefstpreis-Sortierung`)** (verified deals and fallback lows by badge % > unverified/unavailable > markups), **% Discount (`% Rabatt ⬇`)**, or **Offer Count (`Meiste ⬇` / `Wenigste ⬆`)**, with clean restoration to natural DOM order when disabled.
+* **Live Grid Sorting:** Sort listings in-place by **Weighted Deal Score (`Tiefstpreis-Sortierung`)** (verified deals and fallback lows by badge % > unverified/unavailable > markups), **Chronological Discovery (`🕒 Entdeckt`)** on `Mein Feed`, **% Discount (`% Rabatt ⬇`)**, or **Offer Count (`Meiste ⬇` / `Wenigste ⬆`)**, with clean restoration to natural DOM order when disabled.
 * **Empty State Recovery:** If all products are hidden by active filters, an interactive prompt provides instant one-click recovery buttons (`[ ⚡ Filter ausschalten ]`, `[ 💰 Tiefstpreise verifizieren ]`, or `[ Ungeprüfte einblenden ]`).
 
 ### 🌳 Expandable Category Sidebar & Instant Search
@@ -157,7 +158,8 @@ Requires a userscript manager browser extension:
 | --- | --- | --- |
 | **Sticky Filter Bar** | Top of product listings | Filter by negative keywords, minimum offers, and per-cause modes; toggle Heatmap and Tiefstpreis-Sortierung; open the `⚖️` calculation popover. |
 | **Category Sidebar (`▸`/`▾`)** | Left sidebar on deal feeds | Expand/collapse subcategories, search across 2,500+ categories, or navigate to sub-feeds. |
-| **Floating Check CTA** | Bottom-left floating pill | One-click batch verification of deals meeting threshold (`≥X%`), `⚡ N ▴` **Batch Actions** popover (Markdown/TSV/CSV export, AI comparison & search, sequential price alarms, dealer fetch + `Auto` toggle, tabs, Discord batch share, native compare), and `🔄` in-place feed refresh. |
+| **Custom Deal Feed (`✨ Mein Feed`)** | Top navbar pill | Opens/exits the `/produktsuche#tp-feed` custom deal feed workspace (shows `✨ Mein Feed · ✕` while active). |
+| **Floating Verify CTA (`💰 N verifizieren`)** | Bottom-left floating pill | One-click batch verification (with `≥X%` threshold & `🔄` in-place refresh on `/neue-toppreise`; `Mein Feed` uses `🔄 Feed laden` in its header) + `⚡ N ▴` **Batch Actions** popover (Markdown/TSV/CSV export, AI comparison & search, sequential price alarms, dealer fetch + `Auto` toggle, tabs, Discord batch share, native compare). |
 | **Differenz Badge (`🔍` / `⚖️`)** | Top-right of product card | Click to verify or refresh a single product's price history and all-time low status. |
 | **Cheapest Dealer (`🏬`)** | Next to price on verified card | Click to jump directly to the merchant offer in a new tab; hover to load dealer on feed cards. |
 | **Mini Sparkline** | Bottom of verified card | Click to open the large interactive price history chart modal. |
@@ -206,7 +208,7 @@ Click the floating **gear icon (`⚙️`)** in the bottom-right corner to open t
 |---|---|---|
 | ① | **🖥️ Ansicht (*Display*)** | Adjusts filtered card opacity, deal intensity, ad hiding, mini sparklines & Keepa chart toggle. |
 | ② | **💎 Deals & Sortieren** | Authentic deal ranking (`💎 Tiefstpreis-Sortierung`), offer/discount sorting & collapsible calculation/verification parameters. |
-| ③ | **🧹 Filtern (*Filtering*)** | Per-page-type profile memory and preferred merchant price tolerance margin (%). |
+| ③ | **🧹 Filtern (*Filtering*)** | Per-page-type profile memory (`Neue Toppreise`, `Mein Feed`, Search/Catalog) and preferred merchant price tolerance margin (%). |
 | ④ | **🌐 Web-Suche (*Web Search*)** | 1-click Google search (`{preis}` token) plus collapsible Google AI, OpenRouter, Tavily & Batch sub-cards. |
 | ⑤ | **🔔 Preisalarm (*Price Alarm*)** | Auto-fills target price percentage (5%–99%), duration (3–24 months) and auto-submit. |
 
@@ -222,18 +224,18 @@ Click the floating **gear icon (`⚙️`)** in the bottom-right corner to open t
 
 1. **🖥️ Display (*Ansicht*):** Dimmer opacity for filtered cards, deal intensity / heatmap strength (20%–100%), hide ad placeholders/banners, mini trend sparklines, and Amazon Keepa chart display.
 2. **💎 Deals & Sorting (*Deals & Sortieren*):** Authentic deal scoring sort (`💎 Tiefstpreis-Sortierung`), offer/discount sorting (`Standard`, `Meiste ⬇`, `Wenigste ⬆`, `% Rabatt ⬇`), and collapsible **Berechnungsparameter & Prüfung** (weighted deal blend slider, minimum history data points, rolling median horizon, batch check discount threshold, shipping basis `inkl. Versand`).
-3. **🧹 Filtering (*Filtern*):** Per-page-type profile memory, active profile indicator, and preferred dealer price tolerance margin (%).
+3. **🧹 Filtering (*Filtern*):** Per-page-type profile memory (`Neue Toppreise`, `Mein Feed`, `Search & Catalog`), active profile indicator, and preferred dealer price tolerance margin (%).
 4. **🌐 Web Search & AI Verdict (*Web-Suche*):** Search toggle (`🌐`) on cards and product detail pages opening the **universal AI Launcher Popover** (choose between fast **Google Search** / **Google AI** or detailed **OpenRouter `openrouter:web_search`** with one-time model picker, defaulting to `openrouter/free` plus optional paid model in Settings), customizable single-search prompt (`[Produkt]`, `{preis}`), **KI-Vergleich prompt & per-product payload template** with live preview, and collapsible sub-cards for **Google-Suche**, **OpenRouter**, **Tavily AI**, and **Batch-Aktionen** (`1–100`).
 5. **🔔 Price Alarm (*Preisalarm*):** Target price percentage (5%–99%, default 60%), alarm duration (3, 6, 12, 24 months), and Auto-Submit toggle.
 6. **💬 Discord Share:** Confidential webhook channels (`GM_setValue` only) plus collapsible **Embed- & Foren-Optionen** and **Nachrichten-Layout (Baukasten)** (`{title}`, `{price}`, `{ai}`, `{comment}`, etc.).
-7. **💾 Data & Cache (*Daten & Cache*):** Collapsible **Cache, Abruf & Limits** (cache stats/purge `🗑️`, dealer background autoload, TTLs, RAM & disk limits), **Sicherung** (JSON export/import), and **Gefahrenzone** (full reset `🧨`) at the bottom.
+7. **💾 Data & Cache (*Daten & Cache*):** Collapsible **Cache, Abruf & Limits** (IndexedDB cache stats/purge `🗑️`, deal sightings counter/purge `👁️ Sichtungen leeren`, dealer background autoload, TTLs, RAM & disk limits), **Sicherung** (JSON export/import), and **Gefahrenzone** (full reset `🧨`) at the bottom.
 8. **ℹ️ About & Help (*Über & Hilfe*):** Live version & userscript handler, author/MIT license, links to GitHub repository, documentation/demos, issue tracker, and userscript update URL, plus `🛠️ Dev-Diagnose-Log öffnen`.
 
 ---
 
 ## 🔒 Privacy, Storage & Permissions
 
-* **Local-First Caching:** Price series (`tp_hist_v1_*`), chronological deal sightings, and custom-feed snapshots are backed by **IndexedDB (`tp_suite_idb_v1`)** with synchronous in-memory LRU hydration (default: 1'500 RAM / 2'000 disk items, up to 5'000) and `localStorage` fallback, automatically pruned by TTL (48h for valid data, 2h for unavailable charts).
+* **Local-First Caching:** Price series (`tp_hist_v1_*`), chronological deal sightings, and custom-feed snapshots are backed by **IndexedDB (`tp_suite_idb_v1`)** with synchronous in-memory LRU hydration (default: 2'000 RAM / 2'000 disk items, up to 5'000) and `localStorage` fallback, automatically pruned by TTL (48h for valid data, 2h for unavailable charts).
 * **Two-Layer Persistence:** Preferences and negative filters use a resilient 2-layer storage architecture (`GM_setValue` / `GM_getValue` with domain `localStorage` auto-healing backup) that survives userscript reinstalls.
 * **Secrets Confidentiality:** Your `DISCORD_WEBHOOK_URL`, `TAVILY_API_KEY`, and `OPENROUTER_API_KEY` are saved exclusively in private userscript manager storage (`GM_setValue`). They are **never** mirrored to page-accessible `localStorage` and are automatically stripped from JSON configuration exports.
 * **Granted Permissions:**
@@ -245,16 +247,16 @@ Click the floating **gear icon (`⚙️`)** in the bottom-right corner to open t
 
 ## 🛠️ Architecture & Development
 
-The source code is modularized into 77 ESM modules under `src/`, bundled in strict load-bearing order by `tools/build.js`:
+The source code is modularized into 85 ESM modules under `src/`, bundled in strict load-bearing order by `tools/build.js`:
 
 ```text
 src/
-├── domain/       # Pure price parsing, outlier sanitization, median & deal scoring math
-├── scanner/      # Bounded LRU/localStorage cache & rate-limit-aware batch scanner
+├── domain/       # Pure price parsing, outlier sanitization, deal scoring & custom-feed query engine
+├── scanner/      # Bounded LRU/IndexedDB cache & rate-limit-aware batch scanner
 ├── page/         # DOM selectors, page adapter, card/offer extraction & flex grid sorting
-├── state/        # Config schema, migrations, GM/localStorage sync & runtime scan store
-├── ui/           # Styles, Shadow DOM shell, settings modal, toolbar, badges & SVG sparklines
-├── features/     # Discord webhook/recipe engine, price alarm auto-filler & detail page logic
+├── state/        # Config schema, migrations, GM/localStorage sync, IndexedDB & sightings ledger
+├── ui/           # Styles, Shadow DOM shell, settings modal, toolbar, custom-feed UI, badges & sparklines
+├── features/     # Custom-feed fetcher, Discord webhook/recipe engine, price alarm & detail page logic
 └── app.js        # Pipeline entry point, mutation observers, lifecycle orchestration
 ```
 
@@ -266,6 +268,9 @@ node toppreise/tools/build.js
 
 # Verify bundle integrity and detect drift (CI gate)
 node toppreise/tools/build.js --check
+
+# Build side-by-side beta userscript (toppreise/toppreise.beta.user.js)
+npm run build:beta
 
 # Check module boundaries (size warning only, non-blocking; override via --warn-kb=<KB> or TP_MODULE_WARN_KB)
 node toppreise/tools/check-modules.js

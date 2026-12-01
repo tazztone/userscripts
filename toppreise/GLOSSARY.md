@@ -62,7 +62,7 @@ Entfernen von Karten aus der Liste (`display:none`), Abblenden (`tp-dimmed`) ode
 _Avoid_: Dimmen (als Filter), Anzeige (für Entfernen)
 
 **Filtergrund**:
-Eine einzelne Ursache (Negativ, Min-Angebote, Preis, Min-Rabatt, Min-Ersparnis, Händler, Ungeprüfte, Fallback-Tief) — je mit Normal/Dimmen/Verbergen/Hervorheben je Ursache.
+Eine einzelne Ursache (Negativ, Min-Angebote, Preis, Min-Rabatt, Min-Ersparnis, Händler, Ungeprüfte, Fallback-Tief, Gesehen) — je mit Normal/Dimmen/Verbergen/Hervorheben je Ursache.
 _Avoid_: Ursache (in UI-Texten)
 
 **Preis (CHF)**:
@@ -111,7 +111,7 @@ Echtzeit-Filtereingabe oberhalb des Kategorie-Baums zur sofortigen Schnellsuche 
 Eigener virtueller Tiefstpreis-Feed unter `/produktsuche#tp-feed` (erreichbar über `✨ Mein Feed` in der Kopfzeile). Kombiniert Toppreise's serverseitige `Preiseinschätzung`-Filter (`sehr niedrig`, `bisher tiefster`, `Tiefstpreis 12 Mt.`) mit Multi-Kategorie-Auswahl (`cpsids=`, Standard: Sync der ignorierten Kategorien von `/neue-toppreise`), Preis-/Verfügbarkeits-/Jahres-Filtern und lokaler Chronologie.
 
 **Sichtung / Gesehen**:
-Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: trennt `🆕 Neu` und `📉 Weiter gefallen` (Sektion 1 oben) von `👁️ Gesehen` (Sektion 2 unten). Die Header-Zähler zählen ausschliesslich sichtbare Karten (plus `(N gefiltert)`). `Gesehen` ist ein 4-State Filtergrund (`Normal / Dimmen / Verbergen / Hervorheben`) und lässt sich für sichtbare Karten per `✓ Sichtbare gesehen` zurücksetzen.
+Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: trennt `● Neu` und `📉 Weiter gefallen` (Sektion 1 oben) von `👁️ Gesehen` (Sektion 2 unten). Die Header-Zähler zählen ausschliesslich sichtbare Karten (plus `(N gefiltert)`). `Gesehen` ist ein 4-State Filtergrund (`Normal / Dimmen / Verbergen / Hervorheben`) und lässt sich für sichtbare Karten per `✓ Sichtbare gesehen` zurücksetzen.
 
 **Top-Treffer**:
 Produkt im eigenen Feed, das gleichzeitig sowohl unter `sehr niedrig` (`pr~2`) als auch unter `bisher tiefster` (`pr~4`) erscheint (`💎 Top-Treffer`).

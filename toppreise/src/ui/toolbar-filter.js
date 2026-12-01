@@ -251,7 +251,7 @@ export function syncFilterRow(bar, counts, flags) {
     filterBtn.classList.toggle('tp-tool-dim', !isPaused && hiddenTotal === 0 && dimmedTotal === 0 && highlightedTotal === 0);
     const hlText = highlightedTotal > 0 ? ` + Hervorgehoben (${highlightedTotal})` : '';
     const prefix = isPaused ? 'Filter (pausiert)' : 'Filter';
-    filterBtn.title = `${prefix} – Verbergen (${hiddenTotal}) + Gedimmt (${dimmedTotal})${hlText} — Neg:${negHidden} Min:${minHidden} Preis:${priceHidden} Rabatt:${dealDiscHidden} Ersparnis:${savingsHidden} Händler:${dealerHidden} Fallback:${vortiefHidden} Ungeprüft:${uncheckedHiddenCount}`;
+    filterBtn.title = `${prefix} – Verbergen (${hiddenTotal}) + Gedimmt (${dimmedTotal})${hlText} — Neg:${negHidden} Min:${minHidden} Preis:${priceHidden} Rabatt:${dealDiscHidden} Ersparnis:${savingsHidden} Händler:${dealerHidden} Fallback:${vortiefHidden} Ungeprüft:${uncheckedHiddenCount}${isCustomFeedPage() || seenHidden > 0 ? ` Gesehen:${seenHidden}` : ''}`;
   }
   const setRowCount = (name, n, show) => {
     const badge = bar.querySelector(`[data-row-count="${name}"]`);

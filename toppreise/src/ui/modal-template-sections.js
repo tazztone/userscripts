@@ -117,11 +117,11 @@ export function renderDataSection() {
         </div>
         <div class="tp-settings-group tp-cache-row">
           <div id="tp-cache-stats-label">Lokaler Cache: 0 Einträge</div>
-          <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary">🗑️ Cache leeren</button>
+          <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary" title="Löscht alle zwischengespeicherten Preishistorien (RAM &amp; IndexedDB)">🗑️ Cache leeren</button>
         </div>
         <div class="tp-settings-group tp-cache-row">
           <div id="tp-sightings-stats-label">Deal-Sichtungen: 0 Einträge</div>
-          <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary">👁️ Sichtungen leeren</button>
+          <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary" title="Löscht die Sichtungshistorie (Neu / Gefallen / Gesehen) für Mein Feed">👁️ Sichtungen leeren</button>
         </div>
         <div class="tp-settings-group tp-switch-container">
           <div class="tp-switch-label">
@@ -188,7 +188,7 @@ export function renderDataSection() {
           <div class="tp-subsection-body">
         <div class="tp-settings-group tp-danger-zone">
           <span class="tp-switch-desc">Gefahrenzone: löscht Cache und setzt alle Einstellungen zurück.</span>
-          <button type="button" id="tp-data-reset-btn" class="tp-btn tp-btn-danger" title="Löscht Preis- und Händler-Cache und setzt ALLE Einstellungen (inkl. Discord-Webhook) auf Standard zurück.">🧨 Alle Daten löschen</button>
+          <button type="button" id="tp-data-reset-btn" class="tp-btn tp-btn-danger" title="Löscht Preis-/Händler-Cache, Sichtungen &amp; Feed-Snapshots und setzt ALLE Einstellungen (inkl. Discord-Webhook) auf Standard zurück.">🧨 Alle Daten löschen</button>
         </div>
           </div>
         </details>

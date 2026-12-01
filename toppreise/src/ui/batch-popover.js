@@ -187,7 +187,7 @@ export function ensureBatchPopover() {
         <button type="button" id="tp-batch-dealers-btn" class="tp-bp-item">
           <span class="tp-bp-item-main">🏬 Händler laden</span>
         </button>
-        <label class="tp-bp-auto-label" title="Günstigste Händler beim Tiefstpreis-Prüfen automatisch mitladen">
+        <label class="tp-bp-auto-label" title="Günstigste Händler beim Verifizieren automatisch mitladen">
           <input type="checkbox" id="tp-batch-dealer-autofetch">
           <span>Auto</span>
         </label>
