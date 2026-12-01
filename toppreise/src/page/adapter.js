@@ -112,7 +112,19 @@ export function isSearchPage() {
   return /(?:produktsuche|productsearch|recherche-produits)/i.test(currentUrl || '');
 }
 
+export function isCustomFeedPage(url = null) {
+  const href = typeof url === 'string' && url
+    ? url
+    : (typeof location !== 'undefined' ? (location.href || '') : '');
+  const hash = typeof url === 'string' && url
+    ? (url.includes('#') ? url.slice(url.indexOf('#')) : '')
+    : (typeof location !== 'undefined' ? (location.hash || '') : '');
+  if (!/^#tp-feed(?:[/?&]|$)/i.test(hash)) return false;
+  return /(?:produktsuche|productsearch|recherche-produits)/i.test(href) || isSearchPage();
+}
+
 export function getPageProfileType(url = null) {
+  if (isCustomFeedPage(url)) return 'custom-feed';
   if (typeof url === 'string' && url) {
     if (/(?:produktsuche|katalog|search|suche)/i.test(url)) return 'search';
     if (/(?:neue-toppreise|new-best-prices|nouveaux-meilleurs-prix)/i.test(url)) return 'neue';
@@ -122,6 +134,7 @@ export function getPageProfileType(url = null) {
 }
 
 export function getPageProfileLabel(type = getPageProfileType()) {
+  if (type === 'custom-feed') return '✨ Mein Feed';
   return type === 'neue' ? '⚡ Neue Toppreise' : '🔍 Suche & Katalog';
 }
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.585
+// @version      2.18.586
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3435,6 +3435,279 @@ const STYLES_BATCH = `
   .tp-ai-model-bar input[hidden] { display: none !important; }
 `;
 
+/** Custom Deal Feed styles (navbar link, workspace header, configurator dialog, sighting badges, section separator). */
+
+const STYLES_CUSTOM_FEED = `
+  /* ─── CUSTOM FEED MODE: HIDE NATIVE SEARCH CHROME & EXPAND LIST ─── */
+  html.tp-custom-feed-active .Plugin_MixedBrowsingList,
+  html.tp-custom-feed-active .f_browsingFilter,
+  html.tp-custom-feed-active .filterBoxContainer,
+  html.tp-custom-feed-active .Plugin_Pagination,
+  html.tp-custom-feed-active .Plugin_PaginationItemsPerPage,
+  html.tp-custom-feed-active .Plugin_SortSelection,
+  html.tp-custom-feed-active .Plugin_ActiveFilterContainer,
+  html.tp-custom-feed-active .Plugin_ResetAllFilters,
+  html.tp-custom-feed-active .Plugin_ListView,
+  html.tp-custom-feed-active .Plugin_ProductCollectionDisplaySwitch,
+  html.tp-custom-feed-active .f_categoryMainSelectionLeftContainer,
+  html.tp-custom-feed-active .Plugin_CategoryMainSelectionLeft {
+    display: none !important;
+  }
+  html.tp-custom-feed-active .f_browsingListContainer {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* ─── NAVBAR ENTRY PILL ─── */
+  #tp-nav-custom-feed {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    padding: 5px 11px !important;
+    margin: 0 6px !important;
+    border-radius: var(--tp-r-pill, 999px) !important;
+    background: linear-gradient(135deg, #0ea5e9, #10b981) !important;
+    color: #fff !important;
+    font: 700 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    text-decoration: none !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3) !important;
+    transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+    z-index: 10 !important;
+  }
+  #tp-nav-custom-feed:hover {
+    transform: translateY(-1px) !important;
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.45) !important;
+    color: #fff !important;
+  }
+  #tp-nav-custom-feed.tp-nav-active {
+    outline: 2px solid #fff !important;
+    outline-offset: 1px !important;
+  }
+
+  /* ─── WORKSPACE HEADER ─── */
+  #tp-custom-feed-header {
+    background: var(--tp-bg-glass, rgba(15, 23, 42, 0.94)) !important;
+    border: 1px solid var(--tp-line, rgba(148, 163, 184, 0.25)) !important;
+    border-radius: 12px !important;
+    padding: 12px 14px !important;
+    margin: 8px 0 10px 0 !important;
+    color: var(--tp-txt, #f8fafc) !important;
+    font-family: var(--tp-font, system-ui, sans-serif) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+  }
+  .tp-cf-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+  }
+  .tp-cf-tabs {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .tp-cf-tab {
+    padding: 5px 11px !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(148, 163, 184, 0.3) !important;
+    background: rgba(30, 41, 59, 0.7) !important;
+    color: #e2e8f0 !important;
+    font: 600 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
+  }
+  .tp-cf-tab.tp-cf-tab-active {
+    background: linear-gradient(135deg, #0ea5e9, #10b981) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+  }
+  .tp-cf-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .tp-cf-btn {
+    padding: 5px 10px !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(148, 163, 184, 0.35) !important;
+    background: rgba(30, 41, 59, 0.85) !important;
+    color: #f1f5f9 !important;
+    font: 600 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
+  }
+  .tp-cf-btn:hover {
+    border-color: #38bdf8 !important;
+    background: rgba(51, 65, 85, 0.95) !important;
+  }
+  .tp-cf-btn-primary {
+    background: linear-gradient(135deg, #10b981, #059669) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+  }
+  .tp-cf-status {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    font-size: 12px !important;
+    color: #cbd5e1 !important;
+  }
+  .tp-cf-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    padding: 2px 8px !important;
+    border-radius: 999px !important;
+    font-weight: 600 !important;
+    font-size: 11px !important;
+    background: rgba(51, 65, 85, 0.8) !important;
+    color: #e2e8f0 !important;
+  }
+  .tp-cf-pill-new { background: rgba(16, 185, 129, 0.2) !important; color: #6ee7b7 !important; }
+  .tp-cf-pill-drop { background: rgba(245, 158, 11, 0.2) !important; color: #fcd34d !important; }
+  .tp-cf-pill-seen { background: rgba(148, 163, 184, 0.18) !important; color: #cbd5e1 !important; }
+
+  /* ─── SECTION SEPARATOR & SIGHTING CARD BADGES ─── */
+  .tp-custom-feed-sep {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    margin: 14px 0 8px 0 !important;
+    padding: 8px 12px !important;
+    border-radius: 8px !important;
+    background: rgba(30, 41, 59, 0.75) !important;
+    border: 1px dashed rgba(148, 163, 184, 0.35) !important;
+    color: #cbd5e1 !important;
+    font: 600 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+  }
+  .tp-sighting-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    margin: 2px 6px 2px 0 !important;
+    padding: 2px 7px !important;
+    border-radius: 999px !important;
+    font: 700 10.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    vertical-align: middle !important;
+  }
+  .tp-sighting-new { background: rgba(16, 185, 129, 0.18) !important; color: #10b981 !important; border: 1px solid rgba(16, 185, 129, 0.45) !important; }
+  .tp-sighting-dropped { background: rgba(245, 158, 11, 0.2) !important; color: #f59e0b !important; border: 1px solid rgba(245, 158, 11, 0.5) !important; }
+  .tp-sighting-seen { background: rgba(148, 163, 184, 0.15) !important; color: #94a3b8 !important; border: 1px solid rgba(148, 163, 184, 0.3) !important; }
+  .tp-sighting-double { background: rgba(14, 165, 233, 0.2) !important; color: #38bdf8 !important; border: 1px solid rgba(14, 165, 233, 0.5) !important; }
+
+  /* ─── CONFIGURATOR DIALOG ─── */
+  #tp-custom-feed-config-dialog {
+    padding: 0 !important;
+    border: 1px solid rgba(148, 163, 184, 0.35) !important;
+    border-radius: 14px !important;
+    background: #0f172a !important;
+    color: #f8fafc !important;
+    max-width: 580px !important;
+    width: calc(100vw - 24px) !important;
+    max-height: 88vh !important;
+    overflow: hidden !important;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65) !important;
+    font-family: var(--tp-font, system-ui, sans-serif) !important;
+  }
+  #tp-custom-feed-config-dialog::backdrop {
+    background: rgba(2, 6, 23, 0.72) !important;
+    backdrop-filter: blur(3px) !important;
+  }
+  .tp-cfc-head {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    padding: 12px 16px !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2) !important;
+    font-weight: 700 !important;
+    font-size: 14px !important;
+  }
+  .tp-cfc-body {
+    padding: 14px 16px !important;
+    overflow-y: auto !important;
+    max-height: 68vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    font-size: 12.5px !important;
+  }
+  .tp-cfc-field {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 5px !important;
+  }
+  .tp-cfc-field label {
+    font-weight: 600 !important;
+    color: #cbd5e1 !important;
+  }
+  .tp-cfc-input, .tp-cfc-select {
+    padding: 6px 9px !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(148, 163, 184, 0.35) !important;
+    background: #1e293b !important;
+    color: #f8fafc !important;
+    font-size: 12.5px !important;
+  }
+  .tp-cfc-grid2 {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 10px !important;
+  }
+  .tp-cfc-chips {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+  .tp-cfc-chip {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    padding: 4px 8px !important;
+    border-radius: 8px !important;
+    background: #1e293b !important;
+    border: 1px solid rgba(148, 163, 184, 0.3) !important;
+    cursor: pointer !important;
+    font-size: 12px !important;
+  }
+  .tp-cfc-cats-grid {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)) !important;
+    gap: 5px !important;
+    max-height: 180px !important;
+    overflow-y: auto !important;
+    padding: 6px !important;
+    border-radius: 8px !important;
+    background: rgba(15, 23, 42, 0.7) !important;
+    border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  }
+  .tp-cfc-foot {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    padding: 10px 16px !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.2) !important;
+    gap: 8px !important;
+  }
+  .tp-cf-empty {
+    padding: 28px 16px !important;
+    text-align: center !important;
+    color: #cbd5e1 !important;
+    background: rgba(15, 23, 42, 0.6) !important;
+    border: 1px dashed rgba(148, 163, 184, 0.3) !important;
+    border-radius: 12px !important;
+    margin: 12px 0 !important;
+    width: 100% !important;
+  }
+`;
+
 /**
  * Styles barrel (split into ui/styles/ parts): composes the document
  * stylesheet; app.js and shell.js imports stay untouched.
@@ -3449,7 +3722,8 @@ const STYLES_BATCH = `
 
 
 
-const STYLES = STYLES_CARDS + STYLES_BADGES + STYLES_CHROME + STYLES_CATEGORY_TREE + STYLES_OVERLAYS + STYLES_FLOATING_CTA + STYLES_BATCH;
+
+const STYLES = STYLES_CARDS + STYLES_BADGES + STYLES_CHROME + STYLES_CATEGORY_TREE + STYLES_OVERLAYS + STYLES_FLOATING_CTA + STYLES_BATCH + STYLES_CUSTOM_FEED;
 
 /**
  * Shadow-modal secondary styles (split from ui/styles/shadow-modal.js):
@@ -8253,7 +8527,19 @@ const SHADOW_MODAL_STYLES = `
     return /(?:produktsuche|productsearch|recherche-produits)/i.test(currentUrl || '');
   }
 
+  function isCustomFeedPage(url = null) {
+    const href = typeof url === 'string' && url
+      ? url
+      : (typeof location !== 'undefined' ? (location.href || '') : '');
+    const hash = typeof url === 'string' && url
+      ? (url.includes('#') ? url.slice(url.indexOf('#')) : '')
+      : (typeof location !== 'undefined' ? (location.hash || '') : '');
+    if (!/^#tp-feed(?:[/?&]|$)/i.test(hash)) return false;
+    return /(?:produktsuche|productsearch|recherche-produits)/i.test(href) || isSearchPage();
+  }
+
   function getPageProfileType(url = null) {
+    if (isCustomFeedPage(url)) return 'custom-feed';
     if (typeof url === 'string' && url) {
       if (/(?:produktsuche|katalog|search|suche)/i.test(url)) return 'search';
       if (/(?:neue-toppreise|new-best-prices|nouveaux-meilleurs-prix)/i.test(url)) return 'neue';
@@ -8263,6 +8549,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function getPageProfileLabel(type = getPageProfileType()) {
+    if (type === 'custom-feed') return '✨ Mein Feed';
     return type === 'neue' ? '⚡ Neue Toppreise' : '🔍 Suche & Katalog';
   }
 
@@ -23008,6 +23295,513 @@ const SHADOW_MODAL_STYLES = `
     syncBatchPopover();
   }
 
+  // ─── MODULE: src/ui/custom-feed-config.js ───────────────────────────────────
+  /**
+   * Custom Deal Feed Profile Configurator Dialog
+   * Native <dialog> Top-Layer modal to create/edit/delete feed profiles,
+   * configure Preiseinschätzung sources, category sync/whitelist, and server filters.
+   */
+
+
+  const CONFIG_DIALOG_ID = 'tp-custom-feed-config-dialog';
+
+  function escHtml(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function closeCustomFeedConfig() {
+    const dlg = typeof document !== 'undefined' ? document.getElementById(CONFIG_DIALOG_ID) : null;
+    if (dlg) {
+      try { if (dlg.open) dlg.close(); } catch {}
+      dlg.remove();
+    }
+  }
+
+  function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, onDelete } = {}) {
+    if (typeof document === 'undefined') return null;
+    closeCustomFeedConfig();
+
+    const prof = normalizeFeedProfile(rawProfile);
+    const roots = getRootCategoryCatalog();
+    const ignoredSnap = getIgnoredCatsSnapshot();
+    const dlg = document.createElement('dialog');
+    dlg.id = CONFIG_DIALOG_ID;
+
+    const ratingChecks = Object.values(PRICE_RATING_SOURCES).map(r => {
+      const checked = prof.ratings.includes(r.code) ? 'checked' : '';
+      return `<label class="tp-cfc-chip"><input type="checkbox" name="tp-cfc-rating" value="${r.code}" ${checked}> ${escHtml(r.label)}</label>`;
+    }).join('');
+
+    const availOpts = AVAILABILITY_OPTIONS.map(o =>
+      `<option value="${o.value}" ${prof.availability === o.value ? 'selected' : ''}>${escHtml(o.label)}</option>`
+    ).join('');
+
+    const sortOpts = SOURCE_SORT_OPTIONS.map(o =>
+      `<option value="${o.value}" ${prof.sourceSort === o.value ? 'selected' : ''}>${escHtml(o.label)}</option>`
+    ).join('');
+
+    const catChecks = roots.map(c => {
+      const checked = prof.includeCatIds.includes(c.id) ? 'checked' : '';
+      return `<label class="tp-cfc-chip"><input type="checkbox" name="tp-cfc-cat" value="${c.id}" ${checked}> <span>${escHtml(c.title)}</span></label>`;
+    }).join('');
+
+    dlg.innerHTML = `
+      <div class="tp-cfc-head">
+        <span>⚙️ Feed konfigurieren</span>
+        <button type="button" class="tp-cf-btn" id="tp-cfc-close" aria-label="Schliessen">✕</button>
+      </div>
+      <form class="tp-cfc-body" id="tp-cfc-form">
+        <div class="tp-cfc-field">
+          <label for="tp-cfc-name">Feed-Name</label>
+          <input id="tp-cfc-name" class="tp-cfc-input" type="text" maxlength="50" value="${escHtml(prof.name)}">
+        </div>
+        <div class="tp-cfc-field">
+          <label>Preiseinschätzung (Quellen — Doppeltreffer werden markiert)</label>
+          <div class="tp-cfc-chips">${ratingChecks}</div>
+        </div>
+        <div class="tp-cfc-field">
+          <label>Kategorien</label>
+          <div class="tp-cfc-chips">
+            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</label>
+            <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> Eigene Auswahl</label>
+            <button type="button" class="tp-cf-btn" id="tp-cfc-sync-btn" title="Ignorierte Kategorien von /neue-toppreise aktualisieren">↻ Sync</button>
+          </div>
+          <div id="tp-cfc-cats-wrap" class="tp-cfc-cats-grid" style="display:${prof.categoryMode === 'custom' ? 'grid' : 'none'};">${catChecks}</div>
+        </div>
+        <div class="tp-cfc-grid2">
+          <div class="tp-cfc-field">
+            <label for="tp-cfc-minp">Preis ab (CHF, 0 = egal)</label>
+            <input id="tp-cfc-minp" class="tp-cfc-input" type="number" min="0" step="1" value="${prof.minPriceChf || ''}">
+          </div>
+          <div class="tp-cfc-field">
+            <label for="tp-cfc-maxp">Preis bis (CHF, 0 = egal)</label>
+            <input id="tp-cfc-maxp" class="tp-cfc-input" type="number" min="0" step="1" value="${prof.maxPriceChf || ''}">
+          </div>
+        </div>
+        <div class="tp-cfc-grid2">
+          <div class="tp-cfc-field">
+            <label for="tp-cfc-avail">Verfügbarkeit</label>
+            <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
+          </div>
+          <div class="tp-cfc-field">
+            <label for="tp-cfc-year">Gelistet ab Jahr (0 = alle)</label>
+            <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" value="${prof.minYear || ''}">
+          </div>
+        </div>
+        <div class="tp-cfc-grid2">
+          <div class="tp-cfc-field">
+            <label for="tp-cfc-sort">Quell-Sortierung</label>
+            <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
+          </div>
+          <div class="tp-cfc-field">
+            <label for="tp-cfc-pages">Seiten pro Quelle (1–4)</label>
+            <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
+          </div>
+        </div>
+        <div class="tp-cfc-field">
+          <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> Neue & gefallene Deals nach Refresh automatisch prüfen</label>
+        </div>
+        <div id="tp-cfc-preview" style="color:#94a3b8;font-size:11.5px;"></div>
+      </form>
+      <div class="tp-cfc-foot">
+        <div>${canDelete ? '<button type="button" class="tp-cf-btn" id="tp-cfc-delete" style="color:#fca5a5;">🗑️ Löschen</button>' : ''}</div>
+        <div class="tp-cf-actions">
+          <button type="button" class="tp-cf-btn" id="tp-cfc-cancel">Abbrechen</button>
+          <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save">💾 Speichern & laden</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(dlg);
+
+    const updatePreview = () => {
+      const rCount = dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked').length || 1;
+      const pages = Math.max(1, Math.min(4, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
+      const prevEl = dlg.querySelector('#tp-cfc-preview');
+      if (prevEl) prevEl.textContent = `Abrufplan: ${rCount} Quelle(n) × ${pages} Seite(n) = ${rCount * pages} Requests`;
+    };
+    updatePreview();
+
+    dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        const wrap = dlg.querySelector('#tp-cfc-cats-wrap');
+        if (wrap) wrap.style.display = radio.value === 'custom' && radio.checked ? 'grid' : 'none';
+      });
+    });
+    dlg.querySelectorAll('input[name="tp-cfc-rating"], #tp-cfc-pages').forEach(el => {
+      el.addEventListener('change', updatePreview);
+    });
+
+    dlg.querySelector('#tp-cfc-sync-btn')?.addEventListener('click', async () => {
+      const btn = dlg.querySelector('#tp-cfc-sync-btn');
+      if (btn) btn.disabled = true;
+      try {
+        const ids = await syncIgnoredCatsFromServer();
+        const cntEl = dlg.querySelector('#tp-cfc-ignored-count');
+        if (cntEl) cntEl.textContent = String(ids.length);
+        showToast(`✓ ${ids.length} ignorierte Kategorien synchronisiert`);
+      } catch (err) {
+        showToast(`Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    dlg.querySelector('#tp-cfc-close')?.addEventListener('click', closeCustomFeedConfig);
+    dlg.querySelector('#tp-cfc-cancel')?.addEventListener('click', closeCustomFeedConfig);
+    dlg.querySelector('#tp-cfc-delete')?.addEventListener('click', () => {
+      closeCustomFeedConfig();
+      onDelete?.(prof.id);
+    });
+    dlg.querySelector('#tp-cfc-save')?.addEventListener('click', () => {
+      const ratings = Array.from(dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked')).map(el => el.value);
+      const catMode = dlg.querySelector('input[name="tp-cfc-catmode"]:checked')?.value || 'sync';
+      const includeCatIds = Array.from(dlg.querySelectorAll('input[name="tp-cfc-cat"]:checked')).map(el => el.value);
+      const autoVerify = !!dlg.querySelector('#tp-cfc-autoverify')?.checked;
+      updateConfig('CUSTOM_FEED_AUTO_VERIFY', autoVerify);
+
+      const updated = normalizeFeedProfile({
+        id: prof.id,
+        name: dlg.querySelector('#tp-cfc-name')?.value,
+        ratings: ratings.length ? ratings : ['2'],
+        categoryMode: catMode,
+        includeCatIds,
+        minPriceChf: parseFloat(dlg.querySelector('#tp-cfc-minp')?.value) || 0,
+        maxPriceChf: parseFloat(dlg.querySelector('#tp-cfc-maxp')?.value) || 0,
+        availability: dlg.querySelector('#tp-cfc-avail')?.value ?? '1',
+        minYear: parseInt(dlg.querySelector('#tp-cfc-year')?.value, 10) || 0,
+        sourceSort: dlg.querySelector('#tp-cfc-sort')?.value || 'rd',
+        pagesPerSource: parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 2
+      });
+      closeCustomFeedConfig();
+      onSave?.(updated);
+    });
+
+    if (typeof dlg.showModal === 'function') {
+      try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
+    } else {
+      dlg.setAttribute('open', '');
+    }
+    return dlg;
+  }
+
+  // ─── MODULE: src/ui/custom-feed-view.js ─────────────────────────────────────
+  /**
+   * Custom Deal Feed Virtual Workspace (/produktsuche#tp-feed)
+   * Mounts navbar entry pill, isolated feed list container reusing native
+   * .Plugin_Product CSS, profile switcher, instant IDB snapshot render,
+   * live multi-source refresh, and 1-click "Alle als gesehen" workflow.
+   */
+
+
+
+  const NAV_FEED_ID = 'tp-nav-custom-feed';
+  const FEED_HEADER_ID = 'tp-custom-feed-header';
+  const FEED_LIST_ID = 'tp-custom-feed-list';
+
+  let nativeListHiddenByUs = null;
+  let currentSnapshot = null;
+  let autoVerifyCallback = null;
+
+  function setCustomFeedAutoVerifyHook(fn) {
+    autoVerifyCallback = typeof fn === 'function' ? fn : null;
+  }
+
+  function getFeedProfiles() {
+    const stored = Array.isArray(CONFIG.CUSTOM_FEED_PROFILES) ? CONFIG.CUSTOM_FEED_PROFILES : [];
+    if (stored.length > 0) return stored.map(normalizeFeedProfile);
+    return [normalizeFeedProfile(DEFAULT_FEED_PROFILE)];
+  }
+
+  function getActiveFeedProfile() {
+    const profiles = getFeedProfiles();
+    const activeId = CONFIG.CUSTOM_FEED_ACTIVE_ID || 'default';
+    return profiles.find(p => p.id === activeId) || profiles[0];
+  }
+
+  function saveFeedProfiles(profiles, activeId) {
+    updateConfig('CUSTOM_FEED_PROFILES', profiles);
+    if (activeId) updateConfig('CUSTOM_FEED_ACTIVE_ID', activeId);
+  }
+
+  function ensureNavbarFeedLink() {
+    if (typeof document === 'undefined') return null;
+    let link = document.getElementById(NAV_FEED_ID);
+    if (!link) {
+      link = document.createElement('a');
+      link.id = NAV_FEED_ID;
+      link.href = '/produktsuche#tp-feed';
+      link.textContent = '✨ Mein Feed';
+      link.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
+      link.addEventListener('click', e => {
+        if (isSearchPage()) {
+          e.preventDefault();
+          if (typeof location !== 'undefined') location.hash = '#tp-feed';
+        }
+      });
+      const host =
+        document.querySelector('#Plugin_MainHead .Plugin_ProductHistoryDropdownArea')?.parentElement ||
+        document.querySelector('.Plugin_MainHead .row') ||
+        document.querySelector('#Plugin_MainHead') ||
+        document.querySelector('#Plugin_CategoryMenu') ||
+        document.body;
+      if (host && host !== document.body) {
+        host.appendChild(link);
+      }
+    }
+    link.classList.toggle('tp-nav-active', isCustomFeedPage());
+    return link;
+  }
+
+  function computeStatusCounts(items) {
+    let fresh = 0;
+    let dropped = 0;
+    let seen = 0;
+    for (const it of items || []) {
+      const st = classifySighting(it.pid, it.price);
+      if (st === 'seen') seen++;
+      else if (st === 'dropped') dropped++;
+      else fresh++;
+    }
+    return { fresh, dropped, seen, total: (items || []).length };
+  }
+
+  function renderCustomFeedHeader(progress = null) {
+    if (typeof document === 'undefined') return;
+    const header = document.getElementById(FEED_HEADER_ID);
+    if (!header) return;
+    const profiles = getFeedProfiles();
+    const active = getActiveFeedProfile();
+    const counts = computeStatusCounts(currentSnapshot?.items || []);
+    const fetching = isCustomFeedFetching();
+    const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
+
+    const tabsHtml = profiles.map(p => {
+      const isAct = p.id === active.id;
+      const safeName = p.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return `<button type="button" class="tp-cf-tab${isAct ? ' tp-cf-tab-active' : ''}" data-profile-id="${p.id}">${safeName}</button>`;
+    }).join('');
+
+    const refreshLabel = fetching
+      ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+      : '🔄 Aktualisieren';
+
+    header.innerHTML = `
+      <div class="tp-cf-row">
+        <div class="tp-cf-tabs">
+          ${tabsHtml}
+          <button type="button" class="tp-cf-btn" id="tp-cf-add-btn" title="Neues Feed-Profil erstellen">+ Neu</button>
+          <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️ Konfigurieren</button>
+        </div>
+        <div class="tp-cf-actions">
+          <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
+          <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle sichtbaren Deals als gesehen markieren">✓ Alle als gesehen</button>
+          <button type="button" class="tp-cf-btn" id="tp-cf-exit-btn" title="Zur normalen Produktsuche zurückkehren">← Suche</button>
+        </div>
+      </div>
+      <div class="tp-cf-status">
+        <span class="tp-cf-pill tp-cf-pill-new">🆕 ${counts.fresh} Neu</span>
+        <span class="tp-cf-pill tp-cf-pill-drop">📉 ${counts.dropped} Gefallen</span>
+        <span class="tp-cf-pill tp-cf-pill-seen">👁️ ${counts.seen} Gesehen</span>
+        <span>· ${counts.total} Deals · ${updatedText}</span>
+      </div>
+    `;
+
+    header.querySelectorAll('.tp-cf-tab').forEach(btn => {
+      btn.onclick = () => {
+        const pid = btn.getAttribute('data-profile-id');
+        if (!pid || pid === active.id) return;
+        updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
+        loadActiveProfileSnapshot();
+      };
+    });
+    header.querySelector('#tp-cf-add-btn')?.addEventListener('click', () => {
+      const nextProf = normalizeFeedProfile({
+        ...DEFAULT_FEED_PROFILE,
+        id: `feed_${Date.now().toString(36)}`,
+        name: `Feed ${profiles.length + 1}`
+      });
+      openCustomFeedConfig(nextProf, {
+        canDelete: false,
+        onSave: saved => {
+          saveFeedProfiles([...profiles, saved], saved.id);
+          renderCustomFeedHeader();
+          triggerCustomFeedRefresh();
+        }
+      });
+    });
+    header.querySelector('#tp-cf-cfg-btn')?.addEventListener('click', () => {
+      openCustomFeedConfig(active, {
+        canDelete: profiles.length > 1,
+        onSave: saved => {
+          const nextList = profiles.map(p => (p.id === saved.id ? saved : p));
+          saveFeedProfiles(nextList, saved.id);
+          renderCustomFeedHeader();
+          triggerCustomFeedRefresh();
+        },
+        onDelete: delId => {
+          const remaining = profiles.filter(p => p.id !== delId);
+          const fallback = remaining.length ? remaining : [normalizeFeedProfile(DEFAULT_FEED_PROFILE)];
+          saveFeedProfiles(fallback, fallback[0].id);
+          loadActiveProfileSnapshot();
+        }
+      });
+    });
+    header.querySelector('#tp-cf-refresh-btn')?.addEventListener('click', () => {
+      if (isCustomFeedFetching()) {
+        cancelCustomFeedFetch();
+        renderCustomFeedHeader();
+        showToast('Feed-Aktualisierung abgebrochen');
+      } else {
+        triggerCustomFeedRefresh();
+      }
+    });
+    header.querySelector('#tp-cf-mark-seen-btn')?.addEventListener('click', () => {
+      const pids = (currentSnapshot?.items || []).map(it => it.pid);
+      const n = markSightingsSeen(pids);
+      renderCustomFeedHeader();
+      triggerProcessListings();
+      showToast(n > 0 ? `✓ ${n} Deals als gesehen markiert` : 'Alle Deals sind bereits gesehen');
+    });
+    header.querySelector('#tp-cf-exit-btn')?.addEventListener('click', () => {
+      if (typeof location !== 'undefined') location.hash = '';
+    });
+  }
+
+  function renderSnapshotIntoFeedList(snapshot) {
+    if (typeof document === 'undefined') return 0;
+    const listWrap = document.getElementById(FEED_LIST_ID);
+    if (!listWrap) return 0;
+    const row = listWrap.querySelector('.row') || listWrap;
+    currentSnapshot = snapshot || null;
+
+    const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
+    if (items.length === 0) {
+      row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Aktualisieren</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+      renderCustomFeedHeader();
+      return 0;
+    }
+
+    const frag = document.createDocumentFragment();
+    const parser = typeof DOMParser === 'function' ? new DOMParser() : null;
+    let rendered = 0;
+
+    for (const item of items) {
+      if (!item?.html || !parser) continue;
+      const parsed = parser.parseFromString(item.html, 'text/html');
+      const card = parsed.body?.firstElementChild;
+      if (!card) continue;
+      const adopted = typeof document.importNode === 'function' ? document.importNode(card, true) : card;
+      if (sanitizeImportedNode(adopted) === null) continue;
+      adopted.dataset.tpFeedSources = (item.sources || []).join(',');
+      if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
+      frag.appendChild(adopted);
+      rendered++;
+    }
+
+    row.replaceChildren(frag);
+    renderCustomFeedHeader();
+    triggerProcessListings();
+    return rendered;
+  }
+
+  async function loadActiveProfileSnapshot() {
+    const active = getActiveFeedProfile();
+    const snap = await loadCustomFeedSnapshot(active.id);
+    renderSnapshotIntoFeedList(snap);
+    if (!snap && isCustomFeedPage() && !isCustomFeedFetching()) {
+      renderCustomFeedHeader();
+    }
+  }
+
+  async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch } = {}) {
+    if (isCustomFeedFetching()) {
+      showToast('Feed wird bereits aktualisiert');
+      return null;
+    }
+    const active = getActiveFeedProfile();
+    onStart?.();
+    renderCustomFeedHeader();
+    showToast(`🔄 Lade „${active.name}“…`);
+
+    try {
+      const res = await refreshCustomFeed(active, {
+        customFetch,
+        onProgress: prog => {
+          renderCustomFeedHeader(prog);
+          onProgress?.(prog);
+        }
+      });
+      if (!isCustomFeedPage()) return res;
+      renderSnapshotIntoFeedList(res.snapshot);
+      const { freshCount, droppedCount } = res.sightingsSummary;
+      const msg = freshCount > 0 || droppedCount > 0
+        ? `✨ ${res.snapshot.items.length} Deals (${freshCount} neu, ${droppedCount} gefallen)`
+        : `✓ ${res.snapshot.items.length} Deals aktualisiert (keine neuen)`;
+      showToast(msg);
+      if (CONFIG.CUSTOM_FEED_AUTO_VERIFY && (freshCount > 0 || droppedCount > 0)) {
+        autoVerifyCallback?.();
+      }
+      return res;
+    } catch (err) {
+      if (!err?.cancelled) {
+        showToast(`Feed-Abruf fehlgeschlagen (${err?.message || 'Fehler'})`);
+      }
+      return null;
+    } finally {
+      renderCustomFeedHeader();
+      onEnd?.();
+    }
+  }
+
+  function mountCustomFeedView() {
+    if (typeof document === 'undefined') return false;
+    document.documentElement.classList.add('tp-custom-feed-active');
+    ensureNavbarFeedLink();
+
+    const nativeList = document.querySelector('.Plugin_MixedBrowsingList');
+    if (nativeList && !nativeList.classList.contains('d-none')) {
+      nativeList.classList.add('d-none');
+      nativeListHiddenByUs = nativeList;
+    }
+
+    const host = document.querySelector('.f_browsingListContainer') || document.getElementById('tpMain') || document.body;
+    if (!document.getElementById(FEED_HEADER_ID)) {
+      const header = document.createElement('div');
+      header.id = FEED_HEADER_ID;
+      host.insertBefore(header, host.firstElementChild);
+    }
+    if (!document.getElementById(FEED_LIST_ID)) {
+      const listWrap = document.createElement('div');
+      listWrap.id = FEED_LIST_ID;
+      listWrap.className = 'standardList list container';
+      listWrap.innerHTML = '<div class="row"></div>';
+      const header = document.getElementById(FEED_HEADER_ID);
+      if (header && header.parentElement === host) {
+        header.insertAdjacentElement('afterend', listWrap);
+      } else {
+        host.appendChild(listWrap);
+      }
+    }
+
+    renderCustomFeedHeader();
+    loadActiveProfileSnapshot();
+    return true;
+  }
+
+  function unmountCustomFeedView() {
+    if (typeof document === 'undefined') return;
+    closeCustomFeedConfig();
+    document.documentElement.classList.remove('tp-custom-feed-active');
+    if (nativeListHiddenByUs) {
+      nativeListHiddenByUs.classList.remove('d-none');
+      nativeListHiddenByUs = null;
+    }
+    document.getElementById(FEED_HEADER_ID)?.remove();
+    document.getElementById(FEED_LIST_ID)?.remove();
+    document.getElementById(NAV_FEED_ID)?.classList.remove('tp-nav-active');
+  }
+
   // ─── MODULE: src/ui/floating-cta.js ─────────────────────────────────────────
   /**
    * Floating Check-Deals CTA Component
@@ -23125,14 +23919,19 @@ const SHADOW_MODAL_STYLES = `
       syncFloatingCTA();
       return;
     }
-    if (isFeedRefreshing()) {
+    if (isFeedRefreshing() || isCustomFeedFetching()) {
       cancelFeedRefresh();
+      cancelCustomFeedFetch();
       showToast('Feed-Aktualisierung abgebrochen');
       syncFloatingCTA();
       return;
     }
     const unchecked = lastCounts.uncheckedDeals || 0;
     if (unchecked <= 0) {
+      if (isCustomFeedPage()) {
+        triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+        return;
+      }
       if (!lastIsDealFeed) {
         showToast('Keine ungeprüften Produkte auf dieser Seite');
         return;
@@ -23215,7 +24014,11 @@ const SHADOW_MODAL_STYLES = `
     const refreshBtnEl = el.querySelector('#tp-floating-refresh-btn');
     if (refreshBtnEl) {
       refreshBtnEl.onclick = () => {
-        refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+        if (isCustomFeedPage()) {
+          triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+        } else {
+          refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+        }
       };
     }
 
@@ -23267,8 +24070,8 @@ const SHADOW_MODAL_STYLES = `
     if (!el) return;
     const state = scanState;
     const unchecked = lastCounts.uncheckedDeals || 0;
-    const refreshing = isFeedRefreshing();
-    const refreshState = refreshing ? getFeedRefreshState() : null;
+    const refreshing = isFeedRefreshing() || isCustomFeedFetching();
+    const refreshState = isFeedRefreshing() ? getFeedRefreshState() : null;
     const { mainLabel, subLabel, mode } = ctaStateFor({
       unchecked,
       isScanning: state.isBatchChecking,
@@ -23889,7 +24692,9 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   setCacheLimitListener(trimMemoryCache);
   Promise.all([hydratePriceCacheFromIdb(), hydrateSightings()])
     .then(([hCount, sCount]) => {
-      if (hCount > 0 || sCount > 0) triggerProcessListings();
+      ensureNavbarFeedLink();
+      if (isCustomFeedPage()) mountCustomFeedView();
+      else if (hCount > 0 || sCount > 0) triggerProcessListings();
     })
     .catch(() => {});
 
@@ -23923,7 +24728,8 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
       const activeStores = extractActiveStores();
       const termsList = parseNegativeTerms();
       const isNeueFeed = isNeueToppreisePage();
-      const isSortPage = isNeueFeed || isSearchPage();
+      const isCustomFeed = isCustomFeedPage();
+      const isSortPage = isNeueFeed || isSearchPage() || isCustomFeed;
       const minDealDiscount = realDealMinDiscount();
       const cardDataList = cards.map(extractCardData);
 
@@ -23988,8 +24794,9 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
       // --- Empty state, filter bar & floating verify CTA ---
       renderEmptyState(cards, counts);
       renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage);
-      renderFloatingCTA(counts, isNeueFeed, batchCounts);
+      renderFloatingCTA(counts, isNeueFeed || isCustomFeed, batchCounts);
       refreshAlarmBellDecor();
+      ensureNavbarFeedLink();
       if (isNeueFeed) enhanceCategorySidebar();
       const mig = migrateFilterSplit();
       if (mig.hadMode || mig.modeWasActive) showToast(mig.modeWasActive ? '💎 sortiert jetzt nur noch — Filtern entfernt, Ansicht dimmt (👁️ zeigt sie)' : 'Neu: Filtern entfernt Karten, Ansicht dimmt nur (👁️ zeigt sie)');
@@ -24045,7 +24852,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   let debounceTimer = null;
   let lastKnownHref = typeof location !== 'undefined' ? location.href : '';
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state]';
+  const TP_OWNED_SEL = '#tp-root,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,.tp-sighting-badge,.tp-custom-feed-sep';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {
@@ -24201,9 +25008,16 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
     cancelBatchDealCheck();
     cancelActiveBatchJob();
     cancelFeedRefresh();
+    cancelCustomFeedFetch();
     logActivity('info', 'app', 'Route transition');
     clearDealerAutoTried();
     checkPageProfileTransition();
+    ensureNavbarFeedLink();
+    if (isCustomFeedPage()) {
+      mountCustomFeedView();
+    } else {
+      unmountCustomFeedView();
+    }
     triggerProcessListings();
   }
   const onRouteEvent = () => {
@@ -24231,7 +25045,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.585';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.586';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

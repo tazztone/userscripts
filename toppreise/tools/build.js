@@ -54,6 +54,7 @@ export function buildBundle() {
     'ui/styles/overlays.js',
     'ui/styles/floating-cta.js',
     'ui/styles/batch.js',
+    'ui/styles/custom-feed.js',
     'ui/styles.js',
     'ui/styles/shadow-sections.js',
     'ui/styles/shadow-modal.js'
@@ -128,6 +129,8 @@ export function buildBundle() {
     'features/batch-runners.js',
     'ui/batch-dialogs.js',
     'ui/batch-popover.js',
+    'ui/custom-feed-config.js',
+    'ui/custom-feed-view.js',
     'ui/floating-cta.js',
     'features/product-detail.js',
   ];

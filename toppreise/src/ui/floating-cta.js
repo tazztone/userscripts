@@ -27,10 +27,12 @@ import {
 } from "../scanner/scanner.js";
 import { setTextIfChanged, setHtmlIfChanged } from "./badges.js";
 import { showToast } from "./toast.js";
-import { triggerProcessListings } from "../page/adapter.js";
+import { triggerProcessListings, isCustomFeedPage } from "../page/adapter.js";
 import { markFreshVerified } from "./fresh-glow.js";
 import { getCardProductId } from "../page/cards.js";
 import { refreshFeed, isFeedRefreshing, cancelFeedRefresh, getFeedRefreshState } from "../page/feed-refresh.js";
+import { triggerCustomFeedRefresh } from "./custom-feed-view.js";
+import { isCustomFeedFetching, cancelCustomFeedFetch } from "../features/custom-feed-fetcher.js";
 import { getBatchScopeCounts } from "../features/batch-actions.js";
 import { getActiveBatchJob } from "../features/batch-runners.js";
 import { toggleBatchPopover, closeBatchPopover, syncBatchPopover } from "./batch-popover.js";
@@ -127,14 +129,19 @@ export function startBatchCheck() {
     syncFloatingCTA();
     return;
   }
-  if (isFeedRefreshing()) {
+  if (isFeedRefreshing() || isCustomFeedFetching()) {
     cancelFeedRefresh();
+    cancelCustomFeedFetch();
     showToast('Feed-Aktualisierung abgebrochen');
     syncFloatingCTA();
     return;
   }
   const unchecked = lastCounts.uncheckedDeals || 0;
   if (unchecked <= 0) {
+    if (isCustomFeedPage()) {
+      triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+      return;
+    }
     if (!lastIsDealFeed) {
       showToast('Keine ungeprüften Produkte auf dieser Seite');
       return;
@@ -217,7 +224,11 @@ function ensureCta() {
   const refreshBtnEl = el.querySelector('#tp-floating-refresh-btn');
   if (refreshBtnEl) {
     refreshBtnEl.onclick = () => {
-      refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+      if (isCustomFeedPage()) {
+        triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+      } else {
+        refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+      }
     };
   }
 
@@ -269,8 +280,8 @@ function syncFloatingCTA(precomputedBatchCounts = undefined) {
   if (!el) return;
   const state = scanState;
   const unchecked = lastCounts.uncheckedDeals || 0;
-  const refreshing = isFeedRefreshing();
-  const refreshState = refreshing ? getFeedRefreshState() : null;
+  const refreshing = isFeedRefreshing() || isCustomFeedFetching();
+  const refreshState = isFeedRefreshing() ? getFeedRefreshState() : null;
   const { mainLabel, subLabel, mode } = ctaStateFor({
     unchecked,
     isScanning: state.isBatchChecking,
