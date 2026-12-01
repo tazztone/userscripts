@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.583
+// @version      2.18.584
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -125,6 +125,13 @@ const STYLES_CARDS = `
     border-radius: var(--tp-r-pill);
     pointer-events: none;
     z-index: 5;
+  }
+  /* Avoid overlapping Toppreise's native top-left .priceBadges ribbon (Deal/Tiefstpreis/Beliebt) */
+  .Plugin_Product:has(.priceBadges).tp-deal-fresh::after,
+  .mixedBrowsingListProduct:has(.priceBadges).tp-deal-fresh::after {
+    top: auto;
+    bottom: 7px;
+    left: 38px;
   }
   /* Newly arrived card from in-place feed refresh */
   .tp-fresh-arrival {
@@ -5054,12 +5061,173 @@ const SHADOW_MODAL_STYLES = `
     return { value: null, provisional: false, pct: 0, kind: 'unknown' };
   }
 
+  // ─── MODULE: src/state/idb.js ───────────────────────────────────────────────
+  /**
+   * Lightweight IndexedDB Backing Store (tp_suite_idb_v1)
+   * Stores heavy price-history series, chronological deal sightings, and
+   * custom-feed snapshots outside the ~5 MB localStorage origin quota.
+   * Gracefully degrades to null/no-op when IndexedDB is unavailable.
+   */
+
+  const TP_IDB_NAME = 'tp_suite_idb_v1';
+  const TP_IDB_VERSION = 1;
+  const IDB_STORES = Object.freeze({
+    HISTORY: 'history',
+    SIGHTINGS: 'sightings',
+    FEED_SNAPSHOTS: 'feedSnapshots'
+  });
+
+  let idbPromise = null;
+  let idbAvailableFlag = null;
+
+  function isIdbAvailable() {
+    if (idbAvailableFlag === false) return false;
+    try {
+      return typeof indexedDB !== 'undefined' && typeof indexedDB.open === 'function';
+    } catch {
+      return false;
+    }
+  }
+
+  function resetIdbForTesting() {
+    idbPromise = null;
+    idbAvailableFlag = null;
+  }
+
+  function openIdb() {
+    if (!isIdbAvailable()) return Promise.resolve(null);
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise(resolve => {
+      try {
+        const req = indexedDB.open(TP_IDB_NAME, TP_IDB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORES.HISTORY)) {
+            db.createObjectStore(IDB_STORES.HISTORY, { keyPath: 'k' });
+          }
+          if (!db.objectStoreNames.contains(IDB_STORES.SIGHTINGS)) {
+            db.createObjectStore(IDB_STORES.SIGHTINGS, { keyPath: 'pid' });
+          }
+          if (!db.objectStoreNames.contains(IDB_STORES.FEED_SNAPSHOTS)) {
+            db.createObjectStore(IDB_STORES.FEED_SNAPSHOTS, { keyPath: 'profileId' });
+          }
+        };
+        req.onsuccess = () => {
+          idbAvailableFlag = true;
+          const db = req.result;
+          db.onversionchange = () => {
+            try { db.close(); } catch {}
+            idbPromise = null;
+          };
+          resolve(db);
+        };
+        req.onerror = () => {
+          idbAvailableFlag = false;
+          idbPromise = null;
+          resolve(null);
+        };
+        req.onblocked = () => {
+          resolve(null);
+        };
+      } catch {
+        idbAvailableFlag = false;
+        idbPromise = null;
+        resolve(null);
+      }
+    });
+    return idbPromise;
+  }
+
+  function runTx(storeName, mode, op) {
+    return openIdb().then(db => {
+      if (!db) return null;
+      return new Promise(resolve => {
+        try {
+          const tx = db.transaction(storeName, mode);
+          const store = tx.objectStore(storeName);
+          const req = op(store);
+          if (!req) {
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(null);
+            return;
+          }
+          req.onsuccess = () => resolve(req.result ?? null);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  function idbGet(storeName, key) {
+    if (key == null) return Promise.resolve(null);
+    return runTx(storeName, 'readonly', s => s.get(key));
+  }
+
+  function idbPut(storeName, record) {
+    if (!record || typeof record !== 'object') return Promise.resolve(null);
+    return runTx(storeName, 'readwrite', s => s.put(record));
+  }
+
+  function idbDelete(storeName, key) {
+    if (key == null) return Promise.resolve(null);
+    return runTx(storeName, 'readwrite', s => s.delete(key));
+  }
+
+  function idbGetAll(storeName) {
+    return runTx(storeName, 'readonly', s => s.getAll()).then(res => (Array.isArray(res) ? res : []));
+  }
+
+  function idbClear(storeName) {
+    return runTx(storeName, 'readwrite', s => s.clear()).then(res => res !== null);
+  }
+
+  async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 86400000, timeField = 't', keyField = 'k' } = {}) {
+    const all = await idbGetAll(storeName);
+    if (!all.length) return 0;
+    const now = Date.now();
+    const toDelete = [];
+    const kept = [];
+    for (const row of all) {
+      const ts = Number(row?.[timeField]) || 0;
+      if (!ts || (maxAgeMs > 0 && now - ts > maxAgeMs)) {
+        if (row?.[keyField] != null) toDelete.push(row[keyField]);
+      } else {
+        kept.push(row);
+      }
+    }
+    if (maxEntries > 0 && kept.length > maxEntries) {
+      kept.sort((a, b) => (Number(a?.[timeField]) || 0) - (Number(b?.[timeField]) || 0));
+      const target = Math.max(50, Math.round(maxEntries * 0.85));
+      const excess = kept.length - target;
+      for (let i = 0; i < excess; i++) {
+        if (kept[i]?.[keyField] != null) toDelete.push(kept[i][keyField]);
+      }
+    }
+    if (!toDelete.length) return 0;
+    const db = await openIdb();
+    if (!db) return 0;
+    return new Promise(resolve => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        for (const k of toDelete) store.delete(k);
+        tx.oncomplete = () => resolve(toDelete.length);
+        tx.onerror = () => resolve(0);
+      } catch {
+        resolve(0);
+      }
+    });
+  }
+
   // ─── MODULE: src/scanner/cache.js ───────────────────────────────────────────
   /**
    * Bounded Price History Cache Contract
    * Provides in-memory LRU cache (capped at MAX_MEMORY_CACHE_ITEMS = 500)
    * backed by localStorage with configurable TTL and auto-pruning.
    */
+
 
 
 
@@ -5132,7 +5300,37 @@ const SHADOW_MODAL_STYLES = `
   // ASIN-Zuordnungen und Geteilt-Markierungen sind abgeleitete Produktdaten mit
   // derselben TTL wie die Preishistorie.
   const CACHE_PREFIXES = [STATS_CACHE_PREFIX, DEALER_CACHE_PREFIX, SHARED_CACHE_PREFIX, ASIN_CACHE_PREFIX];
-  const MAX_MEMORY_CACHE_ITEMS = 500;
+  const MAX_MEMORY_CACHE_ITEMS = 1500;
+  let idbHistoryHydrated = false;
+  let idbHistoryCount = 0;
+
+  async function hydratePriceCacheFromIdb() {
+    if (!isIdbAvailable()) return 0;
+    try {
+      const rows = await idbGetAll(IDB_STORES.HISTORY);
+      let loaded = 0;
+      for (const row of rows) {
+        if (!row?.k || !row?.v) continue;
+        const entry = { ...row.v };
+        if (entry?.timeSeries && !Array.isArray(entry.timeSeries)) {
+          entry.timeSeries = decodeTimeSeries(entry.timeSeries);
+        }
+        if (!isCacheEntryFresh(entry, false)) continue;
+        const fresh = ensureFreshAnalysis(entry);
+        if (!memoryCache.has(row.k)) {
+          lruSet(memoryCache, row.k, fresh);
+        }
+        loaded++;
+      }
+      idbHistoryHydrated = true;
+      idbHistoryCount = loaded;
+      const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
+      idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
+      return loaded;
+    } catch {
+      return 0;
+    }
+  }
 
   function lruSet(map, key, val, cap = (CONFIG?.CACHE_MEMORY_LIMIT ?? MAX_MEMORY_CACHE_ITEMS)) {
     map.delete(key);
@@ -5375,6 +5573,7 @@ const SHADOW_MODAL_STYLES = `
   function setCachedPriceStats(productId, stats, isUnavailable = false, storage = null, useShippingOverride, expectedGen = null) {
     if (!productId) return;
     if (expectedGen !== null && expectedGen !== cacheGeneration) return;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
     const key = statsKey(productId, useShippingOverride);
     if (!isUnavailable && stats && !stats.medianPrice) {
@@ -5403,7 +5602,17 @@ const SHADOW_MODAL_STYLES = `
 
     const persistPayload = serializeStatsForDisk(payload);
     statsWriteCount++;
-    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 300;
+    const useIdb = !explicitStorage && isIdbAvailable();
+    if (useIdb) {
+      idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time });
+      idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
+      const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
+      if (statsWriteCount % 50 === 0) {
+        idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
+      }
+      return;
+    }
+    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
     if (statsWriteCount === 1 || (statsWriteCount % 25 === 0 && (storage?.length ?? 0) > Math.max(20, Math.round(diskLimit * 0.8)))) {
       prunePriceStatsCache(storage);
     }
@@ -5412,6 +5621,7 @@ const SHADOW_MODAL_STYLES = `
 
   function countCachedPriceStats(storage = null) {
     let count = 0;
+    const explicitStorage = storage !== null;
     storage = resolveStorage(storage);
     try {
       if (storage) {
@@ -5424,15 +5634,23 @@ const SHADOW_MODAL_STYLES = `
         }
       }
     } catch (e) {}
+    if (!explicitStorage && idbHistoryHydrated) {
+      return Math.max(count, idbHistoryCount, memoryCache.size);
+    }
     return count;
   }
 
 
   function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
+    const explicitStorage = storage !== null;
     const prefixes = Array.isArray(onlyPrefixes) && onlyPrefixes.length > 0 ? onlyPrefixes : CACHE_PREFIXES;
     if (prefixes.includes(STATS_CACHE_PREFIX)) {
       cacheGeneration++;
       memoryCache.clear();
+      if (!explicitStorage && isIdbAvailable()) {
+        idbHistoryCount = 0;
+        idbClear(IDB_STORES.HISTORY);
+      }
     }
     storage = resolveStorage(storage);
     let count = 0;
@@ -5673,8 +5891,13 @@ const SHADOW_MODAL_STYLES = `
     REAL_DEAL_MIN_DISCOUNT: { type: 'int', default: 30, min: 0, max: 90 },
     REAL_DEAL_CACHE_HOURS: { type: 'int', default: 48, min: 1, max: 336 },
     NEGATIVE_CACHE_HOURS: { type: 'float', default: 2, min: 0.25, max: 24 },
-    CACHE_MEMORY_LIMIT: { type: 'int', default: 500, min: 100, max: 2000 },
-    CACHE_DISK_LIMIT: { type: 'int', default: 300, min: 100, max: 1000 },
+    CACHE_MEMORY_LIMIT: { type: 'int', default: 1500, min: 100, max: 5000 },
+    CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
+    FILTER_SEEN_ENABLED: { type: 'bool', default: false },
+    FILTER_SEEN_MODE: { type: 'mode', default: 'dim' },
+    CUSTOM_FEED_AUTO_VERIFY: { type: 'bool', default: true },
+    CUSTOM_FEED_PROFILES: { type: 'json_array', default: [] },
+    CUSTOM_FEED_ACTIVE_ID: { type: 'string', default: 'default' },
     BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
     BESTPREISE_HIDE_UNCHECKED: { type: 'bool', default: false },
     BESTPREISE_INCLUDE_VORTIEF: { type: 'bool', default: true },
@@ -5713,7 +5936,7 @@ const SHADOW_MODAL_STYLES = `
     DISCORD_FORUM_TITLE: { type: 'bool', default: false },
     DISCORD_LAYOUT: { type: 'string', default: DEFAULT_DISCORD_LAYOUT },
     MIN_OFFERS: { type: 'int', default: 0, min: 0, max: 99 },
-    SORT_BY_OFFERS: { type: 'enum', default: 'none', allowed: ['none', 'desc', 'asc', 'discount-desc'] },
+    SORT_BY_OFFERS: { type: 'enum', default: 'none', allowed: ['none', 'desc', 'asc', 'discount-desc', 'discovered-desc'] },
     ALARM_ENABLED: { type: 'bool', default: true },
     ALARM_TARGET_PERCENT: { type: 'float', default: 0.60, min: 0.05, max: 0.99 },
     ALARM_DURATION_DAYS: { type: 'enum', default: '730', allowed: ['90', '180', '365', '730'] },
@@ -5756,6 +5979,8 @@ const SHADOW_MODAL_STYLES = `
     'BESTPREISE_MODE_ACTIVE',
     'BESTPREISE_HIDE_UNCHECKED',
     'BESTPREISE_INCLUDE_VORTIEF',
+    'FILTER_SEEN_ENABLED',
+    'FILTER_SEEN_MODE',
     'SORT_BY_OFFERS'
   ]));
 
@@ -5890,6 +6115,7 @@ const SHADOW_MODAL_STYLES = `
       }
       case 'mode': return (raw === 'dim' || raw === 'highlight' || raw === 'hide') ? raw : rule.default;
       case 'channels': return sanitizeChannels(raw);
+      case 'json_array': return Array.isArray(raw) ? raw.filter(item => item && typeof item === 'object') : rule.default;
       case 'int': {
         const n = coerceNumber(raw);
         if (!Number.isFinite(n)) return rule.default;
@@ -6091,6 +6317,7 @@ const SHADOW_MODAL_STYLES = `
     FILTER_SAVINGS_MODE: { enable: 'FILTER_SAVINGS_ENABLED', on: true },
     HIDE_UNCHECKED_MODE: { enable: 'BESTPREISE_HIDE_UNCHECKED', on: true },
     VORTIEF_MODE: { enable: 'BESTPREISE_INCLUDE_VORTIEF', on: false },
+    FILTER_SEEN_MODE: { enable: 'FILTER_SEEN_ENABLED', on: true },
   });
   const cycleStateOf = modeKey => {
     const pair = FILTER_CYCLE[modeKey];
@@ -6167,7 +6394,14 @@ const SHADOW_MODAL_STYLES = `
       }
       profiles = {
         neue: { ...initialSeed },
-        search: { ...initialSeed }
+        search: { ...initialSeed },
+        'custom-feed': {
+          ...initialSeed,
+          BESTPREISE_MODE_ACTIVE: true,
+          HEATMAP_ENABLED: true,
+          FILTER_SEEN_ENABLED: true,
+          FILTER_SEEN_MODE: 'dim'
+        }
       };
       _setValue('PAGE_PROFILES', profiles);
       return;
@@ -6184,6 +6418,16 @@ const SHADOW_MODAL_STYLES = `
     }
     if (!profiles.search || typeof profiles.search !== 'object' || Array.isArray(profiles.search)) {
       profiles.search = { ...initialSeed };
+      modified = true;
+    }
+    if (profileType === 'custom-feed' && (!profiles['custom-feed'] || typeof profiles['custom-feed'] !== 'object' || Array.isArray(profiles['custom-feed']))) {
+      profiles['custom-feed'] = {
+        ...initialSeed,
+        BESTPREISE_MODE_ACTIVE: true,
+        HEATMAP_ENABLED: true,
+        FILTER_SEEN_ENABLED: true,
+        FILTER_SEEN_MODE: 'dim'
+      };
       modified = true;
     }
     if (modified) {
@@ -6892,6 +7136,206 @@ const SHADOW_MODAL_STYLES = `
       scanState.singleScanningPids.has(pid) ||
       scanState.batchScanningPids.has(pid)
     );
+  }
+
+  // ─── MODULE: src/state/sightings.js ─────────────────────────────────────────
+  /**
+   * Chronological Deal Sightings Ledger
+   * Tracks firstSeen, lastSeen, price drops, and user-acknowledged seenAt per productId.
+   * Synchronous RAM Map backed asynchronously by IndexedDB (fallback: localStorage).
+   */
+
+
+  const SIGHTINGS_LS_KEY = 'tp_sightings_v1';
+  const SIGHTINGS_MAX_AGE_MS = 90 * 86400000;
+  const SIGHTINGS_MAX_IDB_ITEMS = 10000;
+  const SIGHTINGS_MAX_LS_ITEMS = 500;
+
+  const sightingsMap = new Map();
+  let sightingsHydrated = false;
+
+  function readLsSightings() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return [];
+      const raw = window.localStorage.getItem(SIGHTINGS_LS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeLsSightings() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      const rows = Array.from(sightingsMap.values())
+        .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
+        .slice(0, SIGHTINGS_MAX_LS_ITEMS);
+      window.localStorage.setItem(SIGHTINGS_LS_KEY, JSON.stringify(rows));
+    } catch {}
+  }
+
+  async function hydrateSightings() {
+    const now = Date.now();
+    let rows = [];
+    if (isIdbAvailable()) {
+      rows = await idbGetAll(IDB_STORES.SIGHTINGS);
+    }
+    if (!rows.length) {
+      rows = readLsSightings();
+    }
+    for (const row of rows) {
+      if (!row?.pid) continue;
+      const pid = String(row.pid);
+      if (now - (row.lastSeen || row.firstSeen || 0) > SIGHTINGS_MAX_AGE_MS) continue;
+      sightingsMap.set(pid, { ...row, pid });
+    }
+    sightingsHydrated = true;
+    if (isIdbAvailable()) {
+      idbPrune(IDB_STORES.SIGHTINGS, {
+        maxEntries: SIGHTINGS_MAX_IDB_ITEMS,
+        maxAgeMs: SIGHTINGS_MAX_AGE_MS,
+        timeField: 'lastSeen',
+        keyField: 'pid'
+      });
+    }
+    return sightingsMap.size;
+  }
+
+  function isSightingsHydrated() {
+    return sightingsHydrated;
+  }
+
+  function getSighting(pid) {
+    if (!pid) return null;
+    return sightingsMap.get(String(pid)) || null;
+  }
+
+  function classifySighting(pid, currentPrice = 0) {
+    const rec = getSighting(pid);
+    if (!rec) return 'untracked';
+    const latestEvent = Math.max(rec.firstSeen || 0, rec.lastDropAt || 0);
+    if (rec.seenAt > 0 && rec.seenAt >= latestEvent) return 'seen';
+    if (rec.lastDropAt > 0 && rec.prevPrice > 0 && (currentPrice <= 0 || currentPrice < rec.prevPrice - 0.005)) {
+      return 'dropped';
+    }
+    return 'new';
+  }
+
+  function recordFeedSightings(entries, now = Date.now()) {
+    let freshCount = 0;
+    let droppedCount = 0;
+    let seenCount = 0;
+    if (!Array.isArray(entries) || !entries.length) {
+      return { freshCount, droppedCount, seenCount };
+    }
+    const changed = [];
+    for (const item of entries) {
+      const pid = item?.pid ? String(item.pid) : '';
+      if (!pid) continue;
+      const price = Number(item.price) > 0 ? Number(item.price) : 0;
+      const incomingSources = Array.isArray(item.sources) ? item.sources.map(String) : [];
+      const prev = sightingsMap.get(pid);
+      if (!prev) {
+        const rec = {
+          pid,
+          firstSeen: now,
+          lastSeen: now,
+          firstPrice: price,
+          lastPrice: price,
+          minPrice: price,
+          seenAt: 0,
+          lastDropAt: 0,
+          prevPrice: null,
+          sources: Array.from(new Set(incomingSources))
+        };
+        sightingsMap.set(pid, rec);
+        changed.push(rec);
+        freshCount++;
+      } else {
+        const mergedSources = Array.from(new Set([...(prev.sources || []), ...incomingSources]));
+        const next = { ...prev, lastSeen: now, sources: mergedSources };
+        if (price > 0 && prev.lastPrice > 0 && price < prev.lastPrice - 0.005) {
+          next.prevPrice = prev.lastPrice;
+          next.lastDropAt = now;
+          next.lastPrice = price;
+          next.minPrice = prev.minPrice > 0 ? Math.min(prev.minPrice, price) : price;
+          next.seenAt = 0;
+          droppedCount++;
+        } else {
+          if (price > 0) {
+            next.lastPrice = price;
+            if (!next.minPrice || price < next.minPrice) next.minPrice = price;
+          }
+          const st = classifySighting(pid, price);
+          if (st === 'seen') seenCount++;
+          else if (st === 'dropped') droppedCount++;
+          else freshCount++;
+        }
+        sightingsMap.set(pid, next);
+        changed.push(next);
+      }
+    }
+    if (changed.length) {
+      if (isIdbAvailable()) {
+        for (const rec of changed) idbPut(IDB_STORES.SIGHTINGS, rec);
+      } else {
+        writeLsSightings();
+      }
+    }
+    return { freshCount, droppedCount, seenCount };
+  }
+
+  function markSightingsSeen(pids = null, now = Date.now()) {
+    const targetPids = Array.isArray(pids) ? pids.map(String) : Array.from(sightingsMap.keys());
+    let marked = 0;
+    const changed = [];
+    for (const pid of targetPids) {
+      const rec = sightingsMap.get(pid);
+      if (!rec) continue;
+      const latestEvent = Math.max(rec.firstSeen || 0, rec.lastDropAt || 0);
+      if (rec.seenAt >= latestEvent && rec.seenAt > 0) continue;
+      const next = { ...rec, seenAt: now };
+      sightingsMap.set(pid, next);
+      changed.push(next);
+      marked++;
+    }
+    if (changed.length) {
+      if (isIdbAvailable()) {
+        for (const rec of changed) idbPut(IDB_STORES.SIGHTINGS, rec);
+      } else {
+        writeLsSightings();
+      }
+    }
+    return marked;
+  }
+
+  function clearSightings() {
+    const count = sightingsMap.size;
+    sightingsMap.clear();
+    sightingsHydrated = false;
+    if (isIdbAvailable()) {
+      idbClear(IDB_STORES.SIGHTINGS);
+    }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(SIGHTINGS_LS_KEY);
+      }
+    } catch {}
+    return count;
+  }
+
+  function formatRelativeAge(ts, now = Date.now()) {
+    if (!ts || !Number.isFinite(ts) || ts <= 0) return '';
+    const diffMs = Math.max(0, now - ts);
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 2) return 'gerade eben';
+    if (mins < 60) return `vor ${mins} Min.`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `vor ${hours} Std.`;
+    const days = Math.floor(hours / 24);
+    return `vor ${days} T.`;
   }
 
   // ─── MODULE: src/state/activity-log.js ──────────────────────────────────────
@@ -8787,6 +9231,38 @@ const SHADOW_MODAL_STYLES = `
 
   const IDENT_STORAGE_KEY = 'tp_vcat_ident_v1';
   const EXPANDED_STORAGE_KEY = 'tp_cat_expanded_branches';
+  const IGNORED_CATS_SNAPSHOT_KEY = 'tp_ignored_cats_snapshot_v1';
+
+  function saveIgnoredCatsSnapshot(ids) {
+    const clean = Array.from(new Set(Array.from(ids || []).map(id => String(id).trim()).filter(Boolean)));
+    const payload = { ids: clean, updatedAt: Date.now() };
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue('TP_IGNORED_CATS_SNAPSHOT', payload);
+    } catch {}
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(IGNORED_CATS_SNAPSHOT_KEY, JSON.stringify(payload));
+    } catch {}
+    return payload;
+  }
+
+  function getIgnoredCatsSnapshot() {
+    try {
+      if (typeof GM_getValue === 'function') {
+        const gm = GM_getValue('TP_IGNORED_CATS_SNAPSHOT', null);
+        if (gm && Array.isArray(gm.ids)) return gm;
+      }
+    } catch {}
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(IGNORED_CATS_SNAPSHOT_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.ids)) return parsed;
+        }
+      }
+    } catch {}
+    return { ids: [], updatedAt: 0 };
+  }
 
   function getStoredIdents() {
     try {
@@ -9057,11 +9533,13 @@ const SHADOW_MODAL_STYLES = `
     const set = new Set();
     const activeDoc = getDoc(doc);
     if (!activeDoc?.querySelectorAll) return set;
+    const bar = activeDoc.querySelector?.('.Plugin_IgnoredCategories');
     const chips = activeDoc.querySelectorAll('.Plugin_IgnoredCategories .ignoredCategory[data-vcat-id]');
     chips.forEach(chip => {
       const vcatId = chip.getAttribute('data-vcat-id');
       if (vcatId) set.add(String(vcatId).trim());
     });
+    if (bar) saveIgnoredCatsSnapshot(set);
     return set;
   }
 
@@ -22930,6 +23408,11 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
 
   updateBodyClasses();
   setCacheLimitListener(trimMemoryCache);
+  Promise.all([hydratePriceCacheFromIdb(), hydrateSightings()])
+    .then(([hCount, sCount]) => {
+      if (hCount > 0 || sCount > 0) triggerProcessListings();
+    })
+    .catch(() => {});
 
   let isModifyingDOM = false;
   let mainObserver = null;
@@ -23269,7 +23752,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.583';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.584';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

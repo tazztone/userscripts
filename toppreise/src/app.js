@@ -7,7 +7,8 @@ import {
   analyzePriceTimeSeries
 } from './domain/price.js';
 import { computeDealScore } from './domain/deal-score.js';
-import { memoryCache, statsKey, trimMemoryCache, getSharedDeal } from './scanner/cache.js';
+import { memoryCache, statsKey, trimMemoryCache, getSharedDeal, hydratePriceCacheFromIdb } from './scanner/cache.js';
+import { hydrateSightings } from './state/sightings.js';
 import {
   getProductCards,
   extractCardData,
@@ -76,7 +77,7 @@ import { enhanceCategorySidebar, disconnectCategoryObservers } from './features/
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.583
+// @version      2.18.584
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -119,6 +120,11 @@ import { enhanceCategorySidebar, disconnectCategoryObservers } from './features/
 
   updateBodyClasses();
   setCacheLimitListener(trimMemoryCache);
+  Promise.all([hydratePriceCacheFromIdb(), hydrateSightings()])
+    .then(([hCount, sCount]) => {
+      if (hCount > 0 || sCount > 0) triggerProcessListings();
+    })
+    .catch(() => {});
 
   let isModifyingDOM = false;
   let mainObserver = null;
@@ -458,7 +464,7 @@ import { enhanceCategorySidebar, disconnectCategoryObservers } from './features/
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.583';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.584';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

@@ -7,6 +7,7 @@
 import { analyzePriceTimeSeries, medianOf, pctDrop } from '../domain/price.js';
 import { CONFIG } from '../state/config.js';
 import { isShippingPriceActive } from '../page/adapter.js';
+import { IDB_STORES, isIdbAvailable, idbGetAll, idbPut, idbClear, idbPrune } from '../state/idb.js';
 
 export const STATS_CACHE_PREFIX = 'tp_hist_v1_';
 const STATS_DAY_MS = 86400000;
@@ -76,7 +77,37 @@ export const ASIN_CACHE_PREFIX = 'tp_asin_v1_';
 // ASIN-Zuordnungen und Geteilt-Markierungen sind abgeleitete Produktdaten mit
 // derselben TTL wie die Preishistorie.
 const CACHE_PREFIXES = [STATS_CACHE_PREFIX, DEALER_CACHE_PREFIX, SHARED_CACHE_PREFIX, ASIN_CACHE_PREFIX];
-export const MAX_MEMORY_CACHE_ITEMS = 500;
+export const MAX_MEMORY_CACHE_ITEMS = 1500;
+let idbHistoryHydrated = false;
+let idbHistoryCount = 0;
+
+export async function hydratePriceCacheFromIdb() {
+  if (!isIdbAvailable()) return 0;
+  try {
+    const rows = await idbGetAll(IDB_STORES.HISTORY);
+    let loaded = 0;
+    for (const row of rows) {
+      if (!row?.k || !row?.v) continue;
+      const entry = { ...row.v };
+      if (entry?.timeSeries && !Array.isArray(entry.timeSeries)) {
+        entry.timeSeries = decodeTimeSeries(entry.timeSeries);
+      }
+      if (!isCacheEntryFresh(entry, false)) continue;
+      const fresh = ensureFreshAnalysis(entry);
+      if (!memoryCache.has(row.k)) {
+        lruSet(memoryCache, row.k, fresh);
+      }
+      loaded++;
+    }
+    idbHistoryHydrated = true;
+    idbHistoryCount = loaded;
+    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
+    idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
+    return loaded;
+  } catch {
+    return 0;
+  }
+}
 
 export function lruSet(map, key, val, cap = (CONFIG?.CACHE_MEMORY_LIMIT ?? MAX_MEMORY_CACHE_ITEMS)) {
   map.delete(key);
@@ -319,6 +350,7 @@ export function getCachedPriceStats(productId, ignoreNegativeCache = false, stor
 export function setCachedPriceStats(productId, stats, isUnavailable = false, storage = null, useShippingOverride, expectedGen = null) {
   if (!productId) return;
   if (expectedGen !== null && expectedGen !== cacheGeneration) return;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
   const key = statsKey(productId, useShippingOverride);
   if (!isUnavailable && stats && !stats.medianPrice) {
@@ -347,7 +379,17 @@ export function setCachedPriceStats(productId, stats, isUnavailable = false, sto
 
   const persistPayload = serializeStatsForDisk(payload);
   statsWriteCount++;
-  const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 300;
+  const useIdb = !explicitStorage && isIdbAvailable();
+  if (useIdb) {
+    idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time });
+    idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
+    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
+    if (statsWriteCount % 50 === 0) {
+      idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
+    }
+    return;
+  }
+  const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
   if (statsWriteCount === 1 || (statsWriteCount % 25 === 0 && (storage?.length ?? 0) > Math.max(20, Math.round(diskLimit * 0.8)))) {
     prunePriceStatsCache(storage);
   }
@@ -356,6 +398,7 @@ export function setCachedPriceStats(productId, stats, isUnavailable = false, sto
 
 export function countCachedPriceStats(storage = null) {
   let count = 0;
+  const explicitStorage = storage !== null;
   storage = resolveStorage(storage);
   try {
     if (storage) {
@@ -368,15 +411,23 @@ export function countCachedPriceStats(storage = null) {
       }
     }
   } catch (e) {}
+  if (!explicitStorage && idbHistoryHydrated) {
+    return Math.max(count, idbHistoryCount, memoryCache.size);
+  }
   return count;
 }
 
 
 export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
+  const explicitStorage = storage !== null;
   const prefixes = Array.isArray(onlyPrefixes) && onlyPrefixes.length > 0 ? onlyPrefixes : CACHE_PREFIXES;
   if (prefixes.includes(STATS_CACHE_PREFIX)) {
     cacheGeneration++;
     memoryCache.clear();
+    if (!explicitStorage && isIdbAvailable()) {
+      idbHistoryCount = 0;
+      idbClear(IDB_STORES.HISTORY);
+    }
   }
   storage = resolveStorage(storage);
   let count = 0;

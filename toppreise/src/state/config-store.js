@@ -45,8 +45,13 @@ export const SETTING_SCHEMA = {
   REAL_DEAL_MIN_DISCOUNT: { type: 'int', default: 30, min: 0, max: 90 },
   REAL_DEAL_CACHE_HOURS: { type: 'int', default: 48, min: 1, max: 336 },
   NEGATIVE_CACHE_HOURS: { type: 'float', default: 2, min: 0.25, max: 24 },
-  CACHE_MEMORY_LIMIT: { type: 'int', default: 500, min: 100, max: 2000 },
-  CACHE_DISK_LIMIT: { type: 'int', default: 300, min: 100, max: 1000 },
+  CACHE_MEMORY_LIMIT: { type: 'int', default: 1500, min: 100, max: 5000 },
+  CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
+  FILTER_SEEN_ENABLED: { type: 'bool', default: false },
+  FILTER_SEEN_MODE: { type: 'mode', default: 'dim' },
+  CUSTOM_FEED_AUTO_VERIFY: { type: 'bool', default: true },
+  CUSTOM_FEED_PROFILES: { type: 'json_array', default: [] },
+  CUSTOM_FEED_ACTIVE_ID: { type: 'string', default: 'default' },
   BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
   BESTPREISE_HIDE_UNCHECKED: { type: 'bool', default: false },
   BESTPREISE_INCLUDE_VORTIEF: { type: 'bool', default: true },
@@ -85,7 +90,7 @@ export const SETTING_SCHEMA = {
   DISCORD_FORUM_TITLE: { type: 'bool', default: false },
   DISCORD_LAYOUT: { type: 'string', default: DEFAULT_DISCORD_LAYOUT },
   MIN_OFFERS: { type: 'int', default: 0, min: 0, max: 99 },
-  SORT_BY_OFFERS: { type: 'enum', default: 'none', allowed: ['none', 'desc', 'asc', 'discount-desc'] },
+  SORT_BY_OFFERS: { type: 'enum', default: 'none', allowed: ['none', 'desc', 'asc', 'discount-desc', 'discovered-desc'] },
   ALARM_ENABLED: { type: 'bool', default: true },
   ALARM_TARGET_PERCENT: { type: 'float', default: 0.60, min: 0.05, max: 0.99 },
   ALARM_DURATION_DAYS: { type: 'enum', default: '730', allowed: ['90', '180', '365', '730'] },
@@ -128,6 +133,8 @@ export const PAGE_SCOPED_KEYS = Object.freeze(new Set([
   'BESTPREISE_MODE_ACTIVE',
   'BESTPREISE_HIDE_UNCHECKED',
   'BESTPREISE_INCLUDE_VORTIEF',
+  'FILTER_SEEN_ENABLED',
+  'FILTER_SEEN_MODE',
   'SORT_BY_OFFERS'
 ]));
 
@@ -262,6 +269,7 @@ export function sanitizeConfigValue(key, raw) {
     }
     case 'mode': return (raw === 'dim' || raw === 'highlight' || raw === 'hide') ? raw : rule.default;
     case 'channels': return sanitizeChannels(raw);
+    case 'json_array': return Array.isArray(raw) ? raw.filter(item => item && typeof item === 'object') : rule.default;
     case 'int': {
       const n = coerceNumber(raw);
       if (!Number.isFinite(n)) return rule.default;

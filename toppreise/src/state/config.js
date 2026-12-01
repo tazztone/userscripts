@@ -66,6 +66,7 @@ export const FILTER_CYCLE = Object.freeze({
   FILTER_SAVINGS_MODE: { enable: 'FILTER_SAVINGS_ENABLED', on: true },
   HIDE_UNCHECKED_MODE: { enable: 'BESTPREISE_HIDE_UNCHECKED', on: true },
   VORTIEF_MODE: { enable: 'BESTPREISE_INCLUDE_VORTIEF', on: false },
+  FILTER_SEEN_MODE: { enable: 'FILTER_SEEN_ENABLED', on: true },
 });
 export const cycleStateOf = modeKey => {
   const pair = FILTER_CYCLE[modeKey];
@@ -142,7 +143,14 @@ export function initPageProfiles(forceType = null) {
     }
     profiles = {
       neue: { ...initialSeed },
-      search: { ...initialSeed }
+      search: { ...initialSeed },
+      'custom-feed': {
+        ...initialSeed,
+        BESTPREISE_MODE_ACTIVE: true,
+        HEATMAP_ENABLED: true,
+        FILTER_SEEN_ENABLED: true,
+        FILTER_SEEN_MODE: 'dim'
+      }
     };
     _setValue('PAGE_PROFILES', profiles);
     return;
@@ -159,6 +167,16 @@ export function initPageProfiles(forceType = null) {
   }
   if (!profiles.search || typeof profiles.search !== 'object' || Array.isArray(profiles.search)) {
     profiles.search = { ...initialSeed };
+    modified = true;
+  }
+  if (profileType === 'custom-feed' && (!profiles['custom-feed'] || typeof profiles['custom-feed'] !== 'object' || Array.isArray(profiles['custom-feed']))) {
+    profiles['custom-feed'] = {
+      ...initialSeed,
+      BESTPREISE_MODE_ACTIVE: true,
+      HEATMAP_ENABLED: true,
+      FILTER_SEEN_ENABLED: true,
+      FILTER_SEEN_MODE: 'dim'
+    };
     modified = true;
   }
   if (modified) {

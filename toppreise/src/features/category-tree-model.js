@@ -9,6 +9,38 @@ import { fetchWithTimeout } from '../state/net.js';
 
 const IDENT_STORAGE_KEY = 'tp_vcat_ident_v1';
 const EXPANDED_STORAGE_KEY = 'tp_cat_expanded_branches';
+export const IGNORED_CATS_SNAPSHOT_KEY = 'tp_ignored_cats_snapshot_v1';
+
+export function saveIgnoredCatsSnapshot(ids) {
+  const clean = Array.from(new Set(Array.from(ids || []).map(id => String(id).trim()).filter(Boolean)));
+  const payload = { ids: clean, updatedAt: Date.now() };
+  try {
+    if (typeof GM_setValue === 'function') GM_setValue('TP_IGNORED_CATS_SNAPSHOT', payload);
+  } catch {}
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(IGNORED_CATS_SNAPSHOT_KEY, JSON.stringify(payload));
+  } catch {}
+  return payload;
+}
+
+export function getIgnoredCatsSnapshot() {
+  try {
+    if (typeof GM_getValue === 'function') {
+      const gm = GM_getValue('TP_IGNORED_CATS_SNAPSHOT', null);
+      if (gm && Array.isArray(gm.ids)) return gm;
+    }
+  } catch {}
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(IGNORED_CATS_SNAPSHOT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.ids)) return parsed;
+      }
+    }
+  } catch {}
+  return { ids: [], updatedAt: 0 };
+}
 
 export function getStoredIdents() {
   try {
@@ -279,11 +311,13 @@ export function getIgnoredVcatIds(doc = (typeof document !== 'undefined' ? docum
   const set = new Set();
   const activeDoc = getDoc(doc);
   if (!activeDoc?.querySelectorAll) return set;
+  const bar = activeDoc.querySelector?.('.Plugin_IgnoredCategories');
   const chips = activeDoc.querySelectorAll('.Plugin_IgnoredCategories .ignoredCategory[data-vcat-id]');
   chips.forEach(chip => {
     const vcatId = chip.getAttribute('data-vcat-id');
     if (vcatId) set.add(String(vcatId).trim());
   });
+  if (bar) saveIgnoredCatsSnapshot(set);
   return set;
 }
 

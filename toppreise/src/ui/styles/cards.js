@@ -49,6 +49,13 @@ export const STYLES_CARDS = `
     pointer-events: none;
     z-index: 5;
   }
+  /* Avoid overlapping Toppreise's native top-left .priceBadges ribbon (Deal/Tiefstpreis/Beliebt) */
+  .Plugin_Product:has(.priceBadges).tp-deal-fresh::after,
+  .mixedBrowsingListProduct:has(.priceBadges).tp-deal-fresh::after {
+    top: auto;
+    bottom: 7px;
+    left: 38px;
+  }
   /* Newly arrived card from in-place feed refresh */
   .tp-fresh-arrival {
     animation: tp-arrival-glow 2.5s ease-out !important;

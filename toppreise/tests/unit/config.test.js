@@ -289,20 +289,20 @@ describe('FILTER_CYCLE deal discount mapping', () => {
     assert.equal(shadow._toggle.checked, false);
   });
 
-  it('sanitizes CACHE_MEMORY_LIMIT (100..2000, default 500)', () => {
-    assert.equal(DEFAULTS.CACHE_MEMORY_LIMIT, 500);
+  it('sanitizes CACHE_MEMORY_LIMIT (100..5000, default 1500)', () => {
+    assert.equal(DEFAULTS.CACHE_MEMORY_LIMIT, 1500);
     assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 50), 100);
     assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 750), 750);
-    assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 5000), 2000);
-    assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 'invalid'), 500);
+    assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 9000), 5000);
+    assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 'invalid'), 1500);
   });
 
-  it('sanitizes CACHE_DISK_LIMIT (100..1000, default 300)', () => {
-    assert.equal(DEFAULTS.CACHE_DISK_LIMIT, 300);
+  it('sanitizes CACHE_DISK_LIMIT (100..5000, default 2000)', () => {
+    assert.equal(DEFAULTS.CACHE_DISK_LIMIT, 2000);
     assert.equal(sanitizeConfigValue('CACHE_DISK_LIMIT', 20), 100);
     assert.equal(sanitizeConfigValue('CACHE_DISK_LIMIT', 450), 450);
-    assert.equal(sanitizeConfigValue('CACHE_DISK_LIMIT', 2500), 1000);
-    assert.equal(sanitizeConfigValue('CACHE_DISK_LIMIT', 'invalid'), 300);
+    assert.equal(sanitizeConfigValue('CACHE_DISK_LIMIT', 9000), 5000);
+    assert.equal(sanitizeConfigValue('CACHE_DISK_LIMIT', 'invalid'), 2000);
   });
 
   it('syncUiControl synchronizes CACHE_MEMORY_LIMIT and CACHE_DISK_LIMIT inputs', () => {
