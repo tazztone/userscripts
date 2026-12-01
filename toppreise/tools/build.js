@@ -4,10 +4,13 @@
  * Compiles modular sources from src/ into the distributable toppreise.user.js artifact.
  *
  * Usage:
- *   node tools/build.js          # Build toppreise.user.js
- *   node tools/build.js --check  # Verify toppreise.user.js matches build output (CI check)
+ *   node tools/build.js                         # Build toppreise.user.js
+ *   node tools/build.js --check                 # Verify toppreise.user.js matches build output (CI check)
+ *   node tools/build.js --beta [--branch=<ref>] # Build side-by-side toppreise.beta.user.js for branch
+ *   node tools/build.js --beta --check          # Verify toppreise.beta.user.js matches beta build output
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +21,7 @@ const __dirname = path.dirname(__filename);
 const TOPPREISE_DIR = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(TOPPREISE_DIR, 'src');
 const OUTPUT_FILE = path.join(TOPPREISE_DIR, 'toppreise.user.js');
+const BETA_OUTPUT_FILE = path.join(TOPPREISE_DIR, 'toppreise.beta.user.js');
 const DEMO_BUNDLE_FILE = path.join(TOPPREISE_DIR, 'site', 'demo', 'toppreise.user.js');
 
 function stripModuleSyntax(code) {
@@ -204,8 +208,120 @@ ${iifeBody}
   return bundle;
 }
 
+export function transformBetaBundle(bundle, branch) {
+  const b = typeof branch === 'string' ? branch.trim() : '';
+  if (!b || b === 'main' || b === 'HEAD' || /\s/.test(b)) {
+    throw new Error(`Invalid beta branch "${branch}". Use a non-main branch name (or pass --branch=<name>).`);
+  }
+  const encodedBranch = b.split('/').map(encodeURIComponent).join('/');
+  const headerMatch = bundle.match(/(\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==)/);
+  if (!headerMatch) {
+    throw new Error('UserScript metadata header not found in bundle');
+  }
+  const origHeader = headerMatch[1];
+  const versionMatch = origHeader.match(/^\/\/\s*@version\s+(\S+)$/m);
+  if (!versionMatch) {
+    throw new Error('No @version found in bundle header');
+  }
+  const baseVersion = versionMatch[1];
+  const betaVersion = baseVersion.endsWith('-beta') ? baseVersion : `${baseVersion}-beta`;
+  const betaUrl = `https://raw.githubusercontent.com/tazztone/userscripts/${encodedBranch}/toppreise/toppreise.beta.user.js`;
+
+  let nextHeader = origHeader;
+  if (!/^\/\/\s*@name\s+/m.test(nextHeader)) {
+    throw new Error('No @name found in bundle header');
+  }
+  nextHeader = nextHeader.replace(/^(\/\/\s*@name\s+)(?!\[Beta\]\s)(.+)$/m, '$1[Beta] $2');
+  if (!/^\/\/\s*@name\s+\[Beta\]\s/m.test(nextHeader)) {
+    throw new Error('Failed to prefix @name with [Beta]');
+  }
+  nextHeader = nextHeader.replace(/^(\/\/\s*@version\s+)\S+$/m, `$1${betaVersion}`);
+  if (!/^\/\/\s*@updateURL\s+\S+$/m.test(nextHeader)) {
+    throw new Error('No @updateURL found in bundle header');
+  }
+  nextHeader = nextHeader.replace(/^(\/\/\s*@updateURL\s+)\S+$/m, `$1${betaUrl}`);
+  if (!/^\/\/\s*@downloadURL\s+\S+$/m.test(nextHeader)) {
+    throw new Error('No @downloadURL found in bundle header');
+  }
+  nextHeader = nextHeader.replace(/^(\/\/\s*@downloadURL\s+)\S+$/m, `$1${betaUrl}`);
+
+  const beforeHeader = bundle.slice(0, headerMatch.index);
+  const afterHeader = bundle.slice(headerMatch.index + origHeader.length);
+  const escapedBase = baseVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fallbackRe = new RegExp(`(\\|\\|\\s*')${escapedBase}(')`);
+  if (!fallbackRe.test(afterHeader)) {
+    throw new Error(`Runtime version fallback '${baseVersion}' not found in bundle body`);
+  }
+  const nextBody = afterHeader.replace(fallbackRe, `$1${betaVersion}$2`);
+  return `${beforeHeader}${nextHeader}${nextBody}`;
+}
+
+function resolveBetaBranch(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.startsWith('--branch=')) return arg.slice('--branch='.length);
+    if (arg === '--branch' && i + 1 < argv.length) return argv[i + 1];
+  }
+  return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd: TOPPREISE_DIR,
+    encoding: 'utf-8'
+  }).trim();
+}
+
 function main() {
   const isCheckMode = process.argv.includes('--check');
+  const isBetaMode = process.argv.includes('--beta');
+
+  if (isBetaMode) {
+    const branch = resolveBetaBranch(process.argv);
+    console.log(`🔨 Assembling Toppreise Beta Userscript bundle (branch: ${branch})...`);
+    const baseBundle = buildBundle();
+    const betaBundle = transformBetaBundle(baseBundle, branch);
+
+    try {
+      new vm.Script(betaBundle, { filename: 'toppreise.beta.user.js' });
+    } catch (err) {
+      console.error('❌ Syntax validation failed on generated beta bundle:');
+      console.error(err.message);
+      process.exit(1);
+    }
+
+    const bundleSizeKb = (Buffer.byteLength(betaBundle, 'utf-8') / 1024).toFixed(2);
+    const bundleLines = betaBundle.split('\n').length;
+    const betaVersion = (betaBundle.match(/^\/\/\s*@version\s+(\S+)$/m) || [])[1];
+    const betaUrl = (betaBundle.match(/^\/\/\s*@downloadURL\s+(\S+)$/m) || [])[1];
+
+    if (isCheckMode) {
+      if (!fs.existsSync(BETA_OUTPUT_FILE)) {
+        console.error(`❌ Beta output file ${BETA_OUTPUT_FILE} does not exist.`);
+        process.exit(1);
+      }
+      const currentOnDisk = fs.readFileSync(BETA_OUTPUT_FILE, 'utf-8');
+      if (currentOnDisk !== betaBundle) {
+        console.error('❌ Drift detected! toppreise.beta.user.js does not match beta build output.');
+        console.error('Run "node tools/build.js --beta" to regenerate the beta bundle.');
+        process.exit(1);
+      }
+      console.log(`✅ Beta build check passed! toppreise.beta.user.js is up-to-date (v${betaVersion}, ${bundleLines} lines, ${bundleSizeKb} KB).`);
+      return;
+    }
+
+    const tmpFile = `${BETA_OUTPUT_FILE}.tmp.${process.pid}.${Date.now()}`;
+    try {
+      fs.writeFileSync(tmpFile, betaBundle, 'utf-8');
+      fs.renameSync(tmpFile, BETA_OUTPUT_FILE);
+    } catch (err) {
+      try { fs.unlinkSync(tmpFile); } catch {}
+      throw err;
+    }
+    console.log(`✅ Successfully generated ${path.relative(process.cwd(), BETA_OUTPUT_FILE)}:`);
+    console.log(`   • Version: v${betaVersion}`);
+    console.log(`   • Branch : ${branch}`);
+    console.log(`   • Size   : ${bundleSizeKb} KB`);
+    console.log(`   • Lines  : ${bundleLines}`);
+    console.log(`   • Install: ${betaUrl}`);
+    return;
+  }
 
   console.log('🔨 Assembling Toppreise Userscript bundle...');
   const bundle = buildBundle();

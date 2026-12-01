@@ -7,6 +7,7 @@ Procedural detail behind `AGENTS.md`. Two branches: test runs → §Testing; cod
 ```bash
 node toppreise/tools/build.js          # rebuild bundle after src/ edits, before test/commit
 node toppreise/tools/build.js --check  # drift gate, run pre/post src/ edit
+npm run build:beta                     # manual side-by-side beta build (toppreise/toppreise.beta.user.js)
 npm run fixtures:check                 # live DOM drift gate, audits live Toppreise selectors + vendored CSS without modifying files
 npm run fixtures:update                # refresh live snapshots (neue, list, box, expert, detail) + assets/*.css + mock_toppreise.html
 ```
@@ -74,7 +75,7 @@ npm run dev:firefox:clean              # reset isolated Firefox Dev Profile
 
 ## Header
 
-Header source of truth is `toppreise/src/app.js`. Branch testing: point `@updateURL/@downloadURL` at the branch raw URL, then `firefox "https://raw.githubusercontent.com/tazztone/userscripts/<branch>/<script>/<script>.user.js"`.
+Header source of truth is `toppreise/src/app.js`. Side-by-side branch beta: run `npm run build:beta` (or `node toppreise/tools/build.js --beta [--branch=<ref>]`) to emit `toppreise/toppreise.beta.user.js` with `[Beta]` `@name`, `<version>-beta` (synced runtime fallback), and branch raw `@updateURL`/`@downloadURL`. Pre-commit ignores `*.beta.user.js` (manual rebuilds). Remove `toppreise/toppreise.beta.user.js` (`git rm`) before merging to `main`.
 
 ## UI Invariants
 

@@ -15,7 +15,9 @@ def process_script(script_relpath):
     if not os.path.exists(script_abspath):
         return
 
-    # Skip reference, template, site demo bundles, or example scripts
+    # Skip reference, template, site demo bundles, beta artifacts, or example scripts
+    if script_relpath.endswith('.beta.user.js'):
+        return
     parts = set(script_relpath.replace('\\', '/').split('/'))
     if {'references', 'example', 'demo', 'site'}.intersection(parts):
         return

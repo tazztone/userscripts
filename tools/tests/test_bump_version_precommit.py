@@ -76,3 +76,23 @@ def test_process_script_updates_readme_de_alongside_en(tmp_path):
 def test_process_script_deleted_file_is_noop(tmp_path):
     with patch.object(bvp, "REPO_ROOT", str(tmp_path)):
         bvp.process_script("missing/script.user.js")
+
+
+def test_process_script_ignores_beta_bundle(tmp_path):
+    tp_dir = tmp_path / "toppreise"
+    src_dir = tp_dir / "src"
+    src_dir.mkdir(parents=True)
+    beta_script = tp_dir / "toppreise.beta.user.js"
+    app_file = src_dir / "app.js"
+    beta_original = "// @version      2.18.597-beta\n"
+    app_original = "// @version      2.18.597\n"
+    beta_script.write_text(beta_original, encoding="utf-8")
+    app_file.write_text(app_original, encoding="utf-8")
+
+    with patch.object(bvp, "REPO_ROOT", str(tmp_path)), \
+         patch("bump_version_precommit.subprocess.run") as mock_run:
+        bvp.process_script("toppreise/toppreise.beta.user.js")
+
+    assert beta_script.read_text(encoding="utf-8") == beta_original
+    assert app_file.read_text(encoding="utf-8") == app_original
+    assert not mock_run.called
