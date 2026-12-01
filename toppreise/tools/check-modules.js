@@ -9,7 +9,8 @@
  *     failure; ownerless names are warn-only (console.warn, exit stays 0).
  *     String/comment/regex literals are stripped before scanning so copy
  *     text never fires the gate.
- *
+ * (c) Module size warning (>30 KB): warn-only (console.warn, exit stays 0),
+ *     no hard size constraint.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -244,10 +245,9 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`check-modules: ok (${srcFiles.length} modules, boundaries clean)`);
-// Size advisory (warning-only, never fails): every src module SHOULD stay
-// under 30 KB so the tree never silently regrows past the split budget.
+// Size warning (warn-only, never fails): no hard module size constraint.
 const SIZE_WARN_BYTES = 30 * 1024;
 for (const f of srcFiles) {
   const bytes = fs.statSync(path.join(SRC_DIR, f)).size;
-  if (bytes > SIZE_WARN_BYTES) console.warn(`check-modules: warning: src/${f} is ${(bytes / 1024).toFixed(1)} KB (>30 KB) — consider splitting it into cohesive modules`);
+  if (bytes > SIZE_WARN_BYTES) console.warn(`check-modules: warning: src/${f} is ${(bytes / 1024).toFixed(1)} KB (>30 KB, warn-only)`);
 }

@@ -244,7 +244,7 @@ Click the floating **gear icon (`⚙️`)** in the bottom-right corner to open t
 
 ## 🛠️ Architecture & Development
 
-The source code is modularized into 77 ESM modules under `src/` (each `<30 KB`), bundled in strict load-bearing order by `tools/build.js`:
+The source code is modularized into 77 ESM modules under `src/`, bundled in strict load-bearing order by `tools/build.js`:
 
 ```text
 src/
@@ -266,7 +266,7 @@ node toppreise/tools/build.js
 # Verify bundle integrity and detect drift (CI gate)
 node toppreise/tools/build.js --check
 
-# Check module size boundaries (30 KB advisory)
+# Check module boundaries (30 KB size warning only, non-blocking)
 node toppreise/tools/check-modules.js
 
 # Verify JavaScript syntax of the generated bundle

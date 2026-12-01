@@ -244,7 +244,7 @@ Klick auf das **Zahnrad-Symbol (`⚙️`)** unten rechts öffnet das Einstellung
 
 ## 🛠️ Architektur & Entwicklung
 
-Der Quellcode ist modular in 77 ESM-Dateien unter `src/` gegliedert (jede `<30 KB`) und wird durch `tools/build.js` in exakter Ladereihenfolge gebündelt:
+Der Quellcode ist modular in 77 ESM-Dateien unter `src/` gegliedert und wird durch `tools/build.js` in exakter Ladereihenfolge gebündelt:
 
 ```text
 src/
@@ -266,7 +266,7 @@ node toppreise/tools/build.js
 # Prüft Bundle-Integrität gegen Drift (CI-Gate)
 node toppreise/tools/build.js --check
 
-# Prüft Modulgrössen (30 KB Richtwert)
+# Prüft Modulgrenzen (nur Warnung ab 30 KB, nicht blockierend)
 node toppreise/tools/check-modules.js
 
 # Überprüft die JavaScript-Syntax des Bundles
