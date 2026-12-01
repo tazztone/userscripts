@@ -324,7 +324,7 @@ def test_real_deal_threshold_quick_selector(page: Page):
     assert thresh_input.is_visible()
     assert thresh_input.input_value() == '≥30%'
     # Initially at 30%, 3 cards qualify (-67%, -35%, -50%)
-    assert '3 Tiefstpreise prüfen' in (cta_main.text_content() or '')
+    assert '💰 3 verifizieren' in (cta_main.text_content() or '')
 
     # Change to >= 50% via text input
     thresh_input.fill('50')
@@ -332,7 +332,7 @@ def test_real_deal_threshold_quick_selector(page: Page):
     assert thresh_input.input_value() == '≥50%'
 
     # At 50%, only 2 cards qualify (-67%, -50%) -> count updates live to (2)
-    assert '2 Tiefstpreise prüfen' in (cta_main.text_content() or '')
+    assert '💰 2 verifizieren' in (cta_main.text_content() or '')
 
 
 
@@ -610,7 +610,7 @@ def test_hide_unchecked_toggle_filters_unverified(page: Page):
     # Removed-but-unchecked cards stay scan targets: forScan ignores the unchecked cause
     assert page.evaluate("() => window.ToppreiseSuite.isCardFilteredOut(document.querySelector('#card-negative'))") is True
     assert page.evaluate("() => window.ToppreiseSuite.isCardFilteredOut(document.querySelector('#card-negative'), null, { forScan: true })") is False
-    assert 'prüfen' in (page.locator('#tp-floating-check-main').text_content() or '').lower()
+    assert 'verifizieren' in (page.locator('#tp-floating-check-main').text_content() or '').lower()
 
     # Third click (Verbergen -> Hervorheben)
     unchecked_btn.click()

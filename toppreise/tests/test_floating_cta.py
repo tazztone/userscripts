@@ -7,8 +7,8 @@ def test_floating_cta_visible_with_unchecked_deals(page: Page):
     cta = page.locator('#tp-floating-check-cta')
     assert cta.is_visible()
     # Mock page ships 3 deals with site discount >= 30% (-67%, -35%, -50%)
-    assert '3 Tiefstpreise prüfen' in (cta.text_content() or '')
-    assert 'Echte Tiefstpreise verifizieren' in (cta.text_content() or '')
+    assert '💰 3 verifizieren' in (cta.text_content() or '')
+    assert 'Preishistorie abgleichen' in (cta.text_content() or '')
 
 
 def test_floating_cta_threshold_syncs_with_toolbar(page: Page):
@@ -56,7 +56,7 @@ def test_floating_cta_runs_batch_check_and_stays_visible_dimmed_when_done(page: 
     page.wait_for_selector('#tp-floating-check-cta.tp-empty')
     cta = page.locator('#tp-floating-check-cta')
     assert cta.is_visible()
-    assert '0 Tiefstpreise prüfen' in (page.locator('#tp-floating-check-main').text_content() or '')
+    assert '💰 0 verifizieren' in (page.locator('#tp-floating-check-main').text_content() or '')
 
 
 def test_floating_cta_collapses_but_never_closes(page: Page):
@@ -71,13 +71,13 @@ def test_floating_cta_collapses_but_never_closes(page: Page):
     collapse.click()
     assert 'tp-collapsed' in (cta.get_attribute('class') or '')
     assert cta.is_visible()
-    assert page.locator('#tp-floating-check-count').text_content() == '🔍 3'
+    assert page.locator('#tp-floating-check-count').text_content() == '💰 3'
     assert not page.locator('#tp-floating-threshold-input').is_visible()
 
     # Clicking the collapsed pill expands instead of checking
     page.locator('#tp-floating-check-btn').click()
     assert 'tp-collapsed' not in (cta.get_attribute('class') or '')
-    assert '3 Tiefstpreise prüfen' in (cta.text_content() or '')
+    assert '💰 3 verifizieren' in (cta.text_content() or '')
 
     # The chevron toggles both ways
     collapse.click()
@@ -89,7 +89,7 @@ def test_floating_cta_collapses_but_never_closes(page: Page):
 def test_floating_cta_popover_threshold_change_updates_count_and_runs_batch(page: Page):
     # Initial: 3 deals with >= 30% (-67%, -35%, -50%)
     cta = page.locator('#tp-floating-check-cta')
-    assert '3 Tiefstpreise prüfen' in (cta.text_content() or '')
+    assert '💰 3 verifizieren' in (cta.text_content() or '')
 
     # Change to >=50% via floating CTA text input
     thresh_input = page.locator('#tp-floating-threshold-input')
@@ -98,7 +98,7 @@ def test_floating_cta_popover_threshold_change_updates_count_and_runs_batch(page
     assert thresh_input.input_value() == '≥50%'
 
     # Count immediately updates: -67% and -50% qualify -> 2
-    assert '2 Tiefstpreise prüfen' in (cta.text_content() or '')
+    assert '💰 2 verifizieren' in (cta.text_content() or '')
 
     # Clicking runs batch check without "Keine ungeprüften Deals vorhanden" toast
     mock_pricechart(page, {'797571': 500, '797573': 500})
@@ -111,7 +111,7 @@ def test_floating_cta_clicking_positive_count_never_toasts_no_deals(page: Page):
     # Whenever the floating CTA displays >0 deals, clicking it must launch the scan,
     # never showing "Keine ungeprüften Deals vorhanden" toast.
     cta = page.locator('#tp-floating-check-cta')
-    assert '3 Tiefstpreise prüfen' in (cta.text_content() or '')
+    assert '💰 3 verifizieren' in (cta.text_content() or '')
 
     mock_pricechart(page, {'797571': 500, '797572': 500, '797573': 500})
     page.click('#tp-floating-check-btn')
@@ -128,7 +128,7 @@ def test_floating_cta_compact_labels_on_mobile_viewport(page: Page):
     full_label = page.locator('#tp-floating-check-main .tp-label-full')
     assert short_label.is_visible()
     assert not full_label.is_visible()
-    assert 'prüfen' in (short_label.text_content() or '')
+    assert 'verif.' in (short_label.text_content() or '')
     assert page.locator('#tp-floating-batch-btn').is_visible()
 
 

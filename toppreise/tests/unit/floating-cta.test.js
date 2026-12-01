@@ -7,32 +7,32 @@ import {
 } from '../../src/ui/floating-cta.js';
 
 describe('Floating CTA label state machine (pure, no DOM)', () => {
-  it('idle state counts unchecked Tiefstpreise with singular/plural', () => {
+  it('idle state counts unchecked deals with 💰 verifizieren label', () => {
     assert.deepEqual(ctaStateFor({ unchecked: 11 }), {
       mode: 'idle',
-      mainLabel: '🔍 11 Tiefstpreise prüfen',
-      subLabel: 'Echte Tiefstpreise verifizieren'
+      mainLabel: '💰 11 verifizieren',
+      subLabel: 'Preishistorie abgleichen'
     });
-    assert.equal(ctaStateFor({ unchecked: 1 }).mainLabel, '🔍 1 Tiefstpreis prüfen');
+    assert.equal(ctaStateFor({ unchecked: 1 }).mainLabel, '💰 1 verifizieren');
   });
 
   it('scanning state shows live progress and cancel hint', () => {
     assert.deepEqual(ctaStateFor({ unchecked: 8, isScanning: true, completed: 3, total: 11 }), {
       mode: 'scanning',
-      mainLabel: '⏳ Prüfe (3/11)',
+      mainLabel: '⏳ Verifiziere (3/11)',
       subLabel: 'Klicken = Abbrechen'
     });
   });
 
   it('scanning without totals omits the counter', () => {
-    assert.equal(ctaStateFor({ isScanning: true }).mainLabel, '⏳ Prüfe');
+    assert.equal(ctaStateFor({ isScanning: true }).mainLabel, '⏳ Verifiziere');
   });
 
   it('done state keeps the CTA visible with a dimmed 0 count', () => {
     assert.deepEqual(ctaStateFor({ unchecked: 0 }), {
       mode: 'done',
-      mainLabel: '🔍 0 Tiefstpreise prüfen',
-      subLabel: 'Alle geprüft'
+      mainLabel: '💰 0 verifizieren',
+      subLabel: 'Alle verifiziert'
     });
   });
 
@@ -87,7 +87,7 @@ describe('Batch completion toast message (pure, no DOM)', () => {
     );
     assert.equal(
       batchCompletionToast({ completed: 4, total: 4, fresh: 0, checked: 0 }),
-      'Keine Prüfung möglich'
+      'Keine Verifizierung möglich'
     );
   });
 
@@ -101,7 +101,7 @@ describe('Batch completion toast message (pure, no DOM)', () => {
   it('formats empty states when total is zero', () => {
     assert.equal(
       batchCompletionToast({ total: 0, unchecked: 5, minDisc: 30 }),
-      'Keine Deals ab ≥30% zum Prüfen'
+      'Keine Deals ab ≥30% zum Verifizieren'
     );
     assert.equal(
       batchCompletionToast({ total: 0, unchecked: 0 }),

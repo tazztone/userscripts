@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.598
+// @version      2.18.599
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -18054,7 +18054,8 @@ const SHADOW_MODAL_STYLES = `
     // Filtern removes cards: empty state whenever all cards are removed.
     if (cards.length > 0 && totalHidden >= cards.length) {
       // Static notice: skip rebuild + listener re-bind when nothing changed
-      const emptySig = `${cards.length}:${totalHidden}:${counts.uncheckedDeals || 0}:${realDealMinDiscount()}:${CONFIG.BESTPREISE_HIDE_UNCHECKED}:${CONFIG.HIDE_UNCHECKED_MODE}:${counts.uncheckedHidden || 0}`;
+      const isNeueFeed = typeof document?.body?.getAttribute === 'function' ? isNeueToppreisePage() : false;
+      const emptySig = `${cards.length}:${totalHidden}:${counts.uncheckedDeals || 0}:${realDealMinDiscount()}:${isNeueFeed}:${CONFIG.BESTPREISE_HIDE_UNCHECKED}:${CONFIG.HIDE_UNCHECKED_MODE}:${counts.uncheckedHidden || 0}`;
       if (emptyNotice?.dataset.tpEmptySig === emptySig) return;
       if (!emptyNotice) {
         emptyNotice = document.createElement('div');
@@ -18066,10 +18067,16 @@ const SHADOW_MODAL_STYLES = `
         }
       }
       const minDisc = realDealMinDiscount();
+      const verifyTitle = isNeueFeed
+        ? `Verifiziert Differenzen ≥ ${minDisc}% (ungeprüft ≠ Tiefstpreis)`
+        : 'Preishistorie aller Angebote verifizieren (ungeprüft ≠ Tiefstpreis)';
+      const verifyLabel = isNeueFeed
+        ? `💰 Tiefstpreise verifizieren (≥${minDisc}%)`
+        : '💰 Tiefstpreise verifizieren';
       emptyNotice.innerHTML = `
         <div>🚫 <strong>Alle ${cards.length} Angebote auf dieser Seite sind durch aktive Filter ausgeblendet.</strong></div>
         <div class="tp-empty-state-actions">
-          ${counts.uncheckedDeals > 0 ? `<button class="tp-empty-state-btn" id="tp-empty-check-deals-btn" style="border-color: #3b82f6; color: #2563eb;" title="Prüft Differenzen ≥ ${minDisc}% (ungeprüft ≠ Tiefstpreis)">🔍 Tiefstpreise prüfen (≥${minDisc}%)</button>` : ''}
+          ${counts.uncheckedDeals > 0 ? `<button class="tp-empty-state-btn" id="tp-empty-check-deals-btn" style="border-color: #3b82f6; color: #2563eb;" title="${verifyTitle}">${verifyLabel}</button>` : ''}
           ${CONFIG.BESTPREISE_HIDE_UNCHECKED === true && CONFIG.HIDE_UNCHECKED_MODE === 'hide' ? `<button class="tp-empty-state-btn" id="tp-empty-hide-unchecked-btn" title="Ungeprüfte wieder einblenden (${counts.uncheckedHidden || 0})">Ungeprüfte einblenden</button>` : ''}
           <button class="tp-empty-state-btn" id="tp-empty-toggle-filters-btn" title="Alle Filter pausieren (alles anzeigen)">⚡ Filter ausschalten</button>
         </div>
@@ -24972,7 +24979,7 @@ const SHADOW_MODAL_STYLES = `
   } = {}) {
     if (isScanning) {
       const progress = total > 0 ? ` (${completed}/${total})` : '';
-      return { mode: 'scanning', mainLabel: `⏳ Prüfe${progress}`, subLabel: 'Klicken = Abbrechen' };
+      return { mode: 'scanning', mainLabel: `⏳ Verifiziere${progress}`, subLabel: 'Klicken = Abbrechen' };
     }
     if (isRefreshing) {
       if (refreshStage == null && refreshElapsedSec === 0) {
@@ -24987,10 +24994,9 @@ const SHADOW_MODAL_STYLES = `
       return { mode: 'refreshing', mainLabel, subLabel: `${stageLabel} · Klicken = Abbrechen` };
     }
     if (unchecked > 0) {
-      const obj = unchecked === 1 ? 'Tiefstpreis' : 'Tiefstpreise';
-      return { mode: 'idle', mainLabel: `🔍 ${unchecked} ${obj} prüfen`, subLabel: 'Echte Tiefstpreise verifizieren' };
+      return { mode: 'idle', mainLabel: `💰 ${unchecked} verifizieren`, subLabel: 'Preishistorie abgleichen' };
     }
-    return { mode: 'done', mainLabel: '🔍 0 Tiefstpreise prüfen', subLabel: 'Alle geprüft' };
+    return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: 'Alle verifiziert' };
   }
 
   /**
@@ -25008,9 +25014,9 @@ const SHADOW_MODAL_STYLES = `
         }
         return fresh === 1 ? '1 Tiefstpreis verifiziert' : `${fresh} Tiefstpreise verifiziert`;
       }
-      return checked > 0 ? `Keine Tiefstpreise dabei · ${scanned} verworfen` : 'Keine Prüfung möglich';
+      return checked > 0 ? `Keine Tiefstpreise dabei · ${scanned} verworfen` : 'Keine Verifizierung möglich';
     }
-    return unchecked > 0 ? `Keine Deals ab ≥${minDisc}% zum Prüfen` : 'Keine ungeprüften Deals vorhanden';
+    return unchecked > 0 ? `Keine Deals ab ≥${minDisc}% zum Verifizieren` : 'Keine ungeprüften Deals vorhanden';
   }
 
 
@@ -25036,7 +25042,7 @@ const SHADOW_MODAL_STYLES = `
     const { isBatchChecking } = scanState;
     if (isBatchChecking) {
       cancelBatchDealCheck();
-      showToast('Batch-Prüfung abgebrochen');
+      showToast('Verifizierung abgebrochen');
       syncFloatingCTA();
       return;
     }
@@ -25112,20 +25118,20 @@ const SHADOW_MODAL_STYLES = `
     el = document.createElement('div');
     el.id = FLOATING_CTA_ID;
     el.setAttribute('role', 'region');
-    el.setAttribute('aria-label', 'Tiefstpreise prüfen');
+    el.setAttribute('aria-label', 'Tiefstpreise verifizieren');
     el.innerHTML = `
       <div id="tp-floating-check-col">
-        <button type="button" id="tp-floating-check-btn" title="Differenzen anhand der Historie prüfen (ungeprüft ≠ Tiefstpreis)">
+        <button type="button" id="tp-floating-check-btn" title="Differenzen anhand der Historie verifizieren (ungeprüft ≠ Tiefstpreis)">
           <span id="tp-floating-check-labels">
-            <span id="tp-floating-check-main">🔍 Tiefstpreise prüfen</span>
-            <span id="tp-floating-check-sub">Echte Tiefstpreise verifizieren</span>
+            <span id="tp-floating-check-main">💰 verifizieren</span>
+            <span id="tp-floating-check-sub">Preishistorie abgleichen</span>
           </span>
-          <span id="tp-floating-check-count">🔍</span>
+          <span id="tp-floating-check-count">💰</span>
         </button>
       </div>
       <button type="button" id="tp-floating-batch-btn" aria-expanded="false" aria-haspopup="true" title="Batch-Aktionen für gelistete Angebote">⚡ <span id="tp-floating-batch-count">0</span> <span class="tp-batch-caret">▴</span></button>
       <button type="button" id="tp-floating-refresh-btn" class="tp-floating-refresh-btn" title="Feed nach neuen Deals durchsuchen" aria-label="Feed aktualisieren">🔄</button>
-      <input type="text" id="tp-floating-threshold-input" inputmode="numeric" size="4" title="Nur Differenzen ab Schwelle prüfen (z.B. 20%)" aria-label="Mindestrabatt in Prozent" autocomplete="off" spellcheck="false">
+      <input type="text" id="tp-floating-threshold-input" inputmode="numeric" size="4" title="Nur Differenzen ab Schwelle verifizieren (z.B. 20%)" aria-label="Mindestrabatt in Prozent" autocomplete="off" spellcheck="false">
       <button type="button" id="tp-floating-cta-collapse" title="Minimieren">«</button>
     `;
 
@@ -25148,7 +25154,7 @@ const SHADOW_MODAL_STYLES = `
           const nextVal = Math.max(0, Math.min(90, parsed));
           if (nextVal !== current) {
             updateConfig('REAL_DEAL_MIN_DISCOUNT', nextVal);
-            showToast(`Nur Differenzen ab ${nextVal}% werden geprüft`);
+            showToast(`Nur Differenzen ab ${nextVal}% werden verifiziert`);
             syncFloatingCTA();
             return;
           }
@@ -25198,12 +25204,20 @@ const SHADOW_MODAL_STYLES = `
       refreshElapsedSec: refreshState?.elapsedSec ?? 0,
     });
 
-    const countMatch = mainLabel.match(/^🔍\s*(\d+)\s+Tiefstpreis/);
+    const completed = state.progress?.completed || 0;
+    const total = state.progress?.total || 0;
+    const countMatch = mainLabel.match(/^💰\s*(\d+)\s+verifizieren/);
     if (countMatch) {
       const count = countMatch[1];
       setHtmlIfChanged(
         el.querySelector('#tp-floating-check-main'),
-        `<span class="tp-label-full">${mainLabel}</span><span class="tp-label-short">🔍 ${count} prüfen</span>`
+        `<span class="tp-label-full">${mainLabel}</span><span class="tp-label-short">💰 ${count} verif.</span>`
+      );
+    } else if (mode === 'scanning') {
+      const shortScan = total > 0 ? `⏳ ${completed}/${total}` : '⏳ Verif.';
+      setHtmlIfChanged(
+        el.querySelector('#tp-floating-check-main'),
+        `<span class="tp-label-full">${mainLabel}</span><span class="tp-label-short">${shortScan}</span>`
       );
     } else {
       setTextIfChanged(el.querySelector('#tp-floating-check-main'), mainLabel);
@@ -25219,15 +25233,13 @@ const SHADOW_MODAL_STYLES = `
     // Collapsed form: compact count instead of labels, flipped chevron.
     // The count keeps working as a progress signal mid-scan.
     el.classList.toggle('tp-collapsed', collapsedForSession);
-    const completed = state.progress?.completed || 0;
-    const total = state.progress?.total || 0;
     setTextIfChanged(
       el.querySelector('#tp-floating-check-count'),
       mode === 'scanning'
         ? (total > 0 ? `⏳${completed}/${total}` : '⏳')
         : (mode === 'refreshing'
           ? (refreshState?.elapsedSec >= 1 ? `⏳${refreshState.elapsedSec}s` : '⏳')
-          : `🔍 ${unchecked}`)
+          : `💰 ${unchecked}`)
     );
     const refreshBtn = el.querySelector('#tp-floating-refresh-btn');
     if (refreshBtn) {
@@ -25254,8 +25266,8 @@ const SHADOW_MODAL_STYLES = `
         threshInput.value = `≥${minDisc}%`;
       }
       threshInput.title = showThreshold
-        ? `Nur Differenzen ≥ ${minDisc}% prüfen (ungeprüft ≠ Tiefstpreis)`
-        : `Nur Produkte mit Differenz ≥ ${minDisc}% prüfen`;
+        ? `Nur Differenzen ≥ ${minDisc}% verifizieren (ungeprüft ≠ Tiefstpreis)`
+        : `Nur Produkte mit Differenz ≥ ${minDisc}% verifizieren`;
     }
     const counts = (precomputedBatchCounts && typeof precomputedBatchCounts['non-dimmed'] === 'number')
       ? precomputedBatchCounts
@@ -26182,7 +26194,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.598';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.599';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

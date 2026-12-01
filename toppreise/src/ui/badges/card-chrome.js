@@ -16,7 +16,7 @@ import { showToast } from '../toast.js';
 import { renderSparkline, openSparklinePopout } from '../sparkline.js';
 import { getCardSortableUnit } from '../../page/sort.js';
 import { openTabUrl } from '../../utils/common.js';
-import { isShippingPriceActive, isCustomFeedPage, scheduleProcessListings, triggerProcessListings } from '../../page/adapter.js';
+import { isShippingPriceActive, isCustomFeedPage, isNeueToppreisePage, scheduleProcessListings, triggerProcessListings } from '../../page/adapter.js';
 import { scanState } from '../../state/store.js';
 import { getSighting, classifySighting, markSightingsSeen, formatRelativeAge } from '../../state/sightings.js';
 import { startBatchCheck } from '../floating-cta.js';
@@ -246,7 +246,8 @@ export function renderEmptyState(cards, counts) {
   // Filtern removes cards: empty state whenever all cards are removed.
   if (cards.length > 0 && totalHidden >= cards.length) {
     // Static notice: skip rebuild + listener re-bind when nothing changed
-    const emptySig = `${cards.length}:${totalHidden}:${counts.uncheckedDeals || 0}:${realDealMinDiscount()}:${CONFIG.BESTPREISE_HIDE_UNCHECKED}:${CONFIG.HIDE_UNCHECKED_MODE}:${counts.uncheckedHidden || 0}`;
+    const isNeueFeed = typeof document?.body?.getAttribute === 'function' ? isNeueToppreisePage() : false;
+    const emptySig = `${cards.length}:${totalHidden}:${counts.uncheckedDeals || 0}:${realDealMinDiscount()}:${isNeueFeed}:${CONFIG.BESTPREISE_HIDE_UNCHECKED}:${CONFIG.HIDE_UNCHECKED_MODE}:${counts.uncheckedHidden || 0}`;
     if (emptyNotice?.dataset.tpEmptySig === emptySig) return;
     if (!emptyNotice) {
       emptyNotice = document.createElement('div');
@@ -258,10 +259,16 @@ export function renderEmptyState(cards, counts) {
       }
     }
     const minDisc = realDealMinDiscount();
+    const verifyTitle = isNeueFeed
+      ? `Verifiziert Differenzen ≥ ${minDisc}% (ungeprüft ≠ Tiefstpreis)`
+      : 'Preishistorie aller Angebote verifizieren (ungeprüft ≠ Tiefstpreis)';
+    const verifyLabel = isNeueFeed
+      ? `💰 Tiefstpreise verifizieren (≥${minDisc}%)`
+      : '💰 Tiefstpreise verifizieren';
     emptyNotice.innerHTML = `
       <div>🚫 <strong>Alle ${cards.length} Angebote auf dieser Seite sind durch aktive Filter ausgeblendet.</strong></div>
       <div class="tp-empty-state-actions">
-        ${counts.uncheckedDeals > 0 ? `<button class="tp-empty-state-btn" id="tp-empty-check-deals-btn" style="border-color: #3b82f6; color: #2563eb;" title="Prüft Differenzen ≥ ${minDisc}% (ungeprüft ≠ Tiefstpreis)">🔍 Tiefstpreise prüfen (≥${minDisc}%)</button>` : ''}
+        ${counts.uncheckedDeals > 0 ? `<button class="tp-empty-state-btn" id="tp-empty-check-deals-btn" style="border-color: #3b82f6; color: #2563eb;" title="${verifyTitle}">${verifyLabel}</button>` : ''}
         ${CONFIG.BESTPREISE_HIDE_UNCHECKED === true && CONFIG.HIDE_UNCHECKED_MODE === 'hide' ? `<button class="tp-empty-state-btn" id="tp-empty-hide-unchecked-btn" title="Ungeprüfte wieder einblenden (${counts.uncheckedHidden || 0})">Ungeprüfte einblenden</button>` : ''}
         <button class="tp-empty-state-btn" id="tp-empty-toggle-filters-btn" title="Alle Filter pausieren (alles anzeigen)">⚡ Filter ausschalten</button>
       </div>

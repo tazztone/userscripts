@@ -59,7 +59,7 @@ export function ctaStateFor({
 } = {}) {
   if (isScanning) {
     const progress = total > 0 ? ` (${completed}/${total})` : '';
-    return { mode: 'scanning', mainLabel: `⏳ Prüfe${progress}`, subLabel: 'Klicken = Abbrechen' };
+    return { mode: 'scanning', mainLabel: `⏳ Verifiziere${progress}`, subLabel: 'Klicken = Abbrechen' };
   }
   if (isRefreshing) {
     if (refreshStage == null && refreshElapsedSec === 0) {
@@ -74,10 +74,9 @@ export function ctaStateFor({
     return { mode: 'refreshing', mainLabel, subLabel: `${stageLabel} · Klicken = Abbrechen` };
   }
   if (unchecked > 0) {
-    const obj = unchecked === 1 ? 'Tiefstpreis' : 'Tiefstpreise';
-    return { mode: 'idle', mainLabel: `🔍 ${unchecked} ${obj} prüfen`, subLabel: 'Echte Tiefstpreise verifizieren' };
+    return { mode: 'idle', mainLabel: `💰 ${unchecked} verifizieren`, subLabel: 'Preishistorie abgleichen' };
   }
-  return { mode: 'done', mainLabel: '🔍 0 Tiefstpreise prüfen', subLabel: 'Alle geprüft' };
+  return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: 'Alle verifiziert' };
 }
 
 /**
@@ -95,9 +94,9 @@ export function batchCompletionToast({ completed = 0, total = 0, fresh = 0, chec
       }
       return fresh === 1 ? '1 Tiefstpreis verifiziert' : `${fresh} Tiefstpreise verifiziert`;
     }
-    return checked > 0 ? `Keine Tiefstpreise dabei · ${scanned} verworfen` : 'Keine Prüfung möglich';
+    return checked > 0 ? `Keine Tiefstpreise dabei · ${scanned} verworfen` : 'Keine Verifizierung möglich';
   }
-  return unchecked > 0 ? `Keine Deals ab ≥${minDisc}% zum Prüfen` : 'Keine ungeprüften Deals vorhanden';
+  return unchecked > 0 ? `Keine Deals ab ≥${minDisc}% zum Verifizieren` : 'Keine ungeprüften Deals vorhanden';
 }
 
 
@@ -123,7 +122,7 @@ export function startBatchCheck() {
   const { isBatchChecking } = scanState;
   if (isBatchChecking) {
     cancelBatchDealCheck();
-    showToast('Batch-Prüfung abgebrochen');
+    showToast('Verifizierung abgebrochen');
     syncFloatingCTA();
     return;
   }
@@ -199,20 +198,20 @@ function ensureCta() {
   el = document.createElement('div');
   el.id = FLOATING_CTA_ID;
   el.setAttribute('role', 'region');
-  el.setAttribute('aria-label', 'Tiefstpreise prüfen');
+  el.setAttribute('aria-label', 'Tiefstpreise verifizieren');
   el.innerHTML = `
     <div id="tp-floating-check-col">
-      <button type="button" id="tp-floating-check-btn" title="Differenzen anhand der Historie prüfen (ungeprüft ≠ Tiefstpreis)">
+      <button type="button" id="tp-floating-check-btn" title="Differenzen anhand der Historie verifizieren (ungeprüft ≠ Tiefstpreis)">
         <span id="tp-floating-check-labels">
-          <span id="tp-floating-check-main">🔍 Tiefstpreise prüfen</span>
-          <span id="tp-floating-check-sub">Echte Tiefstpreise verifizieren</span>
+          <span id="tp-floating-check-main">💰 verifizieren</span>
+          <span id="tp-floating-check-sub">Preishistorie abgleichen</span>
         </span>
-        <span id="tp-floating-check-count">🔍</span>
+        <span id="tp-floating-check-count">💰</span>
       </button>
     </div>
     <button type="button" id="tp-floating-batch-btn" aria-expanded="false" aria-haspopup="true" title="Batch-Aktionen für gelistete Angebote">⚡ <span id="tp-floating-batch-count">0</span> <span class="tp-batch-caret">▴</span></button>
     <button type="button" id="tp-floating-refresh-btn" class="tp-floating-refresh-btn" title="Feed nach neuen Deals durchsuchen" aria-label="Feed aktualisieren">🔄</button>
-    <input type="text" id="tp-floating-threshold-input" inputmode="numeric" size="4" title="Nur Differenzen ab Schwelle prüfen (z.B. 20%)" aria-label="Mindestrabatt in Prozent" autocomplete="off" spellcheck="false">
+    <input type="text" id="tp-floating-threshold-input" inputmode="numeric" size="4" title="Nur Differenzen ab Schwelle verifizieren (z.B. 20%)" aria-label="Mindestrabatt in Prozent" autocomplete="off" spellcheck="false">
     <button type="button" id="tp-floating-cta-collapse" title="Minimieren">«</button>
   `;
 
@@ -235,7 +234,7 @@ function ensureCta() {
         const nextVal = Math.max(0, Math.min(90, parsed));
         if (nextVal !== current) {
           updateConfig('REAL_DEAL_MIN_DISCOUNT', nextVal);
-          showToast(`Nur Differenzen ab ${nextVal}% werden geprüft`);
+          showToast(`Nur Differenzen ab ${nextVal}% werden verifiziert`);
           syncFloatingCTA();
           return;
         }
@@ -285,12 +284,20 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
     refreshElapsedSec: refreshState?.elapsedSec ?? 0,
   });
 
-  const countMatch = mainLabel.match(/^🔍\s*(\d+)\s+Tiefstpreis/);
+  const completed = state.progress?.completed || 0;
+  const total = state.progress?.total || 0;
+  const countMatch = mainLabel.match(/^💰\s*(\d+)\s+verifizieren/);
   if (countMatch) {
     const count = countMatch[1];
     setHtmlIfChanged(
       el.querySelector('#tp-floating-check-main'),
-      `<span class="tp-label-full">${mainLabel}</span><span class="tp-label-short">🔍 ${count} prüfen</span>`
+      `<span class="tp-label-full">${mainLabel}</span><span class="tp-label-short">💰 ${count} verif.</span>`
+    );
+  } else if (mode === 'scanning') {
+    const shortScan = total > 0 ? `⏳ ${completed}/${total}` : '⏳ Verif.';
+    setHtmlIfChanged(
+      el.querySelector('#tp-floating-check-main'),
+      `<span class="tp-label-full">${mainLabel}</span><span class="tp-label-short">${shortScan}</span>`
     );
   } else {
     setTextIfChanged(el.querySelector('#tp-floating-check-main'), mainLabel);
@@ -306,15 +313,13 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   // Collapsed form: compact count instead of labels, flipped chevron.
   // The count keeps working as a progress signal mid-scan.
   el.classList.toggle('tp-collapsed', collapsedForSession);
-  const completed = state.progress?.completed || 0;
-  const total = state.progress?.total || 0;
   setTextIfChanged(
     el.querySelector('#tp-floating-check-count'),
     mode === 'scanning'
       ? (total > 0 ? `⏳${completed}/${total}` : '⏳')
       : (mode === 'refreshing'
         ? (refreshState?.elapsedSec >= 1 ? `⏳${refreshState.elapsedSec}s` : '⏳')
-        : `🔍 ${unchecked}`)
+        : `💰 ${unchecked}`)
   );
   const refreshBtn = el.querySelector('#tp-floating-refresh-btn');
   if (refreshBtn) {
@@ -341,8 +346,8 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
       threshInput.value = `≥${minDisc}%`;
     }
     threshInput.title = showThreshold
-      ? `Nur Differenzen ≥ ${minDisc}% prüfen (ungeprüft ≠ Tiefstpreis)`
-      : `Nur Produkte mit Differenz ≥ ${minDisc}% prüfen`;
+      ? `Nur Differenzen ≥ ${minDisc}% verifizieren (ungeprüft ≠ Tiefstpreis)`
+      : `Nur Produkte mit Differenz ≥ ${minDisc}% verifizieren`;
   }
   const counts = (precomputedBatchCounts && typeof precomputedBatchCounts['non-dimmed'] === 'number')
     ? precomputedBatchCounts

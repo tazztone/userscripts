@@ -111,7 +111,7 @@ def test_empty_cta_click_triggers_feed_refresh(page: Page):
     # Complete initial batch scan so CTA reaches empty state
     page.click('#tp-floating-check-btn')
     page.wait_for_selector('#tp-floating-check-cta.tp-empty')
-    assert '0 Tiefstpreise prüfen' in (page.locator('#tp-floating-check-main').text_content() or '')
+    assert '💰 0 verifizieren' in (page.locator('#tp-floating-check-main').text_content() or '')
 
     # Set up mock fetch returning a brand new deal
     page.evaluate("""() => {
@@ -153,7 +153,7 @@ def test_empty_cta_click_triggers_feed_refresh(page: Page):
 
     # The CTA should no longer be in .tp-empty state and should offer to check the new deal!
     page.wait_for_selector('#tp-floating-check-cta:not(.tp-empty)')
-    assert '1 Tiefstpreis prüfen' in (page.locator('#tp-floating-check-main').text_content() or '')
+    assert '💰 1 verifizieren' in (page.locator('#tp-floating-check-main').text_content() or '')
 
 
 def test_feed_refresh_no_new_deals_shows_toast(page: Page):
@@ -199,8 +199,8 @@ def test_feed_refresh_no_changes_restores_cta_label(page: Page):
     page.click('#tp-floating-refresh-btn')
     page.wait_for_function("() => window.ToppreiseSuite.lastToast() === 'Keine neuen Deals gefunden'")
     page.wait_for_selector('#tp-floating-check-cta:not(.tp-refreshing)')
-    assert '3 Tiefstpreise prüfen' in (page.locator('#tp-floating-check-main').text_content() or '')
-    assert (page.locator('#tp-floating-check-sub').text_content() or '') == 'Echte Tiefstpreise verifizieren'
+    assert '💰 3 verifizieren' in (page.locator('#tp-floating-check-main').text_content() or '')
+    assert (page.locator('#tp-floating-check-sub').text_content() or '') == 'Preishistorie abgleichen'
 
 
 def test_feed_refresh_click_to_cancel(page: Page):
@@ -226,4 +226,4 @@ def test_feed_refresh_click_to_cancel(page: Page):
     page.click('#tp-floating-check-btn')
     page.wait_for_function("() => window.ToppreiseSuite.lastToast() === 'Feed-Aktualisierung abgebrochen'")
     page.wait_for_selector('#tp-floating-check-cta:not(.tp-refreshing)')
-    assert '3 Tiefstpreise prüfen' in (page.locator('#tp-floating-check-main').text_content() or '')
+    assert '💰 3 verifizieren' in (page.locator('#tp-floating-check-main').text_content() or '')

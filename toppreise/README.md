@@ -48,7 +48,7 @@ Requires a userscript manager browser extension:
 - [Violentmonkey](https://violentmonkey.github.io/) (recommended: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.598)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.599)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > The userscript includes embedded `@updateURL` and `@downloadURL` metadata headers. Your userscript manager will automatically check GitHub in the background and keep your installation up to date.
@@ -112,7 +112,7 @@ Requires a userscript manager browser extension:
 | ④ | **Unverified Offers (*Ungeprüfte*)** | Dim or hide deals lacking verified historical price series. |
 | ⑤ | **Fallback Lows Toggle** | Filter or dim verified offers with sparse history. |
 | ⑥ | **Minimum Discount (*Min-Rabatt*)** | Filter out verified deals with less than **X%** discount (unverified deals remain visible). |
-| ⑦ | **Batch Verification CTA** | One-click batch scanner (`🔍 Tiefstpreise prüfen`) to verify all visible offers meeting discount criteria. |
+| ⑦ | **Batch Verification CTA** | One-click batch scanner (`💰 N verifizieren`) to verify all visible offers meeting discount criteria. |
 
 * **Context-Aware Toolbar:** Automatically adapts to deal feeds (`/neue-toppreise`), search listings (`/produktsuche/...`), and detail pages without UI clutter.
 * **Per-Page-Type Settings Memory:** Filters, heatmap, and deal sorting are remembered independently for **Neue Toppreise** (`/neue-toppreise`) versus **Search & Catalog** (`/produktsuche` / `/katalog`), configurable via modal setting (*Einstellungen pro Seitentyp merken*) with an active context indicator badge.
@@ -126,7 +126,7 @@ Requires a userscript manager browser extension:
   * **Fallback Lows (*Fallback-Tiefs*):** Control visibility of low-history verified offers across all pages.
   * **Selected Dealer Best-Price Check:** Highlights cards with an emerald border and glow when your active dealer filter holds the cheapest offer (within a configurable `0%–50%` price tolerance margin).
 * **Live Grid Sorting:** Sort listings in-place by **Weighted Deal Score (`Tiefstpreis-Sortierung`)** (verified deals and fallback lows by badge % > unverified/unavailable > markups), **% Discount (`% Rabatt ⬇`)**, or **Offer Count (`Meiste ⬇` / `Wenigste ⬆`)**, with clean restoration to natural DOM order when disabled.
-* **Empty State Recovery:** If all products are hidden by active filters, an interactive prompt provides instant one-click recovery buttons (`[ ⚡ Filter ausschalten ]`, `[ 🔍 Tiefstpreise prüfen ]`, or `[ Ungeprüfte einblenden ]`).
+* **Empty State Recovery:** If all products are hidden by active filters, an interactive prompt provides instant one-click recovery buttons (`[ ⚡ Filter ausschalten ]`, `[ 💰 Tiefstpreise verifizieren ]`, or `[ Ungeprüfte einblenden ]`).
 
 ### 🌳 Expandable Category Sidebar & Instant Search
 

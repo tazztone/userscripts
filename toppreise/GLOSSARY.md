@@ -34,12 +34,12 @@ _Avoid_: Store (in UI-Texten), Verkäufer
 Die vom Badge angezeigte Toppreise-Differenz (z. B. gegenüber UVP). Solange ungeprüft, ist sie kein Tiefstpreis.
 _Avoid_: Site-Rabatt, Site-%
 
-**Prüfen**:
-Eine Differenz anhand der Preishistorie verifizieren und dadurch in einen Tiefstpreis (oder Aufschlag) auflösen.
+**Verifizieren**:
+Eine Differenz anhand der Preishistorie verifizieren und dadurch in einen Tiefstpreis (oder Aufschlag) auflösen (Floating-CTA `💰 N verifizieren` & Empty-State `💰 Tiefstpreise verifizieren`). Kompakte Karten-Badges behalten aus Platzgründen die Kurzform `Prüfen` / `Prüfe...`, der Filtergrund bleibt `Ungeprüfte`.
 _Avoid_: Check Deals, checken
 
 **Feed-Aktualisierung**:
-Hintergrund-Abruf der aktuellen `/neue-toppreise`-Seite ohne Neuladen (F5): neue Deals werden oben eingefügt (`.tp-fresh-arrival`), Preisänderungen bestehender Karten aktualisiert und ungeprüfte Deals wieder zählbar gemacht. Auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`Alle geprüft`). Auf `Mein Feed` erfolgt der Abruf strikt getrennt über `🔄 Feed laden` in der Workspace-Kopfzeile.
+Hintergrund-Abruf der aktuellen `/neue-toppreise`-Seite ohne Neuladen (F5): neue Deals werden oben eingefügt (`.tp-fresh-arrival`), Preisänderungen bestehender Karten aktualisiert und ungeprüfte Deals wieder zählbar gemacht. Auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`Alle verifiziert`). Auf `Mein Feed` erfolgt der Abruf strikt getrennt über `🔄 Feed laden` in der Workspace-Kopfzeile.
 _Avoid_: Page Reload, F5, Feed-Poller
 
 **Schlechter Deal**:
