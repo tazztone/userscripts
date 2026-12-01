@@ -11,7 +11,12 @@ import {
   normalizeFeedProfile
 } from '../domain/custom-feed.js';
 import { getRootCategoryCatalog, syncIgnoredCatsFromServer } from '../features/custom-feed-fetcher.js';
-import { getIgnoredCatsSnapshot } from '../features/category-tree-model.js';
+import {
+  getIgnoredCatsSnapshot,
+  getCachedCategoryTree,
+  loadNativeCategoryTree,
+  searchCategoryTree
+} from '../features/category-tree-model.js';
 import { CONFIG, updateConfig } from '../state/config.js';
 import { showToast } from './toast.js';
 
@@ -35,7 +40,10 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
 
   const prof = normalizeFeedProfile(rawProfile);
   const roots = getRootCategoryCatalog();
+  const rootIdSet = new Set(roots.map(r => r.id));
+  const selectedCatIds = new Set(prof.includeCatIds);
   const ignoredSnap = getIgnoredCatsSnapshot();
+  loadNativeCategoryTree().catch(() => {});
   const dlg = document.createElement('dialog');
   dlg.id = CONFIG_DIALOG_ID;
 
@@ -78,7 +86,14 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
           <label class="tp-cfc-chip"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> Eigene Auswahl</label>
           <button type="button" class="tp-cf-btn" id="tp-cfc-sync-btn" title="Ignorierte Kategorien von /neue-toppreise aktualisieren">↻ Sync</button>
         </div>
-        <div id="tp-cfc-cats-wrap" class="tp-cfc-cats-grid" style="display:${prof.categoryMode === 'custom' ? 'grid' : 'none'};">${catChecks}</div>
+        <div id="tp-cfc-cats-wrap" style="display:${prof.categoryMode === 'custom' ? 'flex' : 'none'};flex-direction:column;gap:6px;">
+          <div class="tp-cfc-search-wrap">
+            <input id="tp-cfc-cat-search" class="tp-cfc-input" type="search" placeholder="Unterkategorie suchen (z.B. Grafikkarten, Kopfhörer)…" autocomplete="off">
+            <div id="tp-cfc-cat-results" class="tp-cfc-cat-results" hidden></div>
+          </div>
+          <div id="tp-cfc-selected-subcats" class="tp-cfc-chips"></div>
+          <div class="tp-cfc-cats-grid">${catChecks}</div>
+        </div>
       </div>
       <div class="tp-cfc-grid2">
         <div class="tp-cfc-field">
@@ -111,6 +126,10 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
         </div>
       </div>
       <div class="tp-cfc-field">
+        <label for="tp-cfc-dealer">Händler-ID (optional, z.B. 2066)</label>
+        <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="40" placeholder="leer = alle Händler" value="${escHtml(prof.dealerId || '')}">
+      </div>
+      <div class="tp-cfc-field">
         <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> Neue & gefallene Deals nach Refresh automatisch prüfen</label>
       </div>
       <div id="tp-cfc-preview" style="color:#94a3b8;font-size:11.5px;"></div>
@@ -134,10 +153,76 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   };
   updatePreview();
 
+  const renderSelectedSubcatChips = () => {
+    const chipsEl = dlg.querySelector('#tp-cfc-selected-subcats');
+    if (!chipsEl) return;
+    const tree = getCachedCategoryTree();
+    const subIds = Array.from(selectedCatIds).filter(id => !rootIdSet.has(id));
+    if (subIds.length === 0) {
+      chipsEl.innerHTML = '';
+      return;
+    }
+    chipsEl.innerHTML = subIds.map(id => {
+      const node = tree?.byId?.get(id) || tree?.byId?.get(id.replace(/^c/i, ''));
+      const label = node?.title || id;
+      return `<span class="tp-cfc-subcat-chip" data-subcat-id="${escHtml(id)}">${escHtml(label)} <button type="button" class="tp-cfc-subcat-rm" data-rm-id="${escHtml(id)}" aria-label="Entfernen">×</button></span>`;
+    }).join('');
+  };
+  renderSelectedSubcatChips();
+
+  dlg.querySelector('#tp-cfc-selected-subcats')?.addEventListener('click', e => {
+    const rmBtn = e.target?.closest?.('.tp-cfc-subcat-rm');
+    const rmId = rmBtn?.getAttribute('data-rm-id');
+    if (!rmId) return;
+    selectedCatIds.delete(rmId);
+    renderSelectedSubcatChips();
+  });
+
+  dlg.querySelectorAll('input[name="tp-cfc-cat"]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) selectedCatIds.add(cb.value);
+      else selectedCatIds.delete(cb.value);
+    });
+  });
+
+  const searchInput = dlg.querySelector('#tp-cfc-cat-search');
+  const resultsEl = dlg.querySelector('#tp-cfc-cat-results');
+  searchInput?.addEventListener('input', async () => {
+    const q = searchInput.value.trim();
+    if (!q || !resultsEl) {
+      if (resultsEl) { resultsEl.innerHTML = ''; resultsEl.hidden = true; }
+      return;
+    }
+    const tree = getCachedCategoryTree() || await loadNativeCategoryTree().catch(() => null);
+    const hits = searchCategoryTree(tree, q, 10);
+    if (!hits.length) {
+      resultsEl.innerHTML = '<div class="tp-cfc-cat-empty">Keine Kategorien gefunden</div>';
+      resultsEl.hidden = false;
+      return;
+    }
+    resultsEl.innerHTML = hits.map(n =>
+      `<button type="button" class="tp-cfc-cat-result-item" data-pick-id="${escHtml(n.id)}">${escHtml(n.breadcrumb || n.title)}</button>`
+    ).join('');
+    resultsEl.hidden = false;
+  });
+
+  resultsEl?.addEventListener('click', e => {
+    const btn = e.target?.closest?.('.tp-cfc-cat-result-item');
+    const pickId = btn?.getAttribute('data-pick-id');
+    if (!pickId) return;
+    selectedCatIds.add(pickId);
+    const rootCb = dlg.querySelector(`input[name="tp-cfc-cat"][value="${pickId}"]`);
+    if (rootCb) rootCb.checked = true;
+    renderSelectedSubcatChips();
+    if (searchInput) searchInput.value = '';
+    resultsEl.innerHTML = '';
+    resultsEl.hidden = true;
+  });
+
   dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {
     radio.addEventListener('change', () => {
       const wrap = dlg.querySelector('#tp-cfc-cats-wrap');
-      if (wrap) wrap.style.display = radio.value === 'custom' && radio.checked ? 'grid' : 'none';
+      if (wrap) wrap.style.display = radio.value === 'custom' && radio.checked ? 'flex' : 'none';
     });
   });
   dlg.querySelectorAll('input[name="tp-cfc-rating"], #tp-cfc-pages').forEach(el => {
@@ -168,7 +253,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   dlg.querySelector('#tp-cfc-save')?.addEventListener('click', () => {
     const ratings = Array.from(dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked')).map(el => el.value);
     const catMode = dlg.querySelector('input[name="tp-cfc-catmode"]:checked')?.value || 'sync';
-    const includeCatIds = Array.from(dlg.querySelectorAll('input[name="tp-cfc-cat"]:checked')).map(el => el.value);
+    const includeCatIds = Array.from(selectedCatIds);
     const autoVerify = !!dlg.querySelector('#tp-cfc-autoverify')?.checked;
     updateConfig('CUSTOM_FEED_AUTO_VERIFY', autoVerify);
 
@@ -182,6 +267,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
       maxPriceChf: parseFloat(dlg.querySelector('#tp-cfc-maxp')?.value) || 0,
       availability: dlg.querySelector('#tp-cfc-avail')?.value ?? '1',
       minYear: parseInt(dlg.querySelector('#tp-cfc-year')?.value, 10) || 0,
+      dealerId: dlg.querySelector('#tp-cfc-dealer')?.value || '',
       sourceSort: dlg.querySelector('#tp-cfc-sort')?.value || 'rd',
       pagesPerSource: parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 2
     });

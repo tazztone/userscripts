@@ -12,7 +12,7 @@ import {
   isCustomFeedFetching,
   loadCustomFeedSnapshot
 } from '../features/custom-feed-fetcher.js';
-import { classifySighting, markSightingsSeen, formatRelativeAge } from '../state/sightings.js';
+import { classifySighting, markSightingsSeen, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import { loadNativeCategoryTree } from '../features/category-tree-model.js';
 import { isCustomFeedPage, isSearchPage, triggerProcessListings } from '../page/adapter.js';
@@ -318,6 +318,9 @@ export function mountCustomFeedView() {
     }
   }
 
+  setSightingsChangeListener(() => {
+    if (isCustomFeedPage()) renderCustomFeedHeader();
+  });
   renderCustomFeedHeader();
   loadNativeCategoryTree().catch(() => {});
   loadActiveProfileSnapshot();
@@ -326,6 +329,7 @@ export function mountCustomFeedView() {
 
 export function unmountCustomFeedView() {
   if (typeof document === 'undefined') return;
+  setSightingsChangeListener(null);
   closeCustomFeedConfig();
   document.documentElement.classList.remove('tp-custom-feed-active');
   if (nativeListHiddenByUs) {

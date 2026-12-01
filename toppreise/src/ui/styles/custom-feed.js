@@ -165,6 +165,26 @@ export const STYLES_CUSTOM_FEED = `
   .tp-sighting-dropped { background: rgba(245, 158, 11, 0.2) !important; color: #f59e0b !important; border: 1px solid rgba(245, 158, 11, 0.5) !important; }
   .tp-sighting-seen { background: rgba(148, 163, 184, 0.15) !important; color: #94a3b8 !important; border: 1px solid rgba(148, 163, 184, 0.3) !important; }
   .tp-sighting-double { background: rgba(14, 165, 233, 0.2) !important; color: #38bdf8 !important; border: 1px solid rgba(14, 165, 233, 0.5) !important; }
+  .tp-sighting-mark-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin: 2px 6px 2px 0 !important;
+    padding: 1px 6px !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(148, 163, 184, 0.4) !important;
+    background: rgba(30, 41, 59, 0.75) !important;
+    color: #cbd5e1 !important;
+    font: 700 10.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
+    vertical-align: middle !important;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
+  }
+  .tp-sighting-mark-btn:hover {
+    background: rgba(16, 185, 129, 0.25) !important;
+    border-color: #10b981 !important;
+    color: #6ee7b7 !important;
+  }
 
   /* ─── CONFIGURATOR DIALOG ─── */
   #tp-custom-feed-config-dialog {
@@ -250,6 +270,66 @@ export const STYLES_CUSTOM_FEED = `
     border-radius: 8px !important;
     background: rgba(15, 23, 42, 0.7) !important;
     border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  }
+  .tp-cfc-search-wrap {
+    position: relative !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 4px !important;
+  }
+  .tp-cfc-cat-results {
+    max-height: 150px !important;
+    overflow-y: auto !important;
+    border-radius: 8px !important;
+    background: #1e293b !important;
+    border: 1px solid rgba(56, 189, 248, 0.45) !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .tp-cfc-cat-results[hidden] {
+    display: none !important;
+  }
+  .tp-cfc-cat-result-item {
+    text-align: left !important;
+    padding: 6px 9px !important;
+    border: 0 !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.15) !important;
+    background: transparent !important;
+    color: #f1f5f9 !important;
+    font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
+  }
+  .tp-cfc-cat-result-item:hover {
+    background: rgba(14, 165, 233, 0.22) !important;
+  }
+  .tp-cfc-cat-empty {
+    padding: 6px 9px !important;
+    color: #94a3b8 !important;
+    font-size: 11.5px !important;
+  }
+  .tp-cfc-subcat-chip {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    padding: 3px 8px !important;
+    border-radius: 999px !important;
+    background: rgba(14, 165, 233, 0.22) !important;
+    border: 1px solid rgba(56, 189, 248, 0.5) !important;
+    color: #e0f2fe !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+  }
+  .tp-cfc-subcat-rm {
+    border: 0 !important;
+    background: transparent !important;
+    color: #bae6fd !important;
+    font-weight: 700 !important;
+    cursor: pointer !important;
+    padding: 0 2px !important;
+    line-height: 1 !important;
+  }
+  .tp-cfc-subcat-rm:hover {
+    color: #fff !important;
   }
   .tp-cfc-foot {
     display: flex !important;

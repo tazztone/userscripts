@@ -154,6 +154,42 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert order_ids.index('702') < order_ids.index('SEP')
     assert order_ids.index('701') > order_ids.index('SEP')
 
+    # Per-card ✓ mark-seen button marks only card 704 seen, moves it below SEP, and updates header counters
+    page.click('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"] .tp-sighting-mark-btn')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"] .tp-sighting-seen').count() == 1
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"] .tp-sighting-dropped').count() == 1
+    header_text = page.locator('#tp-custom-feed-header .tp-cf-status').text_content() or ''
+    assert '0 Neu' in header_text
+    assert '1 Gefallen' in header_text
+    assert '2 Gesehen' in header_text
+
+    # Configurator: subcategory quick-search + dealer ID persist through save into URL
+    page.evaluate("""() => {
+        localStorage.setItem('c_cm_data_de', JSON.stringify([
+            {
+                id: 'c200',
+                title: 'Computer & Zubehör',
+                url: '/produktsuche/Computer-Zubehoer-c200',
+                parentID: 'root',
+                children: [
+                    { id: 'c1267', title: 'Grafikkarten', url: '/produktsuche/Computer-Zubehoer/Grafikkarten-c1267', parentID: 'c200' }
+                ]
+            }
+        ]));
+    }""")
+    page.click('#tp-cf-cfg-btn')
+    page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
+    page.fill('#tp-cfc-cat-search', 'Grafikkarten')
+    page.wait_for_selector('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
+    page.click('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
+    assert page.locator('.tp-cfc-subcat-chip[data-subcat-id="c1267"]').count() == 1
+    page.fill('#tp-cfc-dealer', '2066')
+    page.evaluate("() => { window.__tpSeenUrls = []; }")
+    page.click('#tp-cfc-save')
+    page.wait_for_function("() => window.__tpSeenUrls.length >= 2")
+    saved_urls = page.evaluate("() => window.__tpSeenUrls")
+    assert all('c1267' in u and 'd~2066' in u for u in saved_urls)
+
 
 def test_neu_badge_clears_native_price_badges_ribbon(page: Page):
     """On cards containing Toppreise's native .priceBadges ribbon, .tp-deal-fresh::after

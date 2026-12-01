@@ -16,9 +16,9 @@ import { showToast } from '../toast.js';
 import { renderSparkline, openSparklinePopout } from '../sparkline.js';
 import { getCardSortableUnit } from '../../page/sort.js';
 import { openTabUrl } from '../../utils/common.js';
-import { isShippingPriceActive, scheduleProcessListings } from '../../page/adapter.js';
+import { isShippingPriceActive, scheduleProcessListings, triggerProcessListings } from '../../page/adapter.js';
 import { scanState } from '../../state/store.js';
-import { getSighting, classifySighting, formatRelativeAge } from '../../state/sightings.js';
+import { getSighting, classifySighting, markSightingsSeen, formatRelativeAge } from '../../state/sightings.js';
 import { startBatchCheck } from '../floating-cta.js';
 import { setTextIfChanged, setTitleIfChanged } from './dom-helpers.js';
 import { renderHeat, renderFilterVerdict } from './deal-badge.js';
@@ -317,6 +317,9 @@ function renderSightingBadge(ctx) {
   if (isDouble) {
     parts.push(`<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis">💎 Top-Treffer</span>`);
   }
+  if (st === 'new' || st === 'dropped') {
+    parts.push(`<button type="button" class="tp-sighting-mark-btn" data-tp-mark-pid="${pid}" title="Als gesehen markieren" aria-label="Als gesehen markieren">✓</button>`);
+  }
   const html = parts.join('');
   if (!html) {
     existing?.remove();
@@ -332,6 +335,18 @@ function renderSightingBadge(ctx) {
     } else {
       card.insertBefore(wrap, card.firstChild);
     }
+  }
+  if (!wrap.dataset.tpSightingBound) {
+    wrap.dataset.tpSightingBound = '1';
+    wrap.addEventListener('click', e => {
+      const btn = e.target?.closest?.('.tp-sighting-mark-btn');
+      const targetPid = btn?.getAttribute?.('data-tp-mark-pid');
+      if (!targetPid) return;
+      e.preventDefault();
+      e.stopPropagation();
+      markSightingsSeen([targetPid]);
+      triggerProcessListings();
+    });
   }
   if (wrap._tpLastHtml !== html) {
     wrap._tpLastHtml = html;
