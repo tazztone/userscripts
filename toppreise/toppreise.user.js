@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.591
+// @version      2.18.592
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3443,7 +3443,10 @@ const STYLES_CUSTOM_FEED = `
   html.tp-custom-feed-active .Plugin_ListView,
   html.tp-custom-feed-active .Plugin_ProductCollectionDisplaySwitch,
   html.tp-custom-feed-active .f_categoryMainSelectionLeftContainer,
-  html.tp-custom-feed-active .Plugin_CategoryMainSelectionLeft {
+  html.tp-custom-feed-active .Plugin_CategoryMainSelectionLeft,
+  html.tp-custom-feed-active .Plugin_Breadcrumbs,
+  html.tp-custom-feed-active .Plugin_SearchActions,
+  html.tp-custom-feed-active .Plugin_MatchingsCountBrowsing {
     display: none !important;
   }
   html.tp-custom-feed-active .f_browsingListContainer {
@@ -3456,6 +3459,7 @@ const STYLES_CUSTOM_FEED = `
     display: inline-flex !important;
     align-items: center !important;
     align-self: center !important;
+    order: 3 !important;
     height: auto !important;
     gap: 5px !important;
     padding: 5px 11px !important;
@@ -3477,96 +3481,125 @@ const STYLES_CUSTOM_FEED = `
     color: #fff !important;
   }
   #tp-nav-custom-feed.tp-nav-active {
-    outline: 2px solid #fff !important;
-    outline-offset: 1px !important;
+    outline: 2px solid var(--tp-acc-deep, #047857) !important;
+    outline-offset: 2px !important;
   }
 
-  /* ─── WORKSPACE HEADER ─── */
+  /* ─── WORKSPACE HEADER (SINGLE-ROW LIGHT SUITE LOOK) ─── */
   #tp-custom-feed-header {
-    background: var(--tp-bg-glass, rgba(15, 23, 42, 0.94)) !important;
-    border: 1px solid var(--tp-line, rgba(148, 163, 184, 0.25)) !important;
-    border-radius: 12px !important;
-    padding: 12px 14px !important;
-    margin: 8px 0 10px 0 !important;
-    color: var(--tp-txt, #f8fafc) !important;
+    background: rgba(255, 255, 255, 0.95) !important;
+    backdrop-filter: blur(14px) !important;
+    -webkit-backdrop-filter: blur(14px) !important;
+    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
+    border-radius: var(--tp-r-lg, 12px) !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08) !important;
+    padding: 6px 10px !important;
+    margin: 8px 0 8px 0 !important;
+    color: var(--tp-txt, #0f172a) !important;
     font-family: var(--tp-font, system-ui, sans-serif) !important;
     display: flex !important;
-    flex-direction: column !important;
-    gap: 10px !important;
-  }
-  .tp-cf-row {
-    display: flex !important;
+    flex-direction: row !important;
     flex-wrap: wrap !important;
     align-items: center !important;
     justify-content: space-between !important;
     gap: 8px !important;
   }
-  .tp-cf-tabs {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    align-items: center !important;
-    gap: 6px !important;
-  }
-  .tp-cf-tab {
-    padding: 5px 11px !important;
-    border-radius: 8px !important;
-    border: 1px solid rgba(148, 163, 184, 0.3) !important;
-    background: rgba(30, 41, 59, 0.7) !important;
-    color: #e2e8f0 !important;
-    font: 600 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
-    cursor: pointer !important;
-  }
-  .tp-cf-tab.tp-cf-tab-active {
-    background: linear-gradient(135deg, #0ea5e9, #10b981) !important;
-    border-color: transparent !important;
-    color: #fff !important;
-  }
+  .tp-cf-left,
   .tp-cf-actions {
-    display: flex !important;
+    display: inline-flex !important;
     flex-wrap: wrap !important;
     align-items: center !important;
     gap: 6px !important;
+  }
+  .tp-cf-title {
+    font: 700 13px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    color: var(--tp-txt, #0f172a) !important;
+    white-space: nowrap !important;
+  }
+  .tp-cf-profile-select {
+    height: 30px !important;
+    padding: 0 8px !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.14)) !important;
+    background: rgba(15, 23, 42, 0.04) !important;
+    color: var(--tp-txt, #0f172a) !important;
+    font: 700 12px/1 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
   }
   .tp-cf-btn {
-    padding: 5px 10px !important;
-    border-radius: 8px !important;
-    border: 1px solid rgba(148, 163, 184, 0.35) !important;
-    background: rgba(30, 41, 59, 0.85) !important;
-    color: #f1f5f9 !important;
-    font: 600 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    height: 30px !important;
+    padding: 0 10px !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    background: rgba(15, 23, 42, 0.05) !important;
+    color: var(--tp-txt-dim, #334155) !important;
+    font: 600 11.5px/1 var(--tp-font, system-ui, sans-serif) !important;
     cursor: pointer !important;
+    white-space: nowrap !important;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
   }
   .tp-cf-btn:hover {
-    border-color: #38bdf8 !important;
-    background: rgba(51, 65, 85, 0.95) !important;
+    background: rgba(15, 23, 42, 0.09) !important;
+    color: var(--tp-txt, #0f172a) !important;
+    border-color: rgba(15, 23, 42, 0.2) !important;
   }
   .tp-cf-btn-primary {
-    background: linear-gradient(135deg, #10b981, #059669) !important;
+    background: var(--tp-grad-acc, linear-gradient(135deg, #047857 0%, #065f46 100%)) !important;
     border-color: transparent !important;
     color: #fff !important;
   }
+  .tp-cf-btn-primary:hover {
+    filter: brightness(1.06) !important;
+    color: #fff !important;
+  }
+  .tp-cf-btn-danger {
+    color: #dc2626 !important;
+    border-color: rgba(220, 38, 38, 0.3) !important;
+  }
+  .tp-cf-btn-danger:hover {
+    background: rgba(220, 38, 38, 0.08) !important;
+    border-color: #dc2626 !important;
+    color: #b91c1c !important;
+  }
   .tp-cf-status {
-    display: flex !important;
+    display: inline-flex !important;
     flex-wrap: wrap !important;
     align-items: center !important;
-    gap: 8px !important;
-    font-size: 12px !important;
-    color: #cbd5e1 !important;
+    gap: 6px !important;
+    font: 500 11.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    color: var(--tp-mut, #64748b) !important;
   }
-  .tp-cf-pill {
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-    padding: 2px 8px !important;
-    border-radius: 999px !important;
+  .tp-cf-stat-new {
+    color: #047857 !important;
+    font-weight: 700 !important;
+  }
+  .tp-cf-stat-drop {
+    color: #b45309 !important;
+    font-weight: 700 !important;
+  }
+  .tp-cf-stat-seen {
+    color: var(--tp-mut, #64748b) !important;
+  }
+  .tp-cf-stat-seen-link {
+    background: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    color: inherit !important;
+    font: inherit !important;
+    cursor: pointer !important;
+    text-decoration: underline dotted !important;
+  }
+  .tp-cf-stat-seen-link:hover {
+    color: var(--tp-txt, #0f172a) !important;
+  }
+  .tp-cf-stat-stale {
+    color: #b45309 !important;
     font-weight: 600 !important;
-    font-size: 11px !important;
-    background: rgba(51, 65, 85, 0.8) !important;
-    color: #e2e8f0 !important;
   }
-  .tp-cf-pill-new { background: rgba(16, 185, 129, 0.2) !important; color: #6ee7b7 !important; }
-  .tp-cf-pill-drop { background: rgba(245, 158, 11, 0.2) !important; color: #fcd34d !important; }
-  .tp-cf-pill-seen { background: rgba(148, 163, 184, 0.18) !important; color: #cbd5e1 !important; }
 
   /* ─── SECTION SEPARATOR & SIGHTING CARD BADGES ─── */
   .tp-custom-feed-sep {
@@ -3574,10 +3607,10 @@ const STYLES_CUSTOM_FEED = `
     width: 100% !important;
     margin: 14px 0 8px 0 !important;
     padding: 8px 12px !important;
-    border-radius: 8px !important;
-    background: rgba(30, 41, 59, 0.75) !important;
-    border: 1px dashed rgba(148, 163, 184, 0.35) !important;
-    color: #cbd5e1 !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    background: rgba(15, 23, 42, 0.04) !important;
+    border: 1px dashed rgba(15, 23, 42, 0.18) !important;
+    color: var(--tp-mut, #64748b) !important;
     font: 600 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
     display: flex !important;
     align-items: center !important;
@@ -3586,64 +3619,99 @@ const STYLES_CUSTOM_FEED = `
   .tp-sighting-badge-wrap {
     flex: 0 0 100% !important;
     width: 100% !important;
-    order: -1 !important;
     display: flex !important;
     flex-wrap: wrap !important;
     align-items: center !important;
-    gap: 4px !important;
-    margin: 0 0 4px 0 !important;
+    gap: 6px !important;
+    margin: 0 0 3px 0 !important;
   }
   .tp-sighting-badge {
     display: inline-flex !important;
     align-items: center !important;
-    gap: 5px !important;
-    margin: 2px 6px 2px 0 !important;
-    padding: 2px 7px !important;
-    border-radius: 999px !important;
-    font: 700 10.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    gap: 4px !important;
+    margin: 0 !important;
+    font: 600 10.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
     vertical-align: middle !important;
   }
-  .tp-sighting-new { background: rgba(16, 185, 129, 0.18) !important; color: #10b981 !important; border: 1px solid rgba(16, 185, 129, 0.45) !important; }
-  .tp-sighting-dropped { background: rgba(245, 158, 11, 0.2) !important; color: #f59e0b !important; border: 1px solid rgba(245, 158, 11, 0.5) !important; }
-  .tp-sighting-seen { background: rgba(148, 163, 184, 0.15) !important; color: #94a3b8 !important; border: 1px solid rgba(148, 163, 184, 0.3) !important; }
-  .tp-sighting-double { background: rgba(14, 165, 233, 0.2) !important; color: #38bdf8 !important; border: 1px solid rgba(14, 165, 233, 0.5) !important; }
+  .tp-sighting-new {
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    color: #047857 !important;
+    font-weight: 700 !important;
+  }
+  .tp-sighting-dropped {
+    background: rgba(245, 158, 11, 0.16) !important;
+    color: #92400e !important;
+    border: 1px solid rgba(245, 158, 11, 0.45) !important;
+    padding: 1px 7px !important;
+    border-radius: 999px !important;
+    font-weight: 700 !important;
+  }
+  .tp-sighting-seen {
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    color: var(--tp-mut, #64748b) !important;
+    font-weight: 500 !important;
+  }
+  .tp-sighting-double {
+    background: rgba(3, 105, 161, 0.1) !important;
+    color: #0369a1 !important;
+    border: 1px solid rgba(3, 105, 161, 0.32) !important;
+    padding: 1px 6px !important;
+    border-radius: 999px !important;
+    font-weight: 600 !important;
+  }
   .tp-sighting-mark-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    margin: 2px 6px 2px 0 !important;
+    margin: 0 !important;
     padding: 1px 6px !important;
     border-radius: 999px !important;
-    border: 1px solid rgba(148, 163, 184, 0.4) !important;
-    background: rgba(30, 41, 59, 0.75) !important;
-    color: #cbd5e1 !important;
+    border: 1px solid rgba(15, 23, 42, 0.18) !important;
+    background: rgba(15, 23, 42, 0.05) !important;
+    color: var(--tp-txt-dim, #334155) !important;
     font: 700 10.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
     cursor: pointer !important;
     vertical-align: middle !important;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
+    opacity: 0 !important;
+    transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
+  }
+  :is(.Plugin_Product, .mixedBrowsingList, .mixedBrowsingListProduct):is(:hover, :focus-within) .tp-sighting-mark-btn,
+  .tp-sighting-mark-btn:hover,
+  .tp-sighting-mark-btn:focus-visible {
+    opacity: 0.9 !important;
   }
   .tp-sighting-mark-btn:hover {
-    background: rgba(16, 185, 129, 0.25) !important;
-    border-color: #10b981 !important;
-    color: #6ee7b7 !important;
+    opacity: 1 !important;
+    background: rgba(16, 185, 129, 0.16) !important;
+    border-color: #047857 !important;
+    color: #047857 !important;
+  }
+  @media (hover: none), (pointer: coarse) {
+    .tp-sighting-mark-btn {
+      opacity: 0.55 !important;
+    }
   }
 
-  /* ─── CONFIGURATOR DIALOG ─── */
+  /* ─── CONFIGURATOR DIALOG (LIGHT SUITE LOOK) ─── */
   #tp-custom-feed-config-dialog {
     padding: 0 !important;
-    border: 1px solid rgba(148, 163, 184, 0.35) !important;
+    border: 1px solid var(--tp-bdr, rgba(15, 23, 42, 0.16)) !important;
     border-radius: 14px !important;
-    background: #0f172a !important;
-    color: #f8fafc !important;
+    background: #ffffff !important;
+    color: var(--tp-txt, #0f172a) !important;
     max-width: 580px !important;
     width: calc(100vw - 24px) !important;
     max-height: 88vh !important;
     overflow: hidden !important;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65) !important;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22) !important;
     font-family: var(--tp-font, system-ui, sans-serif) !important;
   }
   #tp-custom-feed-config-dialog::backdrop {
-    background: rgba(2, 6, 23, 0.72) !important;
+    background: rgba(15, 23, 42, 0.45) !important;
     backdrop-filter: blur(3px) !important;
   }
   .tp-cfc-head {
@@ -3651,9 +3719,10 @@ const STYLES_CUSTOM_FEED = `
     justify-content: space-between !important;
     align-items: center !important;
     padding: 12px 16px !important;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.2) !important;
+    border-bottom: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
     font-weight: 700 !important;
     font-size: 14px !important;
+    color: var(--tp-txt, #0f172a) !important;
   }
   .tp-cfc-body {
     padding: 14px 16px !important;
@@ -3671,14 +3740,14 @@ const STYLES_CUSTOM_FEED = `
   }
   .tp-cfc-field label {
     font-weight: 600 !important;
-    color: #cbd5e1 !important;
+    color: var(--tp-txt-dim, #334155) !important;
   }
   .tp-cfc-input, .tp-cfc-select {
     padding: 6px 9px !important;
-    border-radius: 8px !important;
-    border: 1px solid rgba(148, 163, 184, 0.35) !important;
-    background: #1e293b !important;
-    color: #f8fafc !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    border: 1px solid rgba(15, 23, 42, 0.18) !important;
+    background: #f8fafc !important;
+    color: var(--tp-txt, #0f172a) !important;
     font-size: 12.5px !important;
   }
   .tp-cfc-grid2 {
@@ -3696,9 +3765,10 @@ const STYLES_CUSTOM_FEED = `
     align-items: center !important;
     gap: 5px !important;
     padding: 4px 8px !important;
-    border-radius: 8px !important;
-    background: #1e293b !important;
-    border: 1px solid rgba(148, 163, 184, 0.3) !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    background: #f8fafc !important;
+    border: 1px solid rgba(15, 23, 42, 0.16) !important;
+    color: var(--tp-txt, #0f172a) !important;
     cursor: pointer !important;
     font-size: 12px !important;
   }
@@ -3709,9 +3779,9 @@ const STYLES_CUSTOM_FEED = `
     max-height: 180px !important;
     overflow-y: auto !important;
     padding: 6px !important;
-    border-radius: 8px !important;
-    background: rgba(15, 23, 42, 0.7) !important;
-    border: 1px solid rgba(148, 163, 184, 0.2) !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    background: #f8fafc !important;
+    border: 1px solid rgba(15, 23, 42, 0.12) !important;
   }
   .tp-cfc-search-wrap {
     position: relative !important;
@@ -3722,9 +3792,9 @@ const STYLES_CUSTOM_FEED = `
   .tp-cfc-cat-results {
     max-height: 150px !important;
     overflow-y: auto !important;
-    border-radius: 8px !important;
-    background: #1e293b !important;
-    border: 1px solid rgba(56, 189, 248, 0.45) !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    background: #ffffff !important;
+    border: 1px solid rgba(3, 105, 161, 0.4) !important;
     display: flex !important;
     flex-direction: column !important;
   }
@@ -3735,18 +3805,18 @@ const STYLES_CUSTOM_FEED = `
     text-align: left !important;
     padding: 6px 9px !important;
     border: 0 !important;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.15) !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
     background: transparent !important;
-    color: #f1f5f9 !important;
+    color: var(--tp-txt, #0f172a) !important;
     font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
     cursor: pointer !important;
   }
   .tp-cfc-cat-result-item:hover {
-    background: rgba(14, 165, 233, 0.22) !important;
+    background: rgba(3, 105, 161, 0.1) !important;
   }
   .tp-cfc-cat-empty {
     padding: 6px 9px !important;
-    color: #94a3b8 !important;
+    color: var(--tp-mut, #64748b) !important;
     font-size: 11.5px !important;
   }
   .tp-cfc-subcat-chip {
@@ -3755,39 +3825,70 @@ const STYLES_CUSTOM_FEED = `
     gap: 5px !important;
     padding: 3px 8px !important;
     border-radius: 999px !important;
-    background: rgba(14, 165, 233, 0.22) !important;
-    border: 1px solid rgba(56, 189, 248, 0.5) !important;
-    color: #e0f2fe !important;
+    background: rgba(3, 105, 161, 0.1) !important;
+    border: 1px solid rgba(3, 105, 161, 0.32) !important;
+    color: #0369a1 !important;
     font-size: 11.5px !important;
     font-weight: 600 !important;
   }
   .tp-cfc-subcat-rm {
     border: 0 !important;
     background: transparent !important;
-    color: #bae6fd !important;
+    color: #0369a1 !important;
     font-weight: 700 !important;
     cursor: pointer !important;
     padding: 0 2px !important;
     line-height: 1 !important;
   }
   .tp-cfc-subcat-rm:hover {
-    color: #fff !important;
+    color: var(--tp-txt, #0f172a) !important;
+  }
+  .tp-cfc-advanced {
+    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    border-radius: 10px !important;
+    padding: 8px 10px !important;
+    background: rgba(15, 23, 42, 0.025) !important;
+  }
+  .tp-cfc-advanced > summary {
+    cursor: pointer !important;
+    font-weight: 600 !important;
+    color: var(--tp-txt-dim, #334155) !important;
+    list-style: revert !important;
+    user-select: none !important;
+  }
+  .tp-cfc-advanced-body {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    margin-top: 10px !important;
+  }
+  .tp-cfc-hint {
+    font-size: 11.5px !important;
+    color: #b45309 !important;
+    background: rgba(245, 158, 11, 0.12) !important;
+    border: 1px solid rgba(245, 158, 11, 0.3) !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    padding: 6px 9px !important;
+  }
+  .tp-cfc-preview {
+    color: var(--tp-mut, #64748b) !important;
+    font-size: 11.5px !important;
   }
   .tp-cfc-foot {
     display: flex !important;
     justify-content: space-between !important;
     align-items: center !important;
     padding: 10px 16px !important;
-    border-top: 1px solid rgba(148, 163, 184, 0.2) !important;
+    border-top: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
     gap: 8px !important;
   }
   .tp-cf-empty {
     padding: 28px 16px !important;
     text-align: center !important;
-    color: #cbd5e1 !important;
-    background: rgba(15, 23, 42, 0.6) !important;
-    border: 1px dashed rgba(148, 163, 184, 0.3) !important;
-    border-radius: 12px !important;
+    color: var(--tp-txt-mid, #1e293b) !important;
+    background: rgba(255, 255, 255, 0.95) !important;
+    border: 1px dashed rgba(15, 23, 42, 0.2) !important;
+    border-radius: var(--tp-r-lg, 12px) !important;
     margin: 12px 0 !important;
     width: 100% !important;
   }
@@ -17751,12 +17852,14 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function renderSightingBadge(ctx) {
-    const { card, pid, cardPrice } = ctx;
+    const { card, pid, cardPrice, stats } = ctx;
     if (!card || !pid) return;
     const rec = getSighting(pid);
     const isDouble = card.dataset?.tpFeedDoubleHit === '1';
+    const verified = hasUsablePriceStats(stats);
+    const showDouble = isDouble && !verified;
     const existing = card.querySelector('.tp-sighting-badge-wrap');
-    if (!rec && !isDouble) {
+    if (!rec && !showDouble) {
       existing?.remove();
       return;
     }
@@ -17764,16 +17867,16 @@ const SHADOW_MODAL_STYLES = `
     const parts = [];
     if (st === 'new') {
       const age = formatRelativeAge(rec.firstSeen);
-      parts.push(`<span class="tp-sighting-badge tp-sighting-new">🆕 Neu${age ? ' · ' + age : ''}</span>`);
+      parts.push(`<span class="tp-sighting-badge tp-sighting-new">● Neu${age ? ' · ' + age : ''}</span>`);
     } else if (st === 'dropped') {
       const prevStr = rec.prevPrice > 0 ? `CHF ${rec.prevPrice.toFixed(2)}` : '';
       const curStr = cardPrice > 0 ? `CHF ${cardPrice.toFixed(2)}` : '';
       parts.push(`<span class="tp-sighting-badge tp-sighting-dropped">📉 ${prevStr && curStr ? `${prevStr} → ${curStr}` : 'Weiter gefallen'}</span>`);
     } else if (st === 'seen') {
-      parts.push(`<span class="tp-sighting-badge tp-sighting-seen">👁️ Gesehen</span>`);
+      parts.push(`<span class="tp-sighting-badge tp-sighting-seen">Gesehen</span>`);
     }
-    if (isDouble) {
-      parts.push(`<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis">💎 Top-Treffer</span>`);
+    if (showDouble) {
+      parts.push(`<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis (ungeprüft)">💎 Top-Treffer</span>`);
     }
     if (st === 'new' || st === 'dropped') {
       parts.push(`<button type="button" class="tp-sighting-mark-btn" data-tp-mark-pid="${pid}" title="Als gesehen markieren" aria-label="Als gesehen markieren">✓</button>`);
@@ -17787,11 +17890,16 @@ const SHADOW_MODAL_STYLES = `
     if (!wrap) {
       wrap = document.createElement('div');
       wrap.className = 'tp-sighting-badge-wrap';
-      const titleEl = findCardTitleElement(card);
-      if (titleEl && titleEl.parentElement) {
-        titleEl.parentElement.insertBefore(wrap, titleEl);
+      const prodNameEl = card.querySelector('.product-name');
+      if (prodNameEl) {
+        prodNameEl.insertBefore(wrap, prodNameEl.firstChild);
       } else {
-        card.insertBefore(wrap, card.firstChild);
+        const titleEl = findCardTitleElement(card);
+        if (titleEl && titleEl.parentElement) {
+          titleEl.parentElement.insertBefore(wrap, titleEl);
+        } else {
+          card.insertBefore(wrap, card.firstChild);
+        }
       }
     }
     if (!wrap.dataset.tpSightingBound) {
@@ -21416,7 +21524,11 @@ const SHADOW_MODAL_STYLES = `
   function bindBestpreiseBtn(btn) {
     btn.onclick = () => {
       const next = !CONFIG.BESTPREISE_MODE_ACTIVE;
-      updateConfig('BESTPREISE_MODE_ACTIVE', next);
+      if (next && CONFIG.SORT_BY_OFFERS === 'discovered-desc') {
+        updateConfigs({ BESTPREISE_MODE_ACTIVE: true, SORT_BY_OFFERS: 'none' });
+      } else {
+        updateConfig('BESTPREISE_MODE_ACTIVE', next);
+      }
       showToast(next ? '💎 Tiefstpreis-Sortierung aktiviert' : 'Tiefstpreis-Sortierung deaktiviert');
     };
   }
@@ -21543,6 +21655,7 @@ const SHADOW_MODAL_STYLES = `
           <button class="tp-bar-btn ${CONFIG.BESTPREISE_MODE_ACTIVE ? 'tp-bestpreise-active' : ''}" id="tp-bar-bestpreise-btn" title="Tiefstpreis-Sortierung: Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz aus Rekord-Marge & Ø-Rabatt)." style="display: ${isSortPage ? 'flex' : 'none'};">
             💎 <span class="tp-glossary-term" title="Tiefstpreis-Sortierung: Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz aus Rekord-Marge & Ø-Rabatt).">Tiefstpreis-Sortierung</span> <span id="tp-bar-bestpreise-count" style="display: ${bestpreiseDeals > 0 ? 'inline-flex' : 'none'};">${bestpreiseDeals > 0 ? bestpreiseDeals : ''}</span>
           </button>
+          <button class="tp-bar-btn ${CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'tp-bestpreise-active' : ''}" id="tp-bar-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren (neueste zuerst)" style="display: ${isCustomFeedPage() ? 'flex' : 'none'};">🕒 Entdeckt</button>
           <div class="tp-calc-wrap" id="tp-bar-calc-wrap">
             <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">50/50 · 1J · 5 Pkt</span> ▾</button>
             <div class="tp-calc-popover" id="tp-bar-calc-popover" role="group" aria-label="Berechnungsparameter">
@@ -21569,6 +21682,19 @@ const SHADOW_MODAL_STYLES = `
 
       const bestpreiseToggleBtn = bar.querySelector('#tp-bar-bestpreise-btn');
       if (bestpreiseToggleBtn) bindBestpreiseBtn(bestpreiseToggleBtn);
+      const chronoBtn = bar.querySelector('#tp-bar-chrono-btn');
+      if (chronoBtn) {
+        chronoBtn.onclick = () => {
+          const enabling = CONFIG.SORT_BY_OFFERS !== 'discovered-desc';
+          if (enabling) {
+            updateConfigs({ SORT_BY_OFFERS: 'discovered-desc', BESTPREISE_MODE_ACTIVE: false });
+            showToast('🕒 Chronologische Sortierung aktiv');
+          } else {
+            updateConfig('SORT_BY_OFFERS', 'none');
+            showToast('Chronologische Sortierung aus');
+          }
+        };
+      }
 
       // Calc popover: toggles .tp-show, closes on outside click / Escape.
       const calcBtn = bar.querySelector('#tp-bar-calc-btn');
@@ -21618,7 +21744,7 @@ const SHADOW_MODAL_STYLES = `
     }
 
     bar.style.display = 'flex';
-    bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true);
+    bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
 
     syncFilterRow(bar, counts, { isDealFeed, pageHasOffers });
 
@@ -21632,6 +21758,14 @@ const SHADOW_MODAL_STYLES = `
         setTextIfChanged(bpCount, bestpreiseDeals > 0 ? String(bestpreiseDeals) : '');
         bpCount.style.display = bestpreiseDeals > 0 ? 'inline-flex' : 'none';
       }
+    }
+    const chronoBtnSync = document.getElementById('tp-bar-chrono-btn');
+    if (chronoBtnSync) {
+      const showChrono = isCustomFeedPage();
+      const chronoActive = CONFIG.SORT_BY_OFFERS === 'discovered-desc';
+      chronoBtnSync.classList.toggle('tp-bestpreise-active', chronoActive);
+      chronoBtnSync.setAttribute('aria-pressed', String(chronoActive));
+      chronoBtnSync.style.setProperty('display', showChrono ? 'flex' : 'none', 'important');
     }
 
     syncCalcControls();
@@ -23717,6 +23851,16 @@ const SHADOW_MODAL_STYLES = `
       return `<label class="tp-cfc-chip"><input type="checkbox" name="tp-cfc-cat" value="${c.id}" ${checked}> <span>${escHtml(c.title)}</span></label>`;
     }).join('');
 
+    const hasNonDefaultAdvanced =
+      prof.availability !== '1' ||
+      prof.minYear > 0 ||
+      !!prof.dealerId ||
+      prof.sourceSort !== 'rd' ||
+      prof.pagesPerSource !== 2;
+    const ippRaw = document.querySelector('.f_PaginationItemsPerPage_NoOfItems')?.value;
+    const ippVal = parseInt(ippRaw, 10);
+    const showIppHint = Number.isFinite(ippVal) && ippVal > 0 && ippVal < 96;
+
     dlg.innerHTML = `
       <div class="tp-cfc-head">
         <span>⚙️ Feed konfigurieren</span>
@@ -23757,37 +23901,43 @@ const SHADOW_MODAL_STYLES = `
             <input id="tp-cfc-maxp" class="tp-cfc-input" type="number" min="0" step="1" value="${prof.maxPriceChf || ''}">
           </div>
         </div>
-        <div class="tp-cfc-grid2">
-          <div class="tp-cfc-field">
-            <label for="tp-cfc-avail">Verfügbarkeit</label>
-            <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
+        <details class="tp-cfc-advanced"${hasNonDefaultAdvanced ? ' open' : ''}>
+          <summary>Erweitert (Verfügbarkeit, Jahr, Händler, Abruf)</summary>
+          <div class="tp-cfc-advanced-body">
+            <div class="tp-cfc-grid2">
+              <div class="tp-cfc-field">
+                <label for="tp-cfc-avail">Verfügbarkeit</label>
+                <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
+              </div>
+              <div class="tp-cfc-field">
+                <label for="tp-cfc-year">Gelistet ab Jahr (0 = alle)</label>
+                <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" value="${prof.minYear || ''}">
+              </div>
+            </div>
+            <div class="tp-cfc-grid2">
+              <div class="tp-cfc-field">
+                <label for="tp-cfc-sort">Quell-Sortierung</label>
+                <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
+              </div>
+              <div class="tp-cfc-field">
+                <label for="tp-cfc-pages">Seiten pro Quelle (1–4)</label>
+                <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
+              </div>
+            </div>
+            <div class="tp-cfc-field">
+              <label for="tp-cfc-dealer">Händler-ID (optional, z.B. 2066)</label>
+              <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="40" placeholder="leer = alle Händler" value="${escHtml(prof.dealerId || '')}">
+            </div>
+            <div class="tp-cfc-field">
+              <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> Neue & gefallene Deals nach Refresh automatisch prüfen</label>
+            </div>
+            ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
           </div>
-          <div class="tp-cfc-field">
-            <label for="tp-cfc-year">Gelistet ab Jahr (0 = alle)</label>
-            <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" value="${prof.minYear || ''}">
-          </div>
-        </div>
-        <div class="tp-cfc-grid2">
-          <div class="tp-cfc-field">
-            <label for="tp-cfc-sort">Quell-Sortierung</label>
-            <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
-          </div>
-          <div class="tp-cfc-field">
-            <label for="tp-cfc-pages">Seiten pro Quelle (1–4)</label>
-            <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
-          </div>
-        </div>
-        <div class="tp-cfc-field">
-          <label for="tp-cfc-dealer">Händler-ID (optional, z.B. 2066)</label>
-          <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="40" placeholder="leer = alle Händler" value="${escHtml(prof.dealerId || '')}">
-        </div>
-        <div class="tp-cfc-field">
-          <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> Neue & gefallene Deals nach Refresh automatisch prüfen</label>
-        </div>
-        <div id="tp-cfc-preview" style="color:#94a3b8;font-size:11.5px;"></div>
+        </details>
+        <div id="tp-cfc-preview" class="tp-cfc-preview"></div>
       </form>
       <div class="tp-cfc-foot">
-        <div>${canDelete ? '<button type="button" class="tp-cf-btn" id="tp-cfc-delete" style="color:#fca5a5;">🗑️ Löschen</button>' : ''}</div>
+        <div>${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete">🗑️ Löschen</button>' : ''}</div>
         <div class="tp-cf-actions">
           <button type="button" class="tp-cf-btn" id="tp-cfc-cancel">Abbrechen</button>
           <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save">💾 Speichern & laden</button>
@@ -24027,7 +24177,11 @@ const SHADOW_MODAL_STYLES = `
       link.textContent = '✨ Mein Feed';
       link.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
       link.addEventListener('click', e => {
-        if (isSearchPage()) {
+        if (isCustomFeedPage()) {
+          e.preventDefault();
+          clearPendingCustomFeed();
+          if (typeof location !== 'undefined') location.hash = '';
+        } else if (isSearchPage()) {
           e.preventDefault();
           if (typeof location !== 'undefined') location.hash = '#tp-feed';
         } else {
@@ -24044,7 +24198,11 @@ const SHADOW_MODAL_STYLES = `
         host.appendChild(link);
       }
     }
-    link.classList.toggle('tp-nav-active', isCustomFeedPage());
+    const active = isCustomFeedPage();
+    link.classList.toggle('tp-nav-active', active);
+    link.title = active
+      ? 'Zurück zur normalen Produktsuche'
+      : 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
     return link;
   }
 
@@ -24075,48 +24233,53 @@ const SHADOW_MODAL_STYLES = `
       document.title = `✨ ${active.name} – Toppreise.ch`;
     }
 
-    const tabsHtml = profiles.map(p => {
-      const isAct = p.id === active.id;
-      const safeId = String(p.id).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-      const safeName = p.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      return `<button type="button" class="tp-cf-tab${isAct ? ' tp-cf-tab-active' : ''}" data-profile-id="${safeId}">${safeName}</button>`;
-    }).join('');
+    const escText = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const escAttr = s => escText(s).replace(/"/g, '&quot;');
+
+    const profileControlHtml = profiles.length > 1
+      ? `<select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil">${profiles.map(p => `<option value="${escAttr(p.id)}"${p.id === active.id ? ' selected' : ''}>✨ ${escText(p.name)}</option>`).join('')}</select>`
+      : `<span class="tp-cf-title">✨ ${escText(active.name)}</span>`;
 
     const refreshLabel = fetching
       ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
       : '🔄 Aktualisieren';
 
-    const chronoActive = CONFIG.SORT_BY_OFFERS === 'discovered-desc';
+    const STALE_MS = 6 * 3600 * 1000;
+    const isStale = !!currentSnapshot?.updatedAt && (Date.now() - currentSnapshot.updatedAt > STALE_MS);
+    const seenHtml = counts.seen > 0
+      ? `<button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen">${counts.seen} Gesehen</button>`
+      : `<span class="tp-cf-stat-seen">0 Gesehen</span>`;
+
     header.innerHTML = `
-      <div class="tp-cf-row">
-        <div class="tp-cf-tabs">
-          ${tabsHtml}
-          <button type="button" class="tp-cf-btn" id="tp-cf-add-btn" title="Neues Feed-Profil erstellen">+ Neu</button>
-          <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️ Konfigurieren</button>
-        </div>
-        <div class="tp-cf-actions">
-          <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
-          <button type="button" class="tp-cf-btn${chronoActive ? ' tp-cf-tab-active' : ''}" id="tp-cf-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren">🕒 Entdeckt</button>
-          <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle sichtbaren Deals als gesehen markieren">✓ Alle als gesehen</button>
-          <button type="button" class="tp-cf-btn" id="tp-cf-exit-btn" title="Zur normalen Produktsuche zurückkehren">← Suche</button>
-        </div>
+      <div class="tp-cf-left">
+        ${profileControlHtml}
+        <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
+        <button type="button" class="tp-cf-btn" id="tp-cf-add-btn" title="Neues Feed-Profil erstellen">+</button>
       </div>
       <div class="tp-cf-status">
-        <span class="tp-cf-pill tp-cf-pill-new">🆕 ${counts.fresh} Neu</span>
-        <span class="tp-cf-pill tp-cf-pill-drop">📉 ${counts.dropped} Gefallen</span>
-        <span class="tp-cf-pill tp-cf-pill-seen">👁️ ${counts.seen} Gesehen</span>
-        <span>· ${counts.total} Deals · ${updatedText}</span>
+        <span class="tp-cf-stat-new">${counts.fresh} Neu</span>
+        <span>·</span>
+        <span class="tp-cf-stat-drop">${counts.dropped} Gefallen</span>
+        <span>·</span>
+        ${seenHtml}
+        <span>·</span>
+        <span class="${isStale ? 'tp-cf-stat-stale' : ''}"${isStale ? ' title="Feed-Daten sind älter als 6 Stunden – Aktualisieren empfohlen"' : ''}>${updatedText}</span>
+      </div>
+      <div class="tp-cf-actions">
+        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
+        <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle Deals als gesehen markieren">✓ Alle gesehen</button>
       </div>
     `;
 
-    header.querySelectorAll('.tp-cf-tab').forEach(btn => {
-      btn.onclick = () => {
-        const pid = btn.getAttribute('data-profile-id');
-        if (!pid || pid === active.id) return;
-        cancelCustomFeedFetch();
-        updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
-        loadActiveProfileSnapshot();
-      };
+    header.querySelector('#tp-cf-profile-select')?.addEventListener('change', e => {
+      const pid = e.target?.value;
+      if (!pid || pid === active.id) return;
+      cancelCustomFeedFetch();
+      updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
+      loadActiveProfileSnapshot();
+    });
+    header.querySelector('#tp-cf-jump-seen')?.addEventListener('click', () => {
+      document.getElementById('tp-custom-feed-seen-sep')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     header.querySelector('#tp-cf-add-btn')?.addEventListener('click', () => {
       const nextProf = normalizeFeedProfile({
@@ -24161,22 +24324,12 @@ const SHADOW_MODAL_STYLES = `
         triggerCustomFeedRefresh();
       }
     });
-    header.querySelector('#tp-cf-chrono-btn')?.addEventListener('click', () => {
-      const next = CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'none' : 'discovered-desc';
-      updateConfig('SORT_BY_OFFERS', next);
-      renderCustomFeedHeader();
-      showToast(next === 'discovered-desc' ? '🕒 Chronologische Sortierung aktiv' : 'Chronologische Sortierung aus');
-    });
     header.querySelector('#tp-cf-mark-seen-btn')?.addEventListener('click', () => {
       const pids = (currentSnapshot?.items || []).map(it => it.pid);
       const n = markSightingsSeen(pids);
       renderCustomFeedHeader();
       triggerProcessListings();
       showToast(n > 0 ? `✓ ${n} Deals als gesehen markiert` : 'Alle Deals sind bereits gesehen');
-    });
-    header.querySelector('#tp-cf-exit-btn')?.addEventListener('click', () => {
-      clearPendingCustomFeed();
-      if (typeof location !== 'undefined') location.hash = '';
     });
   }
 
@@ -25600,7 +25753,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.591';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.592';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

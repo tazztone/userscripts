@@ -7,7 +7,7 @@
 import { SELECTORS } from "../page/selectors.js";
 import { CONFIG, FILTER_CYCLE, cycleStateOf, updateConfig, updateConfigs, weightText, horizonText, clampMinPoints, minPointsToIndex, minPointsFromIndex, MIN_POINTS_STEPS, paintMinPoints } from "../state/config.js";
 import { recomputeCachedMedians } from "../scanner/cache.js";
-import { triggerProcessListings } from "../page/adapter.js";
+import { triggerProcessListings, isCustomFeedPage } from "../page/adapter.js";
 import { showToast } from "./toast.js";
 import { buildCalcPreview, refreshCalcPreview } from "./calc-preview.js";
 import { setTextIfChanged } from "./badges.js";
@@ -39,7 +39,11 @@ function getSuiteBarPlacement() {
 function bindBestpreiseBtn(btn) {
   btn.onclick = () => {
     const next = !CONFIG.BESTPREISE_MODE_ACTIVE;
-    updateConfig('BESTPREISE_MODE_ACTIVE', next);
+    if (next && CONFIG.SORT_BY_OFFERS === 'discovered-desc') {
+      updateConfigs({ BESTPREISE_MODE_ACTIVE: true, SORT_BY_OFFERS: 'none' });
+    } else {
+      updateConfig('BESTPREISE_MODE_ACTIVE', next);
+    }
     showToast(next ? '💎 Tiefstpreis-Sortierung aktiviert' : 'Tiefstpreis-Sortierung deaktiviert');
   };
 }
@@ -166,6 +170,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
         <button class="tp-bar-btn ${CONFIG.BESTPREISE_MODE_ACTIVE ? 'tp-bestpreise-active' : ''}" id="tp-bar-bestpreise-btn" title="Tiefstpreis-Sortierung: Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz aus Rekord-Marge & Ø-Rabatt)." style="display: ${isSortPage ? 'flex' : 'none'};">
           💎 <span class="tp-glossary-term" title="Tiefstpreis-Sortierung: Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz aus Rekord-Marge & Ø-Rabatt).">Tiefstpreis-Sortierung</span> <span id="tp-bar-bestpreise-count" style="display: ${bestpreiseDeals > 0 ? 'inline-flex' : 'none'};">${bestpreiseDeals > 0 ? bestpreiseDeals : ''}</span>
         </button>
+        <button class="tp-bar-btn ${CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'tp-bestpreise-active' : ''}" id="tp-bar-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren (neueste zuerst)" style="display: ${isCustomFeedPage() ? 'flex' : 'none'};">🕒 Entdeckt</button>
         <div class="tp-calc-wrap" id="tp-bar-calc-wrap">
           <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">50/50 · 1J · 5 Pkt</span> ▾</button>
           <div class="tp-calc-popover" id="tp-bar-calc-popover" role="group" aria-label="Berechnungsparameter">
@@ -192,6 +197,19 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
 
     const bestpreiseToggleBtn = bar.querySelector('#tp-bar-bestpreise-btn');
     if (bestpreiseToggleBtn) bindBestpreiseBtn(bestpreiseToggleBtn);
+    const chronoBtn = bar.querySelector('#tp-bar-chrono-btn');
+    if (chronoBtn) {
+      chronoBtn.onclick = () => {
+        const enabling = CONFIG.SORT_BY_OFFERS !== 'discovered-desc';
+        if (enabling) {
+          updateConfigs({ SORT_BY_OFFERS: 'discovered-desc', BESTPREISE_MODE_ACTIVE: false });
+          showToast('🕒 Chronologische Sortierung aktiv');
+        } else {
+          updateConfig('SORT_BY_OFFERS', 'none');
+          showToast('Chronologische Sortierung aus');
+        }
+      };
+    }
 
     // Calc popover: toggles .tp-show, closes on outside click / Escape.
     const calcBtn = bar.querySelector('#tp-bar-calc-btn');
@@ -241,7 +259,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
   }
 
   bar.style.display = 'flex';
-  bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true);
+  bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
 
   syncFilterRow(bar, counts, { isDealFeed, pageHasOffers });
 
@@ -255,6 +273,14 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
       setTextIfChanged(bpCount, bestpreiseDeals > 0 ? String(bestpreiseDeals) : '');
       bpCount.style.display = bestpreiseDeals > 0 ? 'inline-flex' : 'none';
     }
+  }
+  const chronoBtnSync = document.getElementById('tp-bar-chrono-btn');
+  if (chronoBtnSync) {
+    const showChrono = isCustomFeedPage();
+    const chronoActive = CONFIG.SORT_BY_OFFERS === 'discovered-desc';
+    chronoBtnSync.classList.toggle('tp-bestpreise-active', chronoActive);
+    chronoBtnSync.setAttribute('aria-pressed', String(chronoActive));
+    chronoBtnSync.style.setProperty('display', showChrono ? 'flex' : 'none', 'important');
   }
 
   syncCalcControls();

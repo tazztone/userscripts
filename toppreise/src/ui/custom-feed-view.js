@@ -84,7 +84,11 @@ export function ensureNavbarFeedLink() {
     link.textContent = '✨ Mein Feed';
     link.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
     link.addEventListener('click', e => {
-      if (isSearchPage()) {
+      if (isCustomFeedPage()) {
+        e.preventDefault();
+        clearPendingCustomFeed();
+        if (typeof location !== 'undefined') location.hash = '';
+      } else if (isSearchPage()) {
         e.preventDefault();
         if (typeof location !== 'undefined') location.hash = '#tp-feed';
       } else {
@@ -101,7 +105,11 @@ export function ensureNavbarFeedLink() {
       host.appendChild(link);
     }
   }
-  link.classList.toggle('tp-nav-active', isCustomFeedPage());
+  const active = isCustomFeedPage();
+  link.classList.toggle('tp-nav-active', active);
+  link.title = active
+    ? 'Zurück zur normalen Produktsuche'
+    : 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
   return link;
 }
 
@@ -132,48 +140,53 @@ export function renderCustomFeedHeader(progress = null) {
     document.title = `✨ ${active.name} – Toppreise.ch`;
   }
 
-  const tabsHtml = profiles.map(p => {
-    const isAct = p.id === active.id;
-    const safeId = String(p.id).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    const safeName = p.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return `<button type="button" class="tp-cf-tab${isAct ? ' tp-cf-tab-active' : ''}" data-profile-id="${safeId}">${safeName}</button>`;
-  }).join('');
+  const escText = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escAttr = s => escText(s).replace(/"/g, '&quot;');
+
+  const profileControlHtml = profiles.length > 1
+    ? `<select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil">${profiles.map(p => `<option value="${escAttr(p.id)}"${p.id === active.id ? ' selected' : ''}>✨ ${escText(p.name)}</option>`).join('')}</select>`
+    : `<span class="tp-cf-title">✨ ${escText(active.name)}</span>`;
 
   const refreshLabel = fetching
     ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
     : '🔄 Aktualisieren';
 
-  const chronoActive = CONFIG.SORT_BY_OFFERS === 'discovered-desc';
+  const STALE_MS = 6 * 3600 * 1000;
+  const isStale = !!currentSnapshot?.updatedAt && (Date.now() - currentSnapshot.updatedAt > STALE_MS);
+  const seenHtml = counts.seen > 0
+    ? `<button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen">${counts.seen} Gesehen</button>`
+    : `<span class="tp-cf-stat-seen">0 Gesehen</span>`;
+
   header.innerHTML = `
-    <div class="tp-cf-row">
-      <div class="tp-cf-tabs">
-        ${tabsHtml}
-        <button type="button" class="tp-cf-btn" id="tp-cf-add-btn" title="Neues Feed-Profil erstellen">+ Neu</button>
-        <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️ Konfigurieren</button>
-      </div>
-      <div class="tp-cf-actions">
-        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
-        <button type="button" class="tp-cf-btn${chronoActive ? ' tp-cf-tab-active' : ''}" id="tp-cf-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren">🕒 Entdeckt</button>
-        <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle sichtbaren Deals als gesehen markieren">✓ Alle als gesehen</button>
-        <button type="button" class="tp-cf-btn" id="tp-cf-exit-btn" title="Zur normalen Produktsuche zurückkehren">← Suche</button>
-      </div>
+    <div class="tp-cf-left">
+      ${profileControlHtml}
+      <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
+      <button type="button" class="tp-cf-btn" id="tp-cf-add-btn" title="Neues Feed-Profil erstellen">+</button>
     </div>
     <div class="tp-cf-status">
-      <span class="tp-cf-pill tp-cf-pill-new">🆕 ${counts.fresh} Neu</span>
-      <span class="tp-cf-pill tp-cf-pill-drop">📉 ${counts.dropped} Gefallen</span>
-      <span class="tp-cf-pill tp-cf-pill-seen">👁️ ${counts.seen} Gesehen</span>
-      <span>· ${counts.total} Deals · ${updatedText}</span>
+      <span class="tp-cf-stat-new">${counts.fresh} Neu</span>
+      <span>·</span>
+      <span class="tp-cf-stat-drop">${counts.dropped} Gefallen</span>
+      <span>·</span>
+      ${seenHtml}
+      <span>·</span>
+      <span class="${isStale ? 'tp-cf-stat-stale' : ''}"${isStale ? ' title="Feed-Daten sind älter als 6 Stunden – Aktualisieren empfohlen"' : ''}>${updatedText}</span>
+    </div>
+    <div class="tp-cf-actions">
+      <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
+      <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle Deals als gesehen markieren">✓ Alle gesehen</button>
     </div>
   `;
 
-  header.querySelectorAll('.tp-cf-tab').forEach(btn => {
-    btn.onclick = () => {
-      const pid = btn.getAttribute('data-profile-id');
-      if (!pid || pid === active.id) return;
-      cancelCustomFeedFetch();
-      updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
-      loadActiveProfileSnapshot();
-    };
+  header.querySelector('#tp-cf-profile-select')?.addEventListener('change', e => {
+    const pid = e.target?.value;
+    if (!pid || pid === active.id) return;
+    cancelCustomFeedFetch();
+    updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
+    loadActiveProfileSnapshot();
+  });
+  header.querySelector('#tp-cf-jump-seen')?.addEventListener('click', () => {
+    document.getElementById('tp-custom-feed-seen-sep')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
   header.querySelector('#tp-cf-add-btn')?.addEventListener('click', () => {
     const nextProf = normalizeFeedProfile({
@@ -218,22 +231,12 @@ export function renderCustomFeedHeader(progress = null) {
       triggerCustomFeedRefresh();
     }
   });
-  header.querySelector('#tp-cf-chrono-btn')?.addEventListener('click', () => {
-    const next = CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'none' : 'discovered-desc';
-    updateConfig('SORT_BY_OFFERS', next);
-    renderCustomFeedHeader();
-    showToast(next === 'discovered-desc' ? '🕒 Chronologische Sortierung aktiv' : 'Chronologische Sortierung aus');
-  });
   header.querySelector('#tp-cf-mark-seen-btn')?.addEventListener('click', () => {
     const pids = (currentSnapshot?.items || []).map(it => it.pid);
     const n = markSightingsSeen(pids);
     renderCustomFeedHeader();
     triggerProcessListings();
     showToast(n > 0 ? `✓ ${n} Deals als gesehen markiert` : 'Alle Deals sind bereits gesehen');
-  });
-  header.querySelector('#tp-cf-exit-btn')?.addEventListener('click', () => {
-    clearPendingCustomFeed();
-    if (typeof location !== 'undefined') location.hash = '';
   });
 }
 

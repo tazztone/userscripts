@@ -189,6 +189,8 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_selector('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
     page.click('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
     assert page.locator('.tp-cfc-subcat-chip[data-subcat-id="c1267"]').count() == 1
+    if not page.locator('.tp-cfc-advanced').get_attribute('open') is not None:
+        page.click('.tp-cfc-advanced summary')
     page.fill('#tp-cfc-dealer', '2066')
     page.evaluate("() => { window.__tpSeenUrls = []; }")
     page.click('#tp-cfc-save')
@@ -227,6 +229,26 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     scanned_pids = page.evaluate("() => window.__tpScannedPids")
     assert '701' not in scanned_pids
     assert '702' in scanned_pids
+
+    # Sort radio mutual exclusion: 🕒 Entdeckt and 💎 Tiefstpreis-Sortierung in filter bar
+    assert page.locator('#tp-bar-chrono-btn').is_visible() is True
+    page.click('#tp-bar-chrono-btn')
+    sort_state = page.evaluate("() => ({ best: window.ToppreiseSuite.CONFIG.BESTPREISE_MODE_ACTIVE, offers: window.ToppreiseSuite.CONFIG.SORT_BY_OFFERS })")
+    assert sort_state == {"best": False, "offers": "discovered-desc"}
+    assert "tp-bestpreise-active" in (page.locator('#tp-bar-chrono-btn').get_attribute('class') or '')
+    assert "tp-bestpreise-active" not in (page.locator('#tp-bar-bestpreise-btn').get_attribute('class') or '')
+
+    page.click('#tp-bar-bestpreise-btn')
+    sort_state2 = page.evaluate("() => ({ best: window.ToppreiseSuite.CONFIG.BESTPREISE_MODE_ACTIVE, offers: window.ToppreiseSuite.CONFIG.SORT_BY_OFFERS })")
+    assert sort_state2 == {"best": True, "offers": "none"}
+    assert "tp-bestpreise-active" in (page.locator('#tp-bar-bestpreise-btn').get_attribute('class') or '')
+    assert "tp-bestpreise-active" not in (page.locator('#tp-bar-chrono-btn').get_attribute('class') or '')
+
+    # Clicking active navbar pill toggles out of #tp-feed cleanly
+    page.click('#tp-nav-custom-feed')
+    page.evaluate("() => window.ToppreiseSuite.handleRouteTransition()")
+    assert page.locator('#tp-custom-feed-header').count() == 0
+    assert not page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
 
 def test_neu_badge_clears_native_price_badges_ribbon(page: Page):

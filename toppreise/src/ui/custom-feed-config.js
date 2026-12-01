@@ -64,6 +64,16 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     return `<label class="tp-cfc-chip"><input type="checkbox" name="tp-cfc-cat" value="${c.id}" ${checked}> <span>${escHtml(c.title)}</span></label>`;
   }).join('');
 
+  const hasNonDefaultAdvanced =
+    prof.availability !== '1' ||
+    prof.minYear > 0 ||
+    !!prof.dealerId ||
+    prof.sourceSort !== 'rd' ||
+    prof.pagesPerSource !== 2;
+  const ippRaw = document.querySelector('.f_PaginationItemsPerPage_NoOfItems')?.value;
+  const ippVal = parseInt(ippRaw, 10);
+  const showIppHint = Number.isFinite(ippVal) && ippVal > 0 && ippVal < 96;
+
   dlg.innerHTML = `
     <div class="tp-cfc-head">
       <span>⚙️ Feed konfigurieren</span>
@@ -104,37 +114,43 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
           <input id="tp-cfc-maxp" class="tp-cfc-input" type="number" min="0" step="1" value="${prof.maxPriceChf || ''}">
         </div>
       </div>
-      <div class="tp-cfc-grid2">
-        <div class="tp-cfc-field">
-          <label for="tp-cfc-avail">Verfügbarkeit</label>
-          <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
+      <details class="tp-cfc-advanced"${hasNonDefaultAdvanced ? ' open' : ''}>
+        <summary>Erweitert (Verfügbarkeit, Jahr, Händler, Abruf)</summary>
+        <div class="tp-cfc-advanced-body">
+          <div class="tp-cfc-grid2">
+            <div class="tp-cfc-field">
+              <label for="tp-cfc-avail">Verfügbarkeit</label>
+              <select id="tp-cfc-avail" class="tp-cfc-select">${availOpts}</select>
+            </div>
+            <div class="tp-cfc-field">
+              <label for="tp-cfc-year">Gelistet ab Jahr (0 = alle)</label>
+              <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" value="${prof.minYear || ''}">
+            </div>
+          </div>
+          <div class="tp-cfc-grid2">
+            <div class="tp-cfc-field">
+              <label for="tp-cfc-sort">Quell-Sortierung</label>
+              <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
+            </div>
+            <div class="tp-cfc-field">
+              <label for="tp-cfc-pages">Seiten pro Quelle (1–4)</label>
+              <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
+            </div>
+          </div>
+          <div class="tp-cfc-field">
+            <label for="tp-cfc-dealer">Händler-ID (optional, z.B. 2066)</label>
+            <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="40" placeholder="leer = alle Händler" value="${escHtml(prof.dealerId || '')}">
+          </div>
+          <div class="tp-cfc-field">
+            <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> Neue & gefallene Deals nach Refresh automatisch prüfen</label>
+          </div>
+          ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
         </div>
-        <div class="tp-cfc-field">
-          <label for="tp-cfc-year">Gelistet ab Jahr (0 = alle)</label>
-          <input id="tp-cfc-year" class="tp-cfc-input" type="number" min="0" max="2035" step="1" value="${prof.minYear || ''}">
-        </div>
-      </div>
-      <div class="tp-cfc-grid2">
-        <div class="tp-cfc-field">
-          <label for="tp-cfc-sort">Quell-Sortierung</label>
-          <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
-        </div>
-        <div class="tp-cfc-field">
-          <label for="tp-cfc-pages">Seiten pro Quelle (1–4)</label>
-          <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
-        </div>
-      </div>
-      <div class="tp-cfc-field">
-        <label for="tp-cfc-dealer">Händler-ID (optional, z.B. 2066)</label>
-        <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="40" placeholder="leer = alle Händler" value="${escHtml(prof.dealerId || '')}">
-      </div>
-      <div class="tp-cfc-field">
-        <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> Neue & gefallene Deals nach Refresh automatisch prüfen</label>
-      </div>
-      <div id="tp-cfc-preview" style="color:#94a3b8;font-size:11.5px;"></div>
+      </details>
+      <div id="tp-cfc-preview" class="tp-cfc-preview"></div>
     </form>
     <div class="tp-cfc-foot">
-      <div>${canDelete ? '<button type="button" class="tp-cf-btn" id="tp-cfc-delete" style="color:#fca5a5;">🗑️ Löschen</button>' : ''}</div>
+      <div>${canDelete ? '<button type="button" class="tp-cf-btn tp-cf-btn-danger" id="tp-cfc-delete">🗑️ Löschen</button>' : ''}</div>
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn" id="tp-cfc-cancel">Abbrechen</button>
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cfc-save">💾 Speichern & laden</button>

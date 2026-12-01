@@ -293,12 +293,14 @@ export function renderEmptyState(cards, counts) {
 }
 
 function renderSightingBadge(ctx) {
-  const { card, pid, cardPrice } = ctx;
+  const { card, pid, cardPrice, stats } = ctx;
   if (!card || !pid) return;
   const rec = getSighting(pid);
   const isDouble = card.dataset?.tpFeedDoubleHit === '1';
+  const verified = hasUsablePriceStats(stats);
+  const showDouble = isDouble && !verified;
   const existing = card.querySelector('.tp-sighting-badge-wrap');
-  if (!rec && !isDouble) {
+  if (!rec && !showDouble) {
     existing?.remove();
     return;
   }
@@ -306,16 +308,16 @@ function renderSightingBadge(ctx) {
   const parts = [];
   if (st === 'new') {
     const age = formatRelativeAge(rec.firstSeen);
-    parts.push(`<span class="tp-sighting-badge tp-sighting-new">🆕 Neu${age ? ' · ' + age : ''}</span>`);
+    parts.push(`<span class="tp-sighting-badge tp-sighting-new">● Neu${age ? ' · ' + age : ''}</span>`);
   } else if (st === 'dropped') {
     const prevStr = rec.prevPrice > 0 ? `CHF ${rec.prevPrice.toFixed(2)}` : '';
     const curStr = cardPrice > 0 ? `CHF ${cardPrice.toFixed(2)}` : '';
     parts.push(`<span class="tp-sighting-badge tp-sighting-dropped">📉 ${prevStr && curStr ? `${prevStr} → ${curStr}` : 'Weiter gefallen'}</span>`);
   } else if (st === 'seen') {
-    parts.push(`<span class="tp-sighting-badge tp-sighting-seen">👁️ Gesehen</span>`);
+    parts.push(`<span class="tp-sighting-badge tp-sighting-seen">Gesehen</span>`);
   }
-  if (isDouble) {
-    parts.push(`<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis">💎 Top-Treffer</span>`);
+  if (showDouble) {
+    parts.push(`<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis (ungeprüft)">💎 Top-Treffer</span>`);
   }
   if (st === 'new' || st === 'dropped') {
     parts.push(`<button type="button" class="tp-sighting-mark-btn" data-tp-mark-pid="${pid}" title="Als gesehen markieren" aria-label="Als gesehen markieren">✓</button>`);
@@ -329,11 +331,16 @@ function renderSightingBadge(ctx) {
   if (!wrap) {
     wrap = document.createElement('div');
     wrap.className = 'tp-sighting-badge-wrap';
-    const titleEl = findCardTitleElement(card);
-    if (titleEl && titleEl.parentElement) {
-      titleEl.parentElement.insertBefore(wrap, titleEl);
+    const prodNameEl = card.querySelector('.product-name');
+    if (prodNameEl) {
+      prodNameEl.insertBefore(wrap, prodNameEl.firstChild);
     } else {
-      card.insertBefore(wrap, card.firstChild);
+      const titleEl = findCardTitleElement(card);
+      if (titleEl && titleEl.parentElement) {
+        titleEl.parentElement.insertBefore(wrap, titleEl);
+      } else {
+        card.insertBefore(wrap, card.firstChild);
+      }
     }
   }
   if (!wrap.dataset.tpSightingBound) {
