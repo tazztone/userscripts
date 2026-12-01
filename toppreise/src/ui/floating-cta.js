@@ -31,8 +31,6 @@ import { triggerProcessListings, isCustomFeedPage } from "../page/adapter.js";
 import { markFreshVerified } from "./fresh-glow.js";
 import { getCardProductId } from "../page/cards.js";
 import { refreshFeed, isFeedRefreshing, cancelFeedRefresh, getFeedRefreshState } from "../page/feed-refresh.js";
-import { triggerCustomFeedRefresh } from "./custom-feed-view.js";
-import { isCustomFeedFetching, cancelCustomFeedFetch } from "../features/custom-feed-fetcher.js";
 import { getBatchScopeCounts } from "../features/batch-actions.js";
 import { getActiveBatchJob } from "../features/batch-runners.js";
 import { toggleBatchPopover, closeBatchPopover, syncBatchPopover } from "./batch-popover.js";
@@ -129,9 +127,8 @@ export function startBatchCheck() {
     syncFloatingCTA();
     return;
   }
-  if (isFeedRefreshing() || isCustomFeedFetching()) {
+  if (isFeedRefreshing()) {
     cancelFeedRefresh();
-    cancelCustomFeedFetch();
     showToast('Feed-Aktualisierung abgebrochen');
     syncFloatingCTA();
     return;
@@ -139,7 +136,7 @@ export function startBatchCheck() {
   const unchecked = lastCounts.uncheckedDeals || 0;
   if (unchecked <= 0) {
     if (isCustomFeedPage()) {
-      triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+      showToast('Alle Deals bereits verifiziert');
       return;
     }
     if (!lastIsDealFeed) {
@@ -224,11 +221,7 @@ function ensureCta() {
   const refreshBtnEl = el.querySelector('#tp-floating-refresh-btn');
   if (refreshBtnEl) {
     refreshBtnEl.onclick = () => {
-      if (isCustomFeedPage()) {
-        triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
-      } else {
-        refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
-      }
+      refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
     };
   }
 
@@ -280,8 +273,8 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   if (!el) return;
   const state = scanState;
   const unchecked = lastCounts.uncheckedDeals || 0;
-  const refreshing = isFeedRefreshing() || isCustomFeedFetching();
-  const refreshState = isFeedRefreshing() ? getFeedRefreshState() : null;
+  const refreshing = isFeedRefreshing();
+  const refreshState = refreshing ? getFeedRefreshState() : null;
   const { mainLabel, subLabel, mode } = ctaStateFor({
     unchecked,
     isScanning: state.isBatchChecking,
@@ -327,7 +320,7 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   if (refreshBtn) {
     refreshBtn.classList.toggle('tp-spinning', refreshing);
     refreshBtn.disabled = refreshing;
-    refreshBtn.style.setProperty('display', (lastIsDealFeed || isCustomFeedPage()) ? '' : 'none', 'important');
+    refreshBtn.style.setProperty('display', lastIsDealFeed ? '' : 'none', 'important');
   }
   const collapseBtn = el.querySelector('#tp-floating-cta-collapse');
   setTextIfChanged(collapseBtn, collapsedForSession ? '»' : '«');
@@ -338,7 +331,7 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   if (threshInput) {
     // Threshold is a /neue-toppreise deal-feed concept: custom feed and
     // catalog pages do not filter batch scans by site discount badge.
-    const showThreshold = lastIsDealFeed && !isCustomFeedPage();
+    const showThreshold = lastIsDealFeed;
     if (showThreshold) {
       threshInput.style.removeProperty('display');
     } else {

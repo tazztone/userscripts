@@ -41,7 +41,6 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
             wrap.appendChild(nativeList);
             document.body.appendChild(wrap);
         }
-        window.ToppreiseSuite.updateConfig('CUSTOM_FEED_AUTO_VERIFY', false);
         window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
             id: 'default',
             name: 'Test Feed',
@@ -62,6 +61,9 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_selector('#tp-custom-feed-header')
     page.wait_for_selector('#tp-custom-feed-list')
     assert page.locator('#tp-nav-custom-feed').is_visible()
+    assert page.locator('#tp-nav-custom-feed').text_content() == '✨ Mein Feed · ✕'
+    assert page.locator('#tp-cf-refresh-btn').text_content() == '🔄 Feed laden'
+    assert page.locator('#tp-cf-mark-seen-btn').text_content() == '✓ Sichtbare gesehen'
     assert page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
     # Mock fetch for Round 1: pr~2 has 701 + 702, pr~4 has 702 (double hit) + 703
@@ -218,9 +220,9 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     saved_urls = page.evaluate("() => window.__tpSeenUrls")
     assert all('c1267' in u and 'd~2066' in u and 'd~200' not in u for u in saved_urls)
 
-    # Floating CTA hides /neue-toppreise threshold input on custom feed, keeps refresh button
+    # Floating CTA hides /neue-toppreise threshold input and refresh button on custom feed
     assert page.locator('#tp-floating-threshold-input').is_visible() is False
-    assert page.locator('#tp-floating-refresh-btn').is_visible() is True
+    assert page.locator('#tp-floating-refresh-btn').is_visible() is False
 
     # Pressing Escape closes and removes the configurator dialog cleanly
     page.click('#tp-cf-cfg-btn')
@@ -229,26 +231,60 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_selector('#tp-custom-feed-config-dialog', state='detached')
     assert page.locator('#tp-custom-feed-config-dialog').count() == 0
 
-    # Auto-verify filterFn: scans only new/dropped cards, skips already-seen card 701
+    # Strict fetch vs verify split: 🔄 Feed laden never triggers pricechart verification
     page.evaluate("""() => {
         window.__tpScannedPids = [];
+        window.__tpSeenUrls = [];
         const prevFetch = window.fetch;
         window.fetch = async (url, opts) => {
             if (typeof url === 'string' && url.includes('pricechart')) {
-                const m = String(opts?.body || url).match(/(\\d{3,})/);
-                if (m) window.__tpScannedPids.push(m[1]);
-                return { ok: true, status: 200, json: async () => ({ chartData: [] }), text: async () => '' };
+                window.__tpScannedPids.push(url);
+                return { ok: true, status: 200, json: async () => [[Date.now(), 200]], text: async () => '' };
             }
             return prevFetch(url, opts);
         };
-        window.ToppreiseSuite.updateConfig('CUSTOM_FEED_AUTO_VERIFY', true);
     }""")
     page.click('#tp-cf-refresh-btn')
-    page.wait_for_function("() => window.__tpScannedPids.length >= 1")
-    page.wait_for_timeout(400)
-    scanned_pids = page.evaluate("() => window.__tpScannedPids")
-    assert '701' not in scanned_pids
-    assert '702' in scanned_pids
+    page.wait_for_function("() => window.__tpSeenUrls.length >= 2")
+    page.wait_for_timeout(200)
+    assert page.evaluate("() => window.__tpScannedPids.length") == 0
+
+    # Visible-only header counts + (N gefiltert) + visible-only ✓ Sichtbare gesehen
+    page.evaluate("""() => {
+        window.ToppreiseSuite.updateConfig('FILTER_NEG_ENABLED', true);
+        window.ToppreiseSuite.updateConfig('FILTER_NEG_MODE', 'hide');
+        window.ToppreiseSuite.updateConfig('NEGATIVE_TERMS', 'Beta');
+    }""")
+    assert page.locator('#tp-cf-stat-filtered').is_visible() is True
+    assert '(1 gefiltert)' in (page.locator('#tp-cf-stat-filtered').text_content() or '')
+    assert '0 Gefallen' in (page.locator('#tp-cf-stat-drop').text_content() or '')
+    # Mark-seen button is disabled when 0 unseen visible cards remain; jump-seen is hidden without Section 1
+    assert page.locator('#tp-cf-mark-seen-btn').is_disabled() is True
+    assert page.locator('#tp-cf-jump-seen').is_visible() is False
+    # Clear filter: hidden dropped card 702 reappears still unseen (not marked by visible-only bulk action)
+    page.evaluate("""() => {
+        window.ToppreiseSuite.updateConfig('FILTER_NEG_ENABLED', false);
+        window.ToppreiseSuite.updateConfig('NEGATIVE_TERMS', '');
+    }""")
+    assert page.locator('#tp-cf-stat-filtered').is_visible() is False
+    assert '1 Gefallen' in (page.locator('#tp-cf-stat-drop').text_content() or '')
+    assert page.locator('#tp-cf-mark-seen-btn').is_disabled() is False
+
+    # Empty floating CTA click on Custom Feed does NOT fetch /produktsuche and toasts already verified
+    page.evaluate("""() => {
+        window.__tpSeenUrls = [];
+        for (const pid of ['701', '702', '704']) {
+            window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey(pid, true), {
+                tiefstpreis: 100, hoechstpreis: 400, medianPrice: 300, pointsCount: 10,
+                isShippingPrice: true, time: Date.now(), timeSeries: [[Date.now() - 86400000, 300], [Date.now(), 100]]
+            });
+        }
+        window.ToppreiseSuite.processListings();
+    }""")
+    page.wait_for_selector('#tp-floating-check-cta.tp-empty')
+    page.click('#tp-floating-check-btn')
+    assert page.evaluate("() => window.ToppreiseSuite.lastToast()") == 'Alle Deals bereits verifiziert'
+    assert page.evaluate("() => window.__tpSeenUrls.length") == 0
 
     # Sort radio mutual exclusion: 🕒 Entdeckt and 💎 Tiefstpreis-Sortierung in filter bar
     assert page.locator('#tp-bar-chrono-btn').is_visible() is True
@@ -274,10 +310,11 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert pending_info["reloadOnly"] is True
     assert "path" in pending_info
 
-    # Clicking active navbar pill toggles out of #tp-feed cleanly
+    # Clicking active navbar pill toggles out of #tp-feed cleanly and resets label
     page.click('#tp-nav-custom-feed')
     page.evaluate("() => window.ToppreiseSuite.handleRouteTransition()")
     assert page.locator('#tp-custom-feed-header').count() == 0
+    assert page.locator('#tp-nav-custom-feed').text_content() == '✨ Mein Feed'
     assert not page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
 

@@ -19,7 +19,6 @@ import {
   loadNativeCategoryTree,
   searchCategoryTree
 } from '../features/category-tree-model.js';
-import { CONFIG, updateConfig } from '../state/config.js';
 import { showToast } from './toast.js';
 
 export const CONFIG_DIALOG_ID = 'tp-custom-feed-config-dialog';
@@ -134,9 +133,6 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
           <div class="tp-cfc-field">
             <label for="tp-cfc-dealer">Händler (optional)</label>
             <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="200" placeholder="Händler-ID oder Toppreise-Link (d~…)" value="${escHtml(prof.dealerId || '')}">
-          </div>
-          <div class="tp-cfc-field">
-            <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> <span>Neue & gefallene Deals automatisch prüfen (alle Feeds)</span></label>
           </div>
           ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
         </div>
@@ -325,8 +321,6 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     const ratings = Array.from(dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked')).map(el => el.value);
     const catMode = dlg.querySelector('input[name="tp-cfc-catmode"]:checked')?.value || 'sync';
     const includeCatIds = Array.from(selectedCatIds);
-    const autoVerify = !!dlg.querySelector('#tp-cfc-autoverify')?.checked;
-    updateConfig('CUSTOM_FEED_AUTO_VERIFY', autoVerify);
 
     const updated = normalizeFeedProfile({
       id: prof.id,

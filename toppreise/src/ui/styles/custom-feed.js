@@ -120,6 +120,11 @@ export const STYLES_CUSTOM_FEED = `
     color: var(--tp-txt, #0f172a) !important;
     border-color: rgba(15, 23, 42, 0.2) !important;
   }
+  .tp-cf-btn:disabled {
+    opacity: 0.45 !important;
+    cursor: default !important;
+    pointer-events: none !important;
+  }
   .tp-cf-btn-primary {
     background: var(--tp-grad-acc, linear-gradient(135deg, #047857 0%, #065f46 100%)) !important;
     border-color: transparent !important;
@@ -156,6 +161,13 @@ export const STYLES_CUSTOM_FEED = `
   }
   .tp-cf-stat-seen {
     color: var(--tp-mut, #64748b) !important;
+  }
+  .tp-cf-stat-filtered {
+    color: var(--tp-mut, #64748b) !important;
+    font-style: italic !important;
+  }
+  .tp-cf-stat-filtered[hidden] {
+    display: none !important;
   }
   .tp-cf-stat-seen-link {
     background: none !important;

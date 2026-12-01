@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.597
+// @version      2.18.598
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3550,6 +3550,11 @@ const STYLES_CUSTOM_FEED = `
     color: var(--tp-txt, #0f172a) !important;
     border-color: rgba(15, 23, 42, 0.2) !important;
   }
+  .tp-cf-btn:disabled {
+    opacity: 0.45 !important;
+    cursor: default !important;
+    pointer-events: none !important;
+  }
   .tp-cf-btn-primary {
     background: var(--tp-grad-acc, linear-gradient(135deg, #047857 0%, #065f46 100%)) !important;
     border-color: transparent !important;
@@ -3586,6 +3591,13 @@ const STYLES_CUSTOM_FEED = `
   }
   .tp-cf-stat-seen {
     color: var(--tp-mut, #64748b) !important;
+  }
+  .tp-cf-stat-filtered {
+    color: var(--tp-mut, #64748b) !important;
+    font-style: italic !important;
+  }
+  .tp-cf-stat-filtered[hidden] {
+    display: none !important;
   }
   .tp-cf-stat-seen-link {
     background: none !important;
@@ -6865,7 +6877,6 @@ const SHADOW_MODAL_STYLES = `
     CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
     FILTER_SEEN_ENABLED: { type: 'bool', default: false },
     FILTER_SEEN_MODE: { type: 'mode', default: 'dim' },
-    CUSTOM_FEED_AUTO_VERIFY: { type: 'bool', default: true },
     CUSTOM_FEED_PROFILES: { type: 'json_array', default: [] },
     CUSTOM_FEED_ACTIVE_ID: { type: 'string', default: 'default' },
     BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
@@ -15573,7 +15584,6 @@ const SHADOW_MODAL_STYLES = `
 
   async function runProductScanner(options = {}) {
     const {
-      filterFn = null,
       isFeed = undefined,
       minDiscount = 30,
       sortByDiscount = false,
@@ -15606,7 +15616,6 @@ const SHADOW_MODAL_STYLES = `
       if (!elig?.canScan) continue;
 
       const discount = cd.discountVal ?? 0;
-      if (filterFn && !filterFn({ pid: cd.pid, card, discount, cardPrice: cd.cardPrice })) continue;
 
       seenTargets.add(targetKey);
       targets.push({ pid: cd.pid, card, discount });
@@ -15752,7 +15761,7 @@ const SHADOW_MODAL_STYLES = `
     return { completed, total, newlyVerified, abortedByCooldown };
   }
 
-  async function runScan({ minDiscount = 30, onProgress = null, onComplete = null, filterFn = null } = {}) {
+  async function runScan({ minDiscount = 30, onProgress = null, onComplete = null } = {}) {
     if (scanState.isBatchChecking) {
       Object.assign(scanState, { batchCancelRequested: true });
       try { batchController?.abort(); } catch {}
@@ -15767,7 +15776,6 @@ const SHADOW_MODAL_STYLES = `
         isFeed,
         minDiscount,
         sortByDiscount: false,
-        filterFn,
         shouldCancelFn: (() => scanState.batchCancelRequested),
         onProgress,
         onComplete,
@@ -15779,8 +15787,8 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
-  const runBatchDealCheck = (minDiscount = 30, onProgress = null, onComplete = null, opts = {}) =>
-    runScan({ minDiscount, onProgress, onComplete, filterFn: opts?.filterFn || null });
+  const runBatchDealCheck = (minDiscount = 30, onProgress = null, onComplete = null) =>
+    runScan({ minDiscount, onProgress, onComplete });
 
   function cancelBatchDealCheck() {
     Object.assign(scanState, { batchCancelRequested: true });
@@ -24165,9 +24173,6 @@ const SHADOW_MODAL_STYLES = `
               <label for="tp-cfc-dealer">Händler (optional)</label>
               <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="200" placeholder="Händler-ID oder Toppreise-Link (d~…)" value="${escHtml(prof.dealerId || '')}">
             </div>
-            <div class="tp-cfc-field">
-              <label class="tp-cfc-chip"><input type="checkbox" id="tp-cfc-autoverify" ${CONFIG.CUSTOM_FEED_AUTO_VERIFY ? 'checked' : ''}> <span>Neue & gefallene Deals automatisch prüfen (alle Feeds)</span></label>
-            </div>
             ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
           </div>
         </details>
@@ -24355,8 +24360,6 @@ const SHADOW_MODAL_STYLES = `
       const ratings = Array.from(dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked')).map(el => el.value);
       const catMode = dlg.querySelector('input[name="tp-cfc-catmode"]:checked')?.value || 'sync';
       const includeCatIds = Array.from(selectedCatIds);
-      const autoVerify = !!dlg.querySelector('#tp-cfc-autoverify')?.checked;
-      updateConfig('CUSTOM_FEED_AUTO_VERIFY', autoVerify);
 
       const updated = normalizeFeedProfile({
         id: prof.id,
@@ -24402,7 +24405,6 @@ const SHADOW_MODAL_STYLES = `
 
   let nativeListHiddenByUs = null;
   let currentSnapshot = null;
-  let autoVerifyCallback = null;
   let savedDocumentTitle = null;
   let unloadListenerBound = false;
   let snapshotLoadSeq = 0;
@@ -24452,10 +24454,6 @@ const SHADOW_MODAL_STYLES = `
       return true;
     } catch {}
     return false;
-  }
-
-  function setCustomFeedAutoVerifyHook(fn) {
-    autoVerifyCallback = typeof fn === 'function' ? fn : null;
   }
 
   function getFeedProfiles() {
@@ -24508,23 +24506,43 @@ const SHADOW_MODAL_STYLES = `
     }
     const active = isCustomFeedPage();
     link.classList.toggle('tp-nav-active', active);
+    link.textContent = active ? '✨ Mein Feed · ✕' : '✨ Mein Feed';
     link.title = active
       ? 'Zurück zur normalen Produktsuche'
       : 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
     return link;
   }
 
-  function computeStatusCounts(items) {
+  function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot) {
     let fresh = 0;
     let dropped = 0;
     let seen = 0;
-    for (const it of items || []) {
-      const st = classifySighting(it.pid, it.price);
+    let filtered = 0;
+    const visiblePids = [];
+    if (!listRoot) {
+      return { fresh, dropped, seen, filtered, visible: 0, visiblePids };
+    }
+    const priceByPid = new Map();
+    for (const it of snapshot?.items || []) {
+      if (it?.pid) priceByPid.set(String(it.pid), Number(it.price) || 0);
+    }
+    const cards = getProductCards(listRoot);
+    for (const card of cards) {
+      if (card.classList?.contains('tp-filtered')) {
+        filtered++;
+        continue;
+      }
+      const pid = getCardProductId(card);
+      if (!pid) continue;
+      const pidStr = String(pid);
+      const price = priceByPid.has(pidStr) ? priceByPid.get(pidStr) : (extractCanonicalPrice(card)?.price || 0);
+      const st = classifySighting(pidStr, price);
       if (st === 'seen') seen++;
       else if (st === 'dropped') dropped++;
       else fresh++;
+      visiblePids.push(pidStr);
     }
-    return { fresh, dropped, seen, total: (items || []).length };
+    return { fresh, dropped, seen, filtered, visible: visiblePids.length, visiblePids };
   }
 
   function ensureHeaderSkeleton(header) {
@@ -24543,13 +24561,14 @@ const SHADOW_MODAL_STYLES = `
         <span>·</span>
         <button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen" hidden></button>
         <span id="tp-cf-stat-seen" class="tp-cf-stat-seen"></span>
+        <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" hidden></span>
         <span>·</span>
         <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren" hidden></button>
         <span id="tp-cf-updated"></span>
       </div>
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
-        <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle Deals als gesehen markieren">✓ Alle gesehen</button>
+        <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle sichtbaren Deals als gesehen markieren">✓ Sichtbare gesehen</button>
       </div>
     `;
 
@@ -24558,6 +24577,7 @@ const SHADOW_MODAL_STYLES = `
       const active = getActiveFeedProfile();
       if (!pid || pid === active.id) return;
       cancelCustomFeedFetch();
+      cancelBatchDealCheck();
       updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
       loadActiveProfileSnapshot();
     });
@@ -24601,6 +24621,7 @@ const SHADOW_MODAL_STYLES = `
         },
         onDelete: delId => {
           cancelCustomFeedFetch();
+          cancelBatchDealCheck();
           deleteCustomFeedSnapshot(delId).catch(() => {});
           const latest = getFeedProfiles();
           const remaining = latest.filter(p => p.id !== delId);
@@ -24620,11 +24641,14 @@ const SHADOW_MODAL_STYLES = `
       }
     });
     header.querySelector('#tp-cf-mark-seen-btn')?.addEventListener('click', () => {
-      const pids = (currentSnapshot?.items || []).map(it => it.pid);
-      const n = markSightingsSeen(pids);
-      renderCustomFeedHeader();
+      const { visiblePids } = computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot);
+      if (visiblePids.length === 0) {
+        showToast('Keine sichtbaren Deals zum Markieren');
+        return;
+      }
+      const n = markSightingsSeen(visiblePids);
       triggerProcessListings();
-      showToast(n > 0 ? `✓ ${n} Deals als gesehen markiert` : 'Alle Deals sind bereits gesehen');
+      showToast(n > 0 ? `✓ ${n} sichtbare Deals als gesehen markiert` : 'Alle sichtbaren Deals sind bereits gesehen');
     });
   }
 
@@ -24636,7 +24660,7 @@ const SHADOW_MODAL_STYLES = `
 
     const profiles = getFeedProfiles();
     const active = getActiveFeedProfile();
-    const counts = computeStatusCounts(currentSnapshot?.items || []);
+    const counts = computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot);
     const fetching = isCustomFeedFetching();
     const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
 
@@ -24677,7 +24701,8 @@ const SHADOW_MODAL_STYLES = `
 
     const jumpSeenEl = header.querySelector('#tp-cf-jump-seen');
     const seenSpanEl = header.querySelector('#tp-cf-stat-seen');
-    if (counts.seen > 0) {
+    const hasUnseen = (counts.fresh + counts.dropped) > 0;
+    if (counts.seen > 0 && hasUnseen) {
       if (jumpSeenEl) {
         jumpSeenEl.textContent = `${counts.seen} Gesehen`;
         jumpSeenEl.hidden = false;
@@ -24686,8 +24711,18 @@ const SHADOW_MODAL_STYLES = `
     } else {
       if (jumpSeenEl) jumpSeenEl.hidden = true;
       if (seenSpanEl) {
-        seenSpanEl.textContent = '0 Gesehen';
+        seenSpanEl.textContent = `${counts.seen} Gesehen`;
         seenSpanEl.hidden = false;
+      }
+    }
+
+    const filteredEl = header.querySelector('#tp-cf-stat-filtered');
+    if (filteredEl) {
+      if (counts.filtered > 0) {
+        filteredEl.textContent = `(${counts.filtered} gefiltert)`;
+        filteredEl.hidden = false;
+      } else {
+        filteredEl.hidden = true;
       }
     }
 
@@ -24711,10 +24746,14 @@ const SHADOW_MODAL_STYLES = `
 
     const refreshLabel = fetching
       ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : '🔄 Aktualisieren';
+      : '🔄 Feed laden';
     const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
     if (refreshBtnEl && refreshBtnEl.textContent !== refreshLabel) {
       refreshBtnEl.textContent = refreshLabel;
+    }
+    const markSeenBtnEl = header.querySelector('#tp-cf-mark-seen-btn');
+    if (markSeenBtnEl) {
+      markSeenBtnEl.disabled = !hasUnseen;
     }
   }
 
@@ -24723,11 +24762,12 @@ const SHADOW_MODAL_STYLES = `
     const listWrap = document.getElementById(FEED_LIST_ID);
     if (!listWrap) return 0;
     const row = listWrap.querySelector('.row') || listWrap;
+    cancelBatchDealCheck();
     currentSnapshot = snapshot || null;
 
     const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
     if (items.length === 0) {
-      row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Aktualisieren</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+      row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Feed laden</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
       renderCustomFeedHeader();
       triggerProcessListings();
       return 0;
@@ -24757,7 +24797,6 @@ const SHADOW_MODAL_STYLES = `
     }
 
     row.replaceChildren(frag);
-    renderCustomFeedHeader();
     triggerProcessListings();
     return rendered;
   }
@@ -24798,9 +24837,6 @@ const SHADOW_MODAL_STYLES = `
         ? `✨ ${res.snapshot.items.length} Deals (${freshCount} neu, ${droppedCount} gefallen)`
         : `✓ ${res.snapshot.items.length} Deals aktualisiert (keine neuen)`;
       showToast(msg);
-      if (CONFIG.CUSTOM_FEED_AUTO_VERIFY && (freshCount > 0 || droppedCount > 0)) {
-        autoVerifyCallback?.();
-      }
       return res;
     } catch (err) {
       if (!err?.cancelled) {
@@ -24852,7 +24888,7 @@ const SHADOW_MODAL_STYLES = `
     }
 
     setSightingsChangeListener(() => {
-      if (isCustomFeedPage()) renderCustomFeedHeader();
+      if (isCustomFeedPage()) scheduleProcessListings();
     });
     renderCustomFeedHeader();
     if (!deferSnapshot) {
@@ -24866,6 +24902,8 @@ const SHADOW_MODAL_STYLES = `
     if (typeof document === 'undefined') return;
     setSightingsChangeListener(null);
     closeCustomFeedConfig();
+    currentSnapshot = null;
+    snapshotLoadSeq++;
     document.documentElement.classList.remove('tp-custom-feed-active');
     if (nativeListHiddenByUs) {
       nativeListHiddenByUs.classList.remove('d-none');
@@ -24873,7 +24911,12 @@ const SHADOW_MODAL_STYLES = `
     }
     document.getElementById(FEED_HEADER_ID)?.remove();
     document.getElementById(FEED_LIST_ID)?.remove();
-    document.getElementById(NAV_FEED_ID)?.classList.remove('tp-nav-active');
+    const navLink = document.getElementById(NAV_FEED_ID);
+    if (navLink) {
+      navLink.classList.remove('tp-nav-active');
+      navLink.textContent = '✨ Mein Feed';
+      navLink.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
+    }
     if (savedDocumentTitle !== null) {
       document.title = savedDocumentTitle;
       savedDocumentTitle = null;
@@ -24997,9 +25040,8 @@ const SHADOW_MODAL_STYLES = `
       syncFloatingCTA();
       return;
     }
-    if (isFeedRefreshing() || isCustomFeedFetching()) {
+    if (isFeedRefreshing()) {
       cancelFeedRefresh();
-      cancelCustomFeedFetch();
       showToast('Feed-Aktualisierung abgebrochen');
       syncFloatingCTA();
       return;
@@ -25007,7 +25049,7 @@ const SHADOW_MODAL_STYLES = `
     const unchecked = lastCounts.uncheckedDeals || 0;
     if (unchecked <= 0) {
       if (isCustomFeedPage()) {
-        triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+        showToast('Alle Deals bereits verifiziert');
         return;
       }
       if (!lastIsDealFeed) {
@@ -25092,11 +25134,7 @@ const SHADOW_MODAL_STYLES = `
     const refreshBtnEl = el.querySelector('#tp-floating-refresh-btn');
     if (refreshBtnEl) {
       refreshBtnEl.onclick = () => {
-        if (isCustomFeedPage()) {
-          triggerCustomFeedRefresh({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
-        } else {
-          refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
-        }
+        refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
       };
     }
 
@@ -25148,8 +25186,8 @@ const SHADOW_MODAL_STYLES = `
     if (!el) return;
     const state = scanState;
     const unchecked = lastCounts.uncheckedDeals || 0;
-    const refreshing = isFeedRefreshing() || isCustomFeedFetching();
-    const refreshState = isFeedRefreshing() ? getFeedRefreshState() : null;
+    const refreshing = isFeedRefreshing();
+    const refreshState = refreshing ? getFeedRefreshState() : null;
     const { mainLabel, subLabel, mode } = ctaStateFor({
       unchecked,
       isScanning: state.isBatchChecking,
@@ -25195,7 +25233,7 @@ const SHADOW_MODAL_STYLES = `
     if (refreshBtn) {
       refreshBtn.classList.toggle('tp-spinning', refreshing);
       refreshBtn.disabled = refreshing;
-      refreshBtn.style.setProperty('display', (lastIsDealFeed || isCustomFeedPage()) ? '' : 'none', 'important');
+      refreshBtn.style.setProperty('display', lastIsDealFeed ? '' : 'none', 'important');
     }
     const collapseBtn = el.querySelector('#tp-floating-cta-collapse');
     setTextIfChanged(collapseBtn, collapsedForSession ? '»' : '«');
@@ -25206,7 +25244,7 @@ const SHADOW_MODAL_STYLES = `
     if (threshInput) {
       // Threshold is a /neue-toppreise deal-feed concept: custom feed and
       // catalog pages do not filter batch scans by site discount badge.
-      const showThreshold = lastIsDealFeed && !isCustomFeedPage();
+      const showThreshold = lastIsDealFeed;
       if (showThreshold) {
         threshInput.style.removeProperty('display');
       } else {
@@ -25769,24 +25807,6 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
 
   updateBodyClasses();
   setCacheLimitListener(trimMemoryCache);
-  setCustomFeedAutoVerifyHook(() => {
-    if (scanState.isBatchChecking) return;
-    runBatchDealCheck(
-      0,
-      () => syncFloatingCTA(),
-      (completed, total, newlyVerified) => {
-        for (const item of newlyVerified || []) markFreshVerified(item.pid);
-        triggerProcessListings();
-        syncFloatingCTA();
-      },
-      {
-        filterFn: ({ pid, cardPrice }) => {
-          const st = classifySighting(pid, cardPrice);
-          return st === 'new' || st === 'dropped';
-        }
-      }
-    );
-  });
   Promise.all([hydratePriceCacheFromIdb(), hydrateSightings()])
     .then(([hCount, sCount]) => {
       if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
@@ -25823,7 +25843,12 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
     withDomMutationLock(() => {
       try {
         const cards = getProductCards();
-        if (cards.length === 0) { try { applySorting([], false, []); } catch {} dismissChrome(); return; }
+        if (cards.length === 0) {
+          try { applySorting([], false, []); } catch {}
+          dismissChrome();
+          if (isCustomFeedPage()) renderCustomFeedHeader();
+          return;
+        }
 
       // --- Extract ---
       const activeStores = extractActiveStores();
@@ -25896,9 +25921,10 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
       // --- Empty state, filter bar & floating verify CTA ---
       renderEmptyState(cards, counts);
       renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage);
-      renderFloatingCTA(counts, isNeueFeed || isCustomFeed, batchCounts);
+      renderFloatingCTA(counts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
+      if (isCustomFeed) renderCustomFeedHeader();
       if (isNeueFeed) enhanceCategorySidebar();
       const mig = migrateFilterSplit();
       if (mig.hadMode || mig.modeWasActive) showToast(mig.modeWasActive ? '💎 sortiert jetzt nur noch — Filtern entfernt, Ansicht dimmt (👁️ zeigt sie)' : 'Neu: Filtern entfernt Karten, Ansicht dimmt nur (👁️ zeigt sie)');
@@ -26156,7 +26182,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.597';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.598';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

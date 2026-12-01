@@ -39,7 +39,7 @@ Eine Differenz anhand der Preishistorie verifizieren und dadurch in einen Tiefst
 _Avoid_: Check Deals, checken
 
 **Feed-Aktualisierung**:
-Hintergrund-Abruf der aktuellen Angebotsseite ohne Neuladen (F5): neue Deals werden oben eingefügt (`.tp-fresh-arrival`), Preisänderungen bestehender Karten aktualisiert und ungeprüfte Deals wieder zählbar gemacht. Auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`Alle geprüft`).
+Hintergrund-Abruf der aktuellen `/neue-toppreise`-Seite ohne Neuladen (F5): neue Deals werden oben eingefügt (`.tp-fresh-arrival`), Preisänderungen bestehender Karten aktualisiert und ungeprüfte Deals wieder zählbar gemacht. Auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`Alle geprüft`). Auf `Mein Feed` erfolgt der Abruf strikt getrennt über `🔄 Feed laden` in der Workspace-Kopfzeile.
 _Avoid_: Page Reload, F5, Feed-Poller
 
 **Schlechter Deal**:
@@ -111,7 +111,7 @@ Echtzeit-Filtereingabe oberhalb des Kategorie-Baums zur sofortigen Schnellsuche 
 Eigener virtueller Tiefstpreis-Feed unter `/produktsuche#tp-feed` (erreichbar über `✨ Mein Feed` in der Kopfzeile). Kombiniert Toppreise's serverseitige `Preiseinschätzung`-Filter (`sehr niedrig`, `bisher tiefster`, `Tiefstpreis 12 Mt.`) mit Multi-Kategorie-Auswahl (`cpsids=`, Standard: Sync der ignorierten Kategorien von `/neue-toppreise`), Preis-/Verfügbarkeits-/Jahres-Filtern und lokaler Chronologie.
 
 **Sichtung / Gesehen**:
-Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: trennt `🆕 Neu` und `📉 Weiter gefallen` (Sektion 1 oben) von `👁️ Gesehen` (Sektion 2 unten). `Gesehen` ist ein 4-State Filtergrund (`Normal / Dimmen / Verbergen / Hervorheben`) und lässt sich per `✓ Alle als gesehen` zurücksetzen.
+Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: trennt `🆕 Neu` und `📉 Weiter gefallen` (Sektion 1 oben) von `👁️ Gesehen` (Sektion 2 unten). Die Header-Zähler zählen ausschliesslich sichtbare Karten (plus `(N gefiltert)`). `Gesehen` ist ein 4-State Filtergrund (`Normal / Dimmen / Verbergen / Hervorheben`) und lässt sich für sichtbare Karten per `✓ Sichtbare gesehen` zurücksetzen.
 
 **Top-Treffer**:
 Produkt im eigenen Feed, das gleichzeitig sowohl unter `sehr niedrig` (`pr~2`) als auch unter `bisher tiefster` (`pr~4`) erscheint (`💎 Top-Treffer`).

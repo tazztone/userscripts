@@ -16,7 +16,10 @@ import {
 import { classifySighting, markSightingsSeen, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import { loadNativeCategoryTree } from '../features/category-tree-model.js';
-import { isCustomFeedPage, isSearchPage, triggerProcessListings } from '../page/adapter.js';
+import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcessListings } from '../page/adapter.js';
+import { getProductCards, getCardProductId } from '../page/cards.js';
+import { extractCanonicalPrice } from '../domain/price.js';
+import { cancelBatchDealCheck } from '../scanner/scanner.js';
 import { CONFIG, updateConfig } from '../state/config.js';
 import { showToast } from './toast.js';
 import { openCustomFeedConfig, closeCustomFeedConfig } from './custom-feed-config.js';
@@ -29,7 +32,6 @@ const PENDING_FEED_TTL_MS = 15000;
 
 let nativeListHiddenByUs = null;
 let currentSnapshot = null;
-let autoVerifyCallback = null;
 let savedDocumentTitle = null;
 let unloadListenerBound = false;
 let snapshotLoadSeq = 0;
@@ -79,10 +81,6 @@ export function isPendingCustomFeedFresh(now = Date.now(), navTypeOverride = nul
     return true;
   } catch {}
   return false;
-}
-
-export function setCustomFeedAutoVerifyHook(fn) {
-  autoVerifyCallback = typeof fn === 'function' ? fn : null;
 }
 
 export function getFeedProfiles() {
@@ -135,23 +133,43 @@ export function ensureNavbarFeedLink() {
   }
   const active = isCustomFeedPage();
   link.classList.toggle('tp-nav-active', active);
+  link.textContent = active ? '✨ Mein Feed · ✕' : '✨ Mein Feed';
   link.title = active
     ? 'Zurück zur normalen Produktsuche'
     : 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
   return link;
 }
 
-function computeStatusCounts(items) {
+export function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot) {
   let fresh = 0;
   let dropped = 0;
   let seen = 0;
-  for (const it of items || []) {
-    const st = classifySighting(it.pid, it.price);
+  let filtered = 0;
+  const visiblePids = [];
+  if (!listRoot) {
+    return { fresh, dropped, seen, filtered, visible: 0, visiblePids };
+  }
+  const priceByPid = new Map();
+  for (const it of snapshot?.items || []) {
+    if (it?.pid) priceByPid.set(String(it.pid), Number(it.price) || 0);
+  }
+  const cards = getProductCards(listRoot);
+  for (const card of cards) {
+    if (card.classList?.contains('tp-filtered')) {
+      filtered++;
+      continue;
+    }
+    const pid = getCardProductId(card);
+    if (!pid) continue;
+    const pidStr = String(pid);
+    const price = priceByPid.has(pidStr) ? priceByPid.get(pidStr) : (extractCanonicalPrice(card)?.price || 0);
+    const st = classifySighting(pidStr, price);
     if (st === 'seen') seen++;
     else if (st === 'dropped') dropped++;
     else fresh++;
+    visiblePids.push(pidStr);
   }
-  return { fresh, dropped, seen, total: (items || []).length };
+  return { fresh, dropped, seen, filtered, visible: visiblePids.length, visiblePids };
 }
 
 function ensureHeaderSkeleton(header) {
@@ -170,13 +188,14 @@ function ensureHeaderSkeleton(header) {
       <span>·</span>
       <button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen" hidden></button>
       <span id="tp-cf-stat-seen" class="tp-cf-stat-seen"></span>
+      <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" hidden></span>
       <span>·</span>
       <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Aktualisieren" hidden></button>
       <span id="tp-cf-updated"></span>
     </div>
     <div class="tp-cf-actions">
       <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
-      <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle Deals als gesehen markieren">✓ Alle gesehen</button>
+      <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle sichtbaren Deals als gesehen markieren">✓ Sichtbare gesehen</button>
     </div>
   `;
 
@@ -185,6 +204,7 @@ function ensureHeaderSkeleton(header) {
     const active = getActiveFeedProfile();
     if (!pid || pid === active.id) return;
     cancelCustomFeedFetch();
+    cancelBatchDealCheck();
     updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
     loadActiveProfileSnapshot();
   });
@@ -228,6 +248,7 @@ function ensureHeaderSkeleton(header) {
       },
       onDelete: delId => {
         cancelCustomFeedFetch();
+        cancelBatchDealCheck();
         deleteCustomFeedSnapshot(delId).catch(() => {});
         const latest = getFeedProfiles();
         const remaining = latest.filter(p => p.id !== delId);
@@ -247,11 +268,14 @@ function ensureHeaderSkeleton(header) {
     }
   });
   header.querySelector('#tp-cf-mark-seen-btn')?.addEventListener('click', () => {
-    const pids = (currentSnapshot?.items || []).map(it => it.pid);
-    const n = markSightingsSeen(pids);
-    renderCustomFeedHeader();
+    const { visiblePids } = computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot);
+    if (visiblePids.length === 0) {
+      showToast('Keine sichtbaren Deals zum Markieren');
+      return;
+    }
+    const n = markSightingsSeen(visiblePids);
     triggerProcessListings();
-    showToast(n > 0 ? `✓ ${n} Deals als gesehen markiert` : 'Alle Deals sind bereits gesehen');
+    showToast(n > 0 ? `✓ ${n} sichtbare Deals als gesehen markiert` : 'Alle sichtbaren Deals sind bereits gesehen');
   });
 }
 
@@ -263,7 +287,7 @@ export function renderCustomFeedHeader(progress = null) {
 
   const profiles = getFeedProfiles();
   const active = getActiveFeedProfile();
-  const counts = computeStatusCounts(currentSnapshot?.items || []);
+  const counts = computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot);
   const fetching = isCustomFeedFetching();
   const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
 
@@ -304,7 +328,8 @@ export function renderCustomFeedHeader(progress = null) {
 
   const jumpSeenEl = header.querySelector('#tp-cf-jump-seen');
   const seenSpanEl = header.querySelector('#tp-cf-stat-seen');
-  if (counts.seen > 0) {
+  const hasUnseen = (counts.fresh + counts.dropped) > 0;
+  if (counts.seen > 0 && hasUnseen) {
     if (jumpSeenEl) {
       jumpSeenEl.textContent = `${counts.seen} Gesehen`;
       jumpSeenEl.hidden = false;
@@ -313,8 +338,18 @@ export function renderCustomFeedHeader(progress = null) {
   } else {
     if (jumpSeenEl) jumpSeenEl.hidden = true;
     if (seenSpanEl) {
-      seenSpanEl.textContent = '0 Gesehen';
+      seenSpanEl.textContent = `${counts.seen} Gesehen`;
       seenSpanEl.hidden = false;
+    }
+  }
+
+  const filteredEl = header.querySelector('#tp-cf-stat-filtered');
+  if (filteredEl) {
+    if (counts.filtered > 0) {
+      filteredEl.textContent = `(${counts.filtered} gefiltert)`;
+      filteredEl.hidden = false;
+    } else {
+      filteredEl.hidden = true;
     }
   }
 
@@ -338,10 +373,14 @@ export function renderCustomFeedHeader(progress = null) {
 
   const refreshLabel = fetching
     ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-    : '🔄 Aktualisieren';
+    : '🔄 Feed laden';
   const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
   if (refreshBtnEl && refreshBtnEl.textContent !== refreshLabel) {
     refreshBtnEl.textContent = refreshLabel;
+  }
+  const markSeenBtnEl = header.querySelector('#tp-cf-mark-seen-btn');
+  if (markSeenBtnEl) {
+    markSeenBtnEl.disabled = !hasUnseen;
   }
 }
 
@@ -350,11 +389,12 @@ export function renderSnapshotIntoFeedList(snapshot) {
   const listWrap = document.getElementById(FEED_LIST_ID);
   if (!listWrap) return 0;
   const row = listWrap.querySelector('.row') || listWrap;
+  cancelBatchDealCheck();
   currentSnapshot = snapshot || null;
 
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
   if (items.length === 0) {
-    row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Aktualisieren</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+    row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Feed laden</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
     renderCustomFeedHeader();
     triggerProcessListings();
     return 0;
@@ -384,7 +424,6 @@ export function renderSnapshotIntoFeedList(snapshot) {
   }
 
   row.replaceChildren(frag);
-  renderCustomFeedHeader();
   triggerProcessListings();
   return rendered;
 }
@@ -425,9 +464,6 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
       ? `✨ ${res.snapshot.items.length} Deals (${freshCount} neu, ${droppedCount} gefallen)`
       : `✓ ${res.snapshot.items.length} Deals aktualisiert (keine neuen)`;
     showToast(msg);
-    if (CONFIG.CUSTOM_FEED_AUTO_VERIFY && (freshCount > 0 || droppedCount > 0)) {
-      autoVerifyCallback?.();
-    }
     return res;
   } catch (err) {
     if (!err?.cancelled) {
@@ -479,7 +515,7 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
   }
 
   setSightingsChangeListener(() => {
-    if (isCustomFeedPage()) renderCustomFeedHeader();
+    if (isCustomFeedPage()) scheduleProcessListings();
   });
   renderCustomFeedHeader();
   if (!deferSnapshot) {
@@ -493,6 +529,8 @@ export function unmountCustomFeedView() {
   if (typeof document === 'undefined') return;
   setSightingsChangeListener(null);
   closeCustomFeedConfig();
+  currentSnapshot = null;
+  snapshotLoadSeq++;
   document.documentElement.classList.remove('tp-custom-feed-active');
   if (nativeListHiddenByUs) {
     nativeListHiddenByUs.classList.remove('d-none');
@@ -500,7 +538,12 @@ export function unmountCustomFeedView() {
   }
   document.getElementById(FEED_HEADER_ID)?.remove();
   document.getElementById(FEED_LIST_ID)?.remove();
-  document.getElementById(NAV_FEED_ID)?.classList.remove('tp-nav-active');
+  const navLink = document.getElementById(NAV_FEED_ID);
+  if (navLink) {
+    navLink.classList.remove('tp-nav-active');
+    navLink.textContent = '✨ Mein Feed';
+    navLink.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
+  }
   if (savedDocumentTitle !== null) {
     document.title = savedDocumentTitle;
     savedDocumentTitle = null;

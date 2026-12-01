@@ -49,7 +49,6 @@ export const SETTING_SCHEMA = {
   CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
   FILTER_SEEN_ENABLED: { type: 'bool', default: false },
   FILTER_SEEN_MODE: { type: 'mode', default: 'dim' },
-  CUSTOM_FEED_AUTO_VERIFY: { type: 'bool', default: true },
   CUSTOM_FEED_PROFILES: { type: 'json_array', default: [] },
   CUSTOM_FEED_ACTIVE_ID: { type: 'string', default: 'default' },
   BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },

@@ -8,7 +8,7 @@ import {
 } from './domain/price.js';
 import { computeDealScore } from './domain/deal-score.js';
 import { memoryCache, statsKey, trimMemoryCache, getSharedDeal, hydratePriceCacheFromIdb } from './scanner/cache.js';
-import { hydrateSightings, classifySighting } from './state/sightings.js';
+import { hydrateSightings } from './state/sightings.js';
 import {
   getProductCards,
   extractCardData,
@@ -40,8 +40,7 @@ import {
   clearDealerAutoTried
 } from './ui/badges.js';
 import { renderSuiteFilterBar } from './ui/toolbar.js';
-import { renderFloatingCTA, hideFloatingCTA, startBatchCheck, syncFloatingCTA } from './ui/floating-cta.js';
-import { markFreshVerified } from './ui/fresh-glow.js';
+import { renderFloatingCTA, hideFloatingCTA, startBatchCheck } from './ui/floating-cta.js';
 import { closeBatchPopover } from './ui/batch-popover.js';
 import { closeBatchDialogs } from './ui/batch-dialogs.js';
 import { cancelActiveBatchJob } from './features/batch-runners.js';
@@ -79,7 +78,7 @@ import {
   ensureNavbarFeedLink,
   mountCustomFeedView,
   unmountCustomFeedView,
-  setCustomFeedAutoVerifyHook,
+  renderCustomFeedHeader,
   isPendingCustomFeedFresh,
   clearPendingCustomFeed
 } from './ui/custom-feed-view.js';
@@ -88,7 +87,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.597
+// @version      2.18.598
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -131,24 +130,6 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 
   updateBodyClasses();
   setCacheLimitListener(trimMemoryCache);
-  setCustomFeedAutoVerifyHook(() => {
-    if (scanState.isBatchChecking) return;
-    runBatchDealCheck(
-      0,
-      () => syncFloatingCTA(),
-      (completed, total, newlyVerified) => {
-        for (const item of newlyVerified || []) markFreshVerified(item.pid);
-        triggerProcessListings();
-        syncFloatingCTA();
-      },
-      {
-        filterFn: ({ pid, cardPrice }) => {
-          const st = classifySighting(pid, cardPrice);
-          return st === 'new' || st === 'dropped';
-        }
-      }
-    );
-  });
   Promise.all([hydratePriceCacheFromIdb(), hydrateSightings()])
     .then(([hCount, sCount]) => {
       if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
@@ -185,7 +166,12 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     withDomMutationLock(() => {
       try {
         const cards = getProductCards();
-        if (cards.length === 0) { try { applySorting([], false, []); } catch {} dismissChrome(); return; }
+        if (cards.length === 0) {
+          try { applySorting([], false, []); } catch {}
+          dismissChrome();
+          if (isCustomFeedPage()) renderCustomFeedHeader();
+          return;
+        }
 
       // --- Extract ---
       const activeStores = extractActiveStores();
@@ -258,9 +244,10 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       // --- Empty state, filter bar & floating verify CTA ---
       renderEmptyState(cards, counts);
       renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage);
-      renderFloatingCTA(counts, isNeueFeed || isCustomFeed, batchCounts);
+      renderFloatingCTA(counts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
+      if (isCustomFeed) renderCustomFeedHeader();
       if (isNeueFeed) enhanceCategorySidebar();
       const mig = migrateFilterSplit();
       if (mig.hadMode || mig.modeWasActive) showToast(mig.modeWasActive ? '💎 sortiert jetzt nur noch — Filtern entfernt, Ansicht dimmt (👁️ zeigt sie)' : 'Neu: Filtern entfernt Karten, Ansicht dimmt nur (👁️ zeigt sie)');
@@ -518,7 +505,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.597';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.598';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {
