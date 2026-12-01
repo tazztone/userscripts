@@ -28,30 +28,32 @@ export const SOURCE_SORT_OPTIONS = Object.freeze([
 ]);
 
 export const STATIC_ROOT_CATEGORIES = Object.freeze([
-  { id: 'c200', title: 'Computer & Zubehör' },
-  { id: 'c900', title: 'Videogames' },
-  { id: 'c654', title: 'TV & Heimkino' },
-  { id: 'c1316', title: 'Foto & Video' },
-  { id: 'c1346', title: 'Smartphones & Mobiltelefone' },
-  { id: 'c652', title: 'Telefon & VoIP' },
-  { id: 'c2057', title: 'Navigation' },
-  { id: 'c650', title: 'Haushalt & Küche' },
-  { id: 'c653', title: 'HiFi & Audio' },
-  { id: 'c3203', title: 'Musikinstrumente & Pro Audio' },
-  { id: 'c647', title: 'Sport & Freizeit' },
-  { id: 'c645', title: 'Spielwaren' },
-  { id: 'c1816', title: 'Bürobedarf & Schreibwaren' },
-  { id: 'c651', title: 'Haus & Garten' },
-  { id: 'c2604', title: 'Tierbedarf' },
-  { id: 'c772', title: 'Werkzeuge & Werkstatt' },
-  { id: 'c648', title: 'Auto & Motorrad' },
-  { id: 'c649', title: 'Filme' },
-  { id: 'c643', title: 'Drogerie' },
-  { id: 'c2458', title: 'Lebensmittel & Getränke' },
+  { id: 'c651', title: 'Auto & Motorrad' },
   { id: 'c655', title: 'Bekleidung, Schuhe & Accessoires' },
-  { id: 'c1783', title: 'Uhren' },
+  { id: 'c1816', title: 'Bürobedarf & Schreibwaren' },
+  { id: 'c200', title: 'Computer & Zubehör' },
+  { id: 'c643', title: 'Drogerie' },
+  { id: 'c1388', title: 'Filme' },
+  { id: 'c1316', title: 'Foto & Video' },
+  { id: 'c650', title: 'Haus & Garten' },
+  { id: 'c644', title: 'Haushalt & Küche' },
+  { id: 'c653', title: 'HiFi & Audio' },
+  { id: 'c3418', title: 'Lebensmittel & Getränke' },
+  { id: 'c3009', title: 'Lust & Liebe' },
+  { id: 'c2490', title: 'Musikinstrumente & Pro Audio' },
+  { id: 'c2057', title: 'Navigation' },
   { id: 'c1788', title: 'Schmuck' },
-  { id: 'c3333', title: 'Lust & Liebe' }
+  { id: 'c4112', title: 'Silvester-Specials' },
+  { id: 'c1346', title: 'Smartphones & Mobiltelefone' },
+  { id: 'c901', title: 'Spielwaren' },
+  { id: 'c563', title: 'Sport & Freizeit' },
+  { id: 'c652', title: 'Telefon & VoIP' },
+  { id: 'c3345', title: 'Tierbedarf' },
+  { id: 'c654', title: 'TV & Heimkino' },
+  { id: 'c1783', title: 'Uhren' },
+  { id: 'c900', title: 'Videogames' },
+  { id: 'c3102', title: 'Weihnachts-Specials' },
+  { id: 'c772', title: 'Werkzeuge & Werkstatt' }
 ]);
 
 export const DEFAULT_FEED_PROFILE = Object.freeze({
@@ -87,8 +89,11 @@ export function normalizeFeedProfile(raw = {}) {
   const includeCatIds = Array.isArray(src.includeCatIds)
     ? Array.from(new Set(src.includeCatIds.map(normalizeCatId).filter(Boolean)))
     : [];
-  const minPriceChf = Math.max(0, Number.isFinite(Number(src.minPriceChf)) ? Number(src.minPriceChf) : 0);
-  const maxPriceChf = Math.max(0, Number.isFinite(Number(src.maxPriceChf)) ? Number(src.maxPriceChf) : 0);
+  let minPriceChf = Math.max(0, Number.isFinite(Number(src.minPriceChf)) ? Number(src.minPriceChf) : 0);
+  let maxPriceChf = Math.max(0, Number.isFinite(Number(src.maxPriceChf)) ? Number(src.maxPriceChf) : 0);
+  if (minPriceChf > 0 && maxPriceChf > 0 && minPriceChf > maxPriceChf) {
+    [minPriceChf, maxPriceChf] = [maxPriceChf, minPriceChf];
+  }
   const availAllowed = new Set(['', '1', '3', '4', '5']);
   const availability = availAllowed.has(String(src.availability ?? '')) ? String(src.availability ?? '') : '1';
   const minYearNum = parseInt(src.minYear, 10);
@@ -141,9 +146,22 @@ export function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [
     if (rootSet.has(cid)) {
       ignoredRoots.add(cid);
     } else if (categoryIndex?.byId) {
-      const node = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
-      const slug = extractSlugFromHref(node?.url || node?.href || '');
-      if (slug) excludedSubcatSlugs.add(slug);
+      const startNode = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
+      if (!startNode) continue;
+      const queue = [startNode];
+      const visited = new Set([startNode.id]);
+      while (queue.length > 0) {
+        const node = queue.shift();
+        const slug = extractSlugFromHref(node?.url || node?.href || '');
+        if (slug) excludedSubcatSlugs.add(slug);
+        const kids = categoryIndex.childrenOf?.get(node.id) || [];
+        for (const child of kids) {
+          if (child?.id && !visited.has(child.id)) {
+            visited.add(child.id);
+            queue.push(child);
+          }
+        }
+      }
     }
   }
 

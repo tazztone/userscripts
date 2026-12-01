@@ -40,7 +40,8 @@ import {
   clearDealerAutoTried
 } from './ui/badges.js';
 import { renderSuiteFilterBar } from './ui/toolbar.js';
-import { renderFloatingCTA, hideFloatingCTA, startBatchCheck } from './ui/floating-cta.js';
+import { renderFloatingCTA, hideFloatingCTA, startBatchCheck, syncFloatingCTA } from './ui/floating-cta.js';
+import { markFreshVerified } from './ui/fresh-glow.js';
 import { closeBatchPopover } from './ui/batch-popover.js';
 import { closeBatchDialogs } from './ui/batch-dialogs.js';
 import { cancelActiveBatchJob } from './features/batch-runners.js';
@@ -74,13 +75,20 @@ import { scanState } from './state/store.js';
 import { processPriceAlarmModal, formatAlarmToast, closeFetchedAlarmDialogs, refreshAlarmBellDecor } from './features/price-alarm.js';
 import { processProductDetailPage } from './features/product-detail.js';
 import { enhanceCategorySidebar, disconnectCategoryObservers } from './features/category-tree.js';
-import { ensureNavbarFeedLink, mountCustomFeedView, unmountCustomFeedView, setCustomFeedAutoVerifyHook } from './ui/custom-feed-view.js';
+import {
+  ensureNavbarFeedLink,
+  mountCustomFeedView,
+  unmountCustomFeedView,
+  setCustomFeedAutoVerifyHook,
+  isPendingCustomFeedFresh,
+  clearPendingCustomFeed
+} from './ui/custom-feed-view.js';
 import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.590
+// @version      2.18.591
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -127,8 +135,12 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     if (scanState.isBatchChecking) return;
     runBatchDealCheck(
       0,
-      null,
-      () => triggerProcessListings(),
+      () => syncFloatingCTA(),
+      (completed, total, newlyVerified) => {
+        for (const item of newlyVerified || []) markFreshVerified(item.pid);
+        triggerProcessListings();
+        syncFloatingCTA();
+      },
       {
         filterFn: ({ pid }) => {
           const st = classifySighting(pid);
@@ -139,6 +151,9 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   });
   Promise.all([hydratePriceCacheFromIdb(), hydrateSightings()])
     .then(([hCount, sCount]) => {
+      if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
+        try { history.replaceState(null, '', location.pathname + location.search + '#tp-feed'); } catch {}
+      }
       ensureNavbarFeedLink();
       if (isCustomFeedPage()) mountCustomFeedView();
       else if (hCount > 0 || sCount > 0) triggerProcessListings();
@@ -444,6 +459,14 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   }
 
   function handleRouteTransition() {
+    if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
+      try { history.replaceState(null, '', location.pathname + location.search + '#tp-feed'); } catch {}
+      lastKnownHref = typeof location !== 'undefined' ? location.href : '';
+      ensureNavbarFeedLink();
+      if (!document.getElementById('tp-custom-feed-header')) mountCustomFeedView();
+      return;
+    }
+    if (!isSearchPage()) clearPendingCustomFeed();
     lastKnownHref = typeof location !== 'undefined' ? location.href : '';
     closeSparklinePopout();
     closeAiPopover();
@@ -493,7 +516,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.590';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.591';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {
@@ -553,8 +576,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   }
 
   try {
-    if (isSearchPage() && sessionStorage.getItem('tp_pending_custom_feed') === '1') {
-      sessionStorage.removeItem('tp_pending_custom_feed');
+    if (isSearchPage() && isPendingCustomFeedFresh()) {
       if (!isCustomFeedPage()) history.replaceState(null, '', location.pathname + location.search + '#tp-feed');
     }
   } catch {}

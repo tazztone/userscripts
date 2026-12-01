@@ -179,6 +179,12 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     }""")
     page.click('#tp-cf-cfg-btn')
     page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
+    # Pressing Enter inside form input must NOT submit/reload page
+    page.focus('#tp-cfc-name')
+    page.keyboard.press('Enter')
+    assert page.locator('#tp-custom-feed-config-dialog[open]').count() == 1
+    assert '#tp-feed' in page.url
+
     page.fill('#tp-cfc-cat-search', 'Grafikkarten')
     page.wait_for_selector('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
     page.click('.tp-cfc-cat-result-item[data-pick-id="c1267"]')
@@ -189,6 +195,38 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_function("() => window.__tpSeenUrls.length >= 2")
     saved_urls = page.evaluate("() => window.__tpSeenUrls")
     assert all('c1267' in u and 'd~2066' in u for u in saved_urls)
+
+    # Floating CTA hides /neue-toppreise threshold input on custom feed, keeps refresh button
+    assert page.locator('#tp-floating-threshold-input').is_visible() is False
+    assert page.locator('#tp-floating-refresh-btn').is_visible() is True
+
+    # Pressing Escape closes and removes the configurator dialog cleanly
+    page.click('#tp-cf-cfg-btn')
+    page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
+    page.keyboard.press('Escape')
+    page.wait_for_selector('#tp-custom-feed-config-dialog', state='detached')
+    assert page.locator('#tp-custom-feed-config-dialog').count() == 0
+
+    # Auto-verify filterFn: scans only new/dropped cards, skips already-seen card 701
+    page.evaluate("""() => {
+        window.__tpScannedPids = [];
+        const prevFetch = window.fetch;
+        window.fetch = async (url, opts) => {
+            if (typeof url === 'string' && url.includes('pricechart')) {
+                const m = String(opts?.body || url).match(/(\\d{3,})/);
+                if (m) window.__tpScannedPids.push(m[1]);
+                return { ok: true, status: 200, json: async () => ({ chartData: [] }), text: async () => '' };
+            }
+            return prevFetch(url, opts);
+        };
+        window.ToppreiseSuite.updateConfig('CUSTOM_FEED_AUTO_VERIFY', true);
+    }""")
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_function("() => window.__tpScannedPids.length >= 1")
+    page.wait_for_timeout(400)
+    scanned_pids = page.evaluate("() => window.__tpScannedPids")
+    assert '701' not in scanned_pids
+    assert '702' in scanned_pids
 
 
 def test_neu_badge_clears_native_price_badges_ribbon(page: Page):

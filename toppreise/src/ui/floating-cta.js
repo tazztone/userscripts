@@ -274,7 +274,7 @@ function ensureCta() {
   return el;
 }
 
-function syncFloatingCTA(precomputedBatchCounts = undefined) {
+export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   if (typeof document === 'undefined') return;
   const el = document.getElementById(FLOATING_CTA_ID);
   if (!el) return;
@@ -327,7 +327,7 @@ function syncFloatingCTA(precomputedBatchCounts = undefined) {
   if (refreshBtn) {
     refreshBtn.classList.toggle('tp-spinning', refreshing);
     refreshBtn.disabled = refreshing;
-    refreshBtn.style.setProperty('display', lastIsDealFeed ? '' : 'none', 'important');
+    refreshBtn.style.setProperty('display', (lastIsDealFeed || isCustomFeedPage()) ? '' : 'none', 'important');
   }
   const collapseBtn = el.querySelector('#tp-floating-cta-collapse');
   setTextIfChanged(collapseBtn, collapsedForSession ? '»' : '«');
@@ -336,9 +336,10 @@ function syncFloatingCTA(precomputedBatchCounts = undefined) {
   const minDisc = realDealMinDiscount();
   const threshInput = el.querySelector('#tp-floating-threshold-input');
   if (threshInput) {
-    // Threshold is a deal-feed concept (mirrors the old toolbar behavior):
-    // on catalog pages only the check action itself is offered.
-    if (lastIsDealFeed) {
+    // Threshold is a /neue-toppreise deal-feed concept: custom feed and
+    // catalog pages do not filter batch scans by site discount badge.
+    const showThreshold = lastIsDealFeed && !isCustomFeedPage();
+    if (showThreshold) {
       threshInput.style.removeProperty('display');
     } else {
       threshInput.style.setProperty('display', 'none', 'important');
@@ -346,7 +347,7 @@ function syncFloatingCTA(precomputedBatchCounts = undefined) {
     if (document.activeElement !== threshInput) {
       threshInput.value = `≥${minDisc}%`;
     }
-    threshInput.title = lastIsDealFeed
+    threshInput.title = showThreshold
       ? `Nur Differenzen ≥ ${minDisc}% prüfen (ungeprüft ≠ Tiefstpreis)`
       : `Nur Produkte mit Differenz ≥ ${minDisc}% prüfen`;
   }

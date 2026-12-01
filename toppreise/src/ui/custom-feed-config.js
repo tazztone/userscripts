@@ -43,7 +43,6 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   const rootIdSet = new Set(roots.map(r => r.id));
   const selectedCatIds = new Set(prof.includeCatIds);
   const ignoredSnap = getIgnoredCatsSnapshot();
-  loadNativeCategoryTree().catch(() => {});
   const dlg = document.createElement('dialog');
   dlg.id = CONFIG_DIALOG_ID;
 
@@ -169,6 +168,17 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     }).join('');
   };
   renderSelectedSubcatChips();
+  loadNativeCategoryTree().then(() => { if (dlg.isConnected) renderSelectedSubcatChips(); }).catch(() => {});
+
+  dlg.querySelector('#tp-cfc-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+  });
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+  });
+  dlg.addEventListener('click', e => {
+    if (e.target === dlg) closeCustomFeedConfig();
+  });
 
   dlg.querySelector('#tp-cfc-selected-subcats')?.addEventListener('click', e => {
     const rmBtn = e.target?.closest?.('.tp-cfc-subcat-rm');
@@ -200,10 +210,18 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
       resultsEl.hidden = false;
       return;
     }
-    resultsEl.innerHTML = hits.map(n =>
-      `<button type="button" class="tp-cfc-cat-result-item" data-pick-id="${escHtml(n.id)}">${escHtml(n.breadcrumb || n.title)}</button>`
-    ).join('');
+    resultsEl.innerHTML = hits.map(n => {
+      const mark = selectedCatIds.has(n.id) ? '✓ ' : '';
+      return `<button type="button" class="tp-cfc-cat-result-item" data-pick-id="${escHtml(n.id)}">${mark}${escHtml(n.breadcrumb || n.title)}</button>`;
+    }).join('');
     resultsEl.hidden = false;
+  });
+
+  searchInput?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      resultsEl?.querySelector('.tp-cfc-cat-result-item')?.click();
+    }
   });
 
   resultsEl?.addEventListener('click', e => {

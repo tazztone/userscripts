@@ -22,7 +22,7 @@ import {
   saveIgnoredCatsSnapshot,
   getIgnoredVcatIds
 } from './category-tree-model.js';
-import { IDB_STORES, isIdbAvailable, idbGet, idbPut } from '../state/idb.js';
+import { IDB_STORES, isIdbAvailable, idbGet, idbPut, idbDelete } from '../state/idb.js';
 import { recordFeedSightings } from '../state/sightings.js';
 import { fetchWithTimeout, getOriginCooldownUntil } from '../state/net.js';
 import { logActivity } from '../state/activity-log.js';
@@ -47,7 +47,8 @@ export function cancelCustomFeedFetch() {
 export function getRootCategoryCatalog() {
   const tree = getCachedCategoryTree();
   if (tree?.childrenOf) {
-    const roots = tree.childrenOf.get('root') || tree.childrenOf.get('start') || [];
+    const rawRoots = tree.childrenOf.get('root') || tree.childrenOf.get('start') || [];
+    const roots = rawRoots.filter(n => /^c\d+$/i.test(String(n?.id || '')));
     if (roots.length >= 10) {
       return roots.map(n => ({ id: n.id, title: n.title }));
     }
@@ -126,6 +127,18 @@ export async function loadCustomFeedSnapshot(profileId) {
     }
   } catch {}
   return null;
+}
+
+export async function deleteCustomFeedSnapshot(profileId) {
+  if (!profileId) return;
+  if (isIdbAvailable()) {
+    await idbDelete(IDB_STORES.FEED_SNAPSHOTS, profileId);
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SNAPSHOT_LS_PREFIX + profileId);
+    }
+  } catch {}
 }
 
 function parseHitsFromHtml(html) {

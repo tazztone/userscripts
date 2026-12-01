@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  STATIC_ROOT_CATEGORIES,
   normalizeFeedProfile,
   resolveFeedCategories,
   buildProduktsucheUrl,
@@ -57,6 +58,53 @@ test('resolveFeedCategories: sync inverts root exclusions and extracts subcat sl
   assert.equal(res.excludedSubcatSlugs.has('elektrozahnbuersten'), true);
   assert.equal(matchesExcludedSubcatSlug('/preisvergleich/Elektrozahnbuersten/Oral-B-p123', res.excludedSubcatSlugs), true);
   assert.equal(matchesExcludedSubcatSlug('/preisvergleich/Smartphones/Pixel-p456', res.excludedSubcatSlugs), false);
+});
+
+test('resolveFeedCategories: recursively excludes descendant subcategory slugs when parent branch is ignored', () => {
+  const categoryIndex = indexCategoryData([
+    {
+      id: 'c200',
+      title: 'Computer & Zubehör',
+      url: '/produktsuche/Computer-Zubehoer-c200',
+      parentID: 'root',
+      children: [
+        {
+          id: 'c10',
+          title: 'Software',
+          url: '/produktsuche/Computer-Zubehoer/Software-c10',
+          parentID: 'c200',
+          children: [
+            {
+              id: 'c149',
+              title: 'Software für Windows',
+              url: '/produktsuche/Computer-Zubehoer/Software/Software-fuer-Windows-c149',
+              parentID: 'c10'
+            }
+          ]
+        }
+      ]
+    }
+  ]);
+  const res = resolveFeedCategories(
+    { categoryMode: 'sync' },
+    { allRootIds: ['c200'], ignoredIds: ['10'], categoryIndex }
+  );
+  assert.equal(res.excludedSubcatSlugs.has('software'), true);
+  assert.equal(res.excludedSubcatSlugs.has('software-fuer-windows'), true);
+  assert.equal(matchesExcludedSubcatSlug('/preisvergleich/Software-fuer-Windows/Win11-p99', res.excludedSubcatSlugs), true);
+});
+
+test('normalizeFeedProfile swaps inverted minPriceChf > maxPriceChf and STATIC_ROOT_CATEGORIES matches live IDs', () => {
+  const swapped = normalizeFeedProfile({ minPriceChf: 500, maxPriceChf: 100 });
+  assert.equal(swapped.minPriceChf, 100);
+  assert.equal(swapped.maxPriceChf, 500);
+
+  const byId = new Map(STATIC_ROOT_CATEGORIES.map(c => [c.id, c.title]));
+  assert.equal(byId.get('c901'), 'Spielwaren');
+  assert.equal(byId.get('c3345'), 'Tierbedarf');
+  assert.equal(byId.get('c651'), 'Auto & Motorrad');
+  assert.equal(byId.get('c650'), 'Haus & Garten');
+  assert.equal(byId.get('c644'), 'Haushalt & Küche');
 });
 
 test('resolveFeedCategories: custom mode passes explicit whitelist', () => {

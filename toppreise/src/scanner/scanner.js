@@ -391,7 +391,7 @@ export async function runProductScanner(options = {}) {
   return { completed, total, newlyVerified, abortedByCooldown };
 }
 
-async function runScan({ minDiscount = 30, onProgress = null, onComplete = null } = {}) {
+async function runScan({ minDiscount = 30, onProgress = null, onComplete = null, filterFn = null } = {}) {
   if (scanState.isBatchChecking) {
     Object.assign(scanState, { batchCancelRequested: true });
     try { batchController?.abort(); } catch {}
@@ -406,6 +406,7 @@ async function runScan({ minDiscount = 30, onProgress = null, onComplete = null 
       isFeed,
       minDiscount,
       sortByDiscount: false,
+      filterFn,
       shouldCancelFn: (() => scanState.batchCancelRequested),
       onProgress,
       onComplete,
@@ -417,8 +418,8 @@ async function runScan({ minDiscount = 30, onProgress = null, onComplete = null 
   }
 }
 
-export const runBatchDealCheck = (minDiscount = 30, onProgress = null, onComplete = null) =>
-  runScan({ minDiscount, onProgress, onComplete });
+export const runBatchDealCheck = (minDiscount = 30, onProgress = null, onComplete = null, opts = {}) =>
+  runScan({ minDiscount, onProgress, onComplete, filterFn: opts?.filterFn || null });
 
 export function cancelBatchDealCheck() {
   Object.assign(scanState, { batchCancelRequested: true });

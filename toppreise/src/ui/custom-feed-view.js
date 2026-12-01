@@ -10,7 +10,8 @@ import {
   refreshCustomFeed,
   cancelCustomFeedFetch,
   isCustomFeedFetching,
-  loadCustomFeedSnapshot
+  loadCustomFeedSnapshot,
+  deleteCustomFeedSnapshot
 } from '../features/custom-feed-fetcher.js';
 import { classifySighting, markSightingsSeen, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
@@ -23,10 +24,34 @@ import { openCustomFeedConfig, closeCustomFeedConfig } from './custom-feed-confi
 export const NAV_FEED_ID = 'tp-nav-custom-feed';
 export const FEED_HEADER_ID = 'tp-custom-feed-header';
 export const FEED_LIST_ID = 'tp-custom-feed-list';
+const PENDING_FEED_KEY = 'tp_pending_custom_feed';
+const PENDING_FEED_TTL_MS = 6000;
 
 let nativeListHiddenByUs = null;
 let currentSnapshot = null;
 let autoVerifyCallback = null;
+let savedDocumentTitle = null;
+
+export function markPendingCustomFeed() {
+  try { sessionStorage.setItem(PENDING_FEED_KEY, String(Date.now())); } catch {}
+}
+
+export function clearPendingCustomFeed() {
+  try { sessionStorage.removeItem(PENDING_FEED_KEY); } catch {}
+}
+
+export function isPendingCustomFeedFresh(now = Date.now()) {
+  try {
+    const raw = sessionStorage.getItem(PENDING_FEED_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    if (Number.isFinite(ts) && ts > 0 && now - ts >= 0 && now - ts <= PENDING_FEED_TTL_MS) {
+      return true;
+    }
+    sessionStorage.removeItem(PENDING_FEED_KEY);
+  } catch {}
+  return false;
+}
 
 export function setCustomFeedAutoVerifyHook(fn) {
   autoVerifyCallback = typeof fn === 'function' ? fn : null;
@@ -63,7 +88,7 @@ export function ensureNavbarFeedLink() {
         e.preventDefault();
         if (typeof location !== 'undefined') location.hash = '#tp-feed';
       } else {
-        try { sessionStorage.setItem('tp_pending_custom_feed', '1'); } catch {}
+        markPendingCustomFeed();
       }
     });
     const host =
@@ -103,10 +128,15 @@ export function renderCustomFeedHeader(progress = null) {
   const fetching = isCustomFeedFetching();
   const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
 
+  if (isCustomFeedPage()) {
+    document.title = `✨ ${active.name} – Toppreise.ch`;
+  }
+
   const tabsHtml = profiles.map(p => {
     const isAct = p.id === active.id;
+    const safeId = String(p.id).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     const safeName = p.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return `<button type="button" class="tp-cf-tab${isAct ? ' tp-cf-tab-active' : ''}" data-profile-id="${p.id}">${safeName}</button>`;
+    return `<button type="button" class="tp-cf-tab${isAct ? ' tp-cf-tab-active' : ''}" data-profile-id="${safeId}">${safeName}</button>`;
   }).join('');
 
   const refreshLabel = fetching
@@ -140,6 +170,7 @@ export function renderCustomFeedHeader(progress = null) {
     btn.onclick = () => {
       const pid = btn.getAttribute('data-profile-id');
       if (!pid || pid === active.id) return;
+      cancelCustomFeedFetch();
       updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
       loadActiveProfileSnapshot();
     };
@@ -169,6 +200,8 @@ export function renderCustomFeedHeader(progress = null) {
         triggerCustomFeedRefresh();
       },
       onDelete: delId => {
+        cancelCustomFeedFetch();
+        deleteCustomFeedSnapshot(delId).catch(() => {});
         const remaining = profiles.filter(p => p.id !== delId);
         const fallback = remaining.length ? remaining : [normalizeFeedProfile(DEFAULT_FEED_PROFILE)];
         saveFeedProfiles(fallback, fallback[0].id);
@@ -199,6 +232,7 @@ export function renderCustomFeedHeader(progress = null) {
     showToast(n > 0 ? `✓ ${n} Deals als gesehen markiert` : 'Alle Deals sind bereits gesehen');
   });
   header.querySelector('#tp-cf-exit-btn')?.addEventListener('click', () => {
+    clearPendingCustomFeed();
     if (typeof location !== 'undefined') location.hash = '';
   });
 }
@@ -214,6 +248,7 @@ export function renderSnapshotIntoFeedList(snapshot) {
   if (items.length === 0) {
     row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Aktualisieren</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
     renderCustomFeedHeader();
+    triggerProcessListings();
     return 0;
   }
 
@@ -268,7 +303,7 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
         onProgress?.(prog);
       }
     });
-    if (!isCustomFeedPage()) return res;
+    if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
     renderSnapshotIntoFeedList(res.snapshot);
     const { freshCount, droppedCount } = res.sightingsSummary;
     const msg = freshCount > 0 || droppedCount > 0
@@ -292,6 +327,7 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
 
 export function mountCustomFeedView() {
   if (typeof document === 'undefined') return false;
+  if (savedDocumentTitle === null) savedDocumentTitle = document.title;
   document.documentElement.classList.add('tp-custom-feed-active');
   ensureNavbarFeedLink();
 
@@ -341,4 +377,8 @@ export function unmountCustomFeedView() {
   document.getElementById(FEED_HEADER_ID)?.remove();
   document.getElementById(FEED_LIST_ID)?.remove();
   document.getElementById(NAV_FEED_ID)?.classList.remove('tp-nav-active');
+  if (savedDocumentTitle !== null) {
+    document.title = savedDocumentTitle;
+    savedDocumentTitle = null;
+  }
 }
