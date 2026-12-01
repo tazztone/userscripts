@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  normalizeFeedProfile,
+  resolveFeedCategories,
+  buildProduktsucheUrl,
+  buildFetchPlan,
+  matchesExcludedSubcatSlug,
+  mergeFetchedCards
+} from '../../src/domain/custom-feed.js';
+import { refreshCustomFeed, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
+import { clearSightings, classifySighting } from '../../src/state/sightings.js';
+
+test('buildProduktsucheUrl: encodes sfh with literal %2b (never double-encoded %252b)', () => {
+  const url = buildProduktsucheUrl({
+    cpsids: ['c200', '654', 'c1346'],
+    rating: '2',
+    minPriceChf: 40,
+    maxPriceChf: 500,
+    availability: '1',
+    minYear: 2024,
+    dealerId: '2066',
+    sourceSort: 'od',
+    page: 1
+  });
+  assert.equal(
+    url,
+    'https://www.toppreise.ch/produktsuche?cpsids=c200.c654.c1346&p=1&sfh=pr~2%2bip~4000%2bxp~50000%2ba~1%2biy~2024%2bd~2066%2bs~od'
+  );
+  assert.equal(url.includes('%252b'), false);
+});
+
+test('resolveFeedCategories: sync inverts root exclusions and extracts subcat slugs', () => {
+  const categoryIndex = {
+    byId: new Map([
+      ['c829', { id: 'c829', href: '/produktsuche/Drogerie/Mund-Zahnpflege/Elektrozahnbuersten-c829' }]
+    ])
+  };
+  const res = resolveFeedCategories(
+    { categoryMode: 'sync' },
+    { allRootIds: ['c200', 'c655', 'c643'], ignoredIds: ['655', '829'], categoryIndex }
+  );
+  assert.deepEqual(res.cpsids, ['c200', 'c643']);
+  assert.equal(res.excludedSubcatSlugs.has('elektrozahnbuersten'), true);
+  assert.equal(matchesExcludedSubcatSlug('/preisvergleich/Elektrozahnbuersten/Oral-B-p123', res.excludedSubcatSlugs), true);
+  assert.equal(matchesExcludedSubcatSlug('/preisvergleich/Smartphones/Pixel-p456', res.excludedSubcatSlugs), false);
+});
+
+test('resolveFeedCategories: custom mode passes explicit whitelist', () => {
+  const res = resolveFeedCategories({ categoryMode: 'custom', includeCatIds: ['200', 'c1267'] });
+  assert.deepEqual(res.cpsids, ['c200', 'c1267']);
+  assert.equal(res.excludedSubcatSlugs.size, 0);
+});
+
+test('buildFetchPlan & mergeFetchedCards: deduplicates and flags double-hit pr~2 + pr~4', () => {
+  const profile = normalizeFeedProfile({ ratings: ['2', '4'], pagesPerSource: 2, categoryMode: 'custom', includeCatIds: ['c200'] });
+  const { plan } = buildFetchPlan(profile);
+  assert.equal(plan.length, 4);
+  assert.equal(plan[0].rating, '2');
+  assert.equal(plan[0].page, 0);
+  assert.equal(plan[3].rating, '4');
+  assert.equal(plan[3].page, 1);
+
+  const merged = mergeFetchedCards([
+    { rating: '2', items: [{ pid: '10', price: 99, html: '<div/>' }, { pid: '20', price: 49, html: '<div/>' }] },
+    { rating: '4', items: [{ pid: '20', price: 49, html: '<div/>' }, { pid: '30', price: 199, html: '<div/>' }] }
+  ]);
+  assert.equal(merged.length, 3);
+  const hit20 = merged.find(x => x.pid === '20');
+  assert.deepEqual(hit20.sources, ['2', '4']);
+  assert.equal(hit20.isDoubleHit, true);
+  assert.equal(merged.find(x => x.pid === '10').isDoubleHit, false);
+});
+
+test('refreshCustomFeed: fetches without X-Requested-With, deduplicates, records sightings & snapshot', async () => {
+  clearSightings();
+  const prevDOMParser = globalThis.DOMParser;
+
+  // Minimal fake DOMParser returning two Plugin_Product cards
+  const makeCard = (pid, priceText) => {
+    const linkEl = {
+      getAttribute: () => `/preisvergleich/Smartphones/Phone-${pid}-p${pid}`,
+      href: `/preisvergleich/Smartphones/Phone-${pid}-p${pid}`,
+      closest: () => null
+    };
+    return {
+      dataset: {},
+      getAttribute: (a) => a === 'data-link' ? `/preisvergleich/Smartphones/Phone-${pid}-p${pid}` : (a === 'data-entity-id' ? pid : null),
+      querySelector: (sel) => {
+        if (sel.includes('a[href')) return linkEl;
+        if (sel.includes('Plugin_Price')) return { textContent: priceText, closest: () => null };
+        return null;
+      },
+      querySelectorAll: (sel) => (sel.includes('a[href') ? [linkEl] : []),
+      closest: () => null,
+      cloneNode: () => ({ nodeType: 1, outerHTML: `<div class="Plugin_Product" data-entity-id="${pid}">CHF ${priceText}</div>`, querySelectorAll: () => [], attributes: [] })
+    };
+  };
+
+  globalThis.DOMParser = class {
+    parseFromString(html) {
+      const cards = html.includes('CARD_A') ? [makeCard('101', '99.00'), makeCard('102', '149.00')] : [makeCard('102', '149.00'), makeCard('103', '249.00')];
+      return {
+        body: {},
+        querySelectorAll: (sel) => sel.includes('Plugin_Product') ? cards : []
+      };
+    }
+  };
+
+  const seenRequests = [];
+  const customFetch = async (url, init) => {
+    seenRequests.push({ url, headers: init?.headers || {} });
+    const body = url.includes('pr~2')
+      ? '<span class="f_hits">120 Treffer</span> CARD_A'
+      : '<span class="f_hits">80 Treffer</span> CARD_B';
+    return { ok: true, status: 200, text: async () => body };
+  };
+
+  try {
+    const { snapshot, sightingsSummary } = await refreshCustomFeed(
+      { id: 'test-prof', ratings: ['2', '4'], pagesPerSource: 1, categoryMode: 'custom', includeCatIds: ['c200'] },
+      { customFetch, pacingMs: 0 }
+    );
+    assert.equal(seenRequests.length, 2);
+    for (const req of seenRequests) {
+      assert.equal('X-Requested-With' in req.headers, false);
+    }
+    assert.equal(snapshot.items.length, 3);
+    assert.equal(snapshot.totalHits, 200);
+    assert.equal(snapshot.items.find(x => x.pid === '102').isDoubleHit, true);
+    assert.equal(sightingsSummary.freshCount, 3);
+    assert.equal(classifySighting('101', 99), 'new');
+    const loaded = await loadCustomFeedSnapshot('test-prof');
+    assert.equal(loaded, null); // no localStorage/IDB in Node
+  } finally {
+    globalThis.DOMParser = prevDOMParser;
+    clearSightings();
+  }
+});

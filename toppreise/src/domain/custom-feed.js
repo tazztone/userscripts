@@ -1,0 +1,270 @@
+/**
+ * Pure Custom Deal Feed Query Engine
+ * Builds verified Toppreise /produktsuche?cpsids=...&sfh=... URLs,
+ * resolves synced/custom category lists, plans multi-source fetches,
+ * and merges/deduplicates cards across sources. Zero DOM/network dependencies.
+ */
+
+export const PRICE_RATING_SOURCES = Object.freeze({
+  '2': Object.freeze({ code: '2', key: 'very-low', label: 'sehr niedrig', badge: 'Sehr niedrig' }),
+  '4': Object.freeze({ code: '4', key: 'all-time-low', label: 'bisher tiefster', badge: 'Bisher tiefster' }),
+  '3': Object.freeze({ code: '3', key: 'low-12m', label: 'Tiefstpreis 12 Mt.', badge: '12-Mt.-Tief' }),
+  '1': Object.freeze({ code: '1', key: 'low', label: 'niedrig', badge: 'Niedrig' })
+});
+
+export const AVAILABILITY_OPTIONS = Object.freeze([
+  { value: '', label: 'Alle' },
+  { value: '1', label: 'ab Lager' },
+  { value: '3', label: 'bis 1 Woche' },
+  { value: '4', label: 'bis 2 Wochen' },
+  { value: '5', label: 'bis 4 Wochen' }
+]);
+
+export const SOURCE_SORT_OPTIONS = Object.freeze([
+  { value: 'rd', label: 'Beliebteste' },
+  { value: 'od', label: 'Meiste Angebote' },
+  { value: 'td', label: 'Neueste im Katalog' },
+  { value: 'va', label: 'Lieferbare zuerst' }
+]);
+
+export const STATIC_ROOT_CATEGORIES = Object.freeze([
+  { id: 'c200', title: 'Computer & Zubehör' },
+  { id: 'c900', title: 'Videogames' },
+  { id: 'c654', title: 'TV & Heimkino' },
+  { id: 'c1316', title: 'Foto & Video' },
+  { id: 'c1346', title: 'Smartphones & Mobiltelefone' },
+  { id: 'c652', title: 'Telefon & VoIP' },
+  { id: 'c2057', title: 'Navigation' },
+  { id: 'c650', title: 'Haushalt & Küche' },
+  { id: 'c653', title: 'HiFi & Audio' },
+  { id: 'c3203', title: 'Musikinstrumente & Pro Audio' },
+  { id: 'c647', title: 'Sport & Freizeit' },
+  { id: 'c645', title: 'Spielwaren' },
+  { id: 'c1816', title: 'Bürobedarf & Schreibwaren' },
+  { id: 'c651', title: 'Haus & Garten' },
+  { id: 'c2604', title: 'Tierbedarf' },
+  { id: 'c772', title: 'Werkzeuge & Werkstatt' },
+  { id: 'c648', title: 'Auto & Motorrad' },
+  { id: 'c649', title: 'Filme' },
+  { id: 'c643', title: 'Drogerie' },
+  { id: 'c2458', title: 'Lebensmittel & Getränke' },
+  { id: 'c655', title: 'Bekleidung, Schuhe & Accessoires' },
+  { id: 'c1783', title: 'Uhren' },
+  { id: 'c1788', title: 'Schmuck' },
+  { id: 'c3333', title: 'Lust & Liebe' }
+]);
+
+export const DEFAULT_FEED_PROFILE = Object.freeze({
+  id: 'default',
+  name: 'Mein Tiefstpreis-Feed',
+  ratings: ['2', '4'],
+  categoryMode: 'sync',
+  includeCatIds: [],
+  minPriceChf: 0,
+  maxPriceChf: 0,
+  availability: '1',
+  minYear: 2024,
+  dealerId: '',
+  sourceSort: 'rd',
+  pagesPerSource: 2
+});
+
+export function normalizeCatId(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (/^c\d+$/i.test(s)) return 'c' + s.slice(1);
+  if (/^\d+$/.test(s)) return 'c' + s;
+  return '';
+}
+
+export function normalizeFeedProfile(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const validRatings = Array.isArray(src.ratings)
+    ? Array.from(new Set(src.ratings.map(String).filter(r => Object.hasOwn(PRICE_RATING_SOURCES, r))))
+    : [];
+  const ratings = validRatings.length > 0 ? validRatings : ['2', '4'];
+  const categoryMode = src.categoryMode === 'custom' ? 'custom' : 'sync';
+  const includeCatIds = Array.isArray(src.includeCatIds)
+    ? Array.from(new Set(src.includeCatIds.map(normalizeCatId).filter(Boolean)))
+    : [];
+  const minPriceChf = Math.max(0, Number.isFinite(Number(src.minPriceChf)) ? Number(src.minPriceChf) : 0);
+  const maxPriceChf = Math.max(0, Number.isFinite(Number(src.maxPriceChf)) ? Number(src.maxPriceChf) : 0);
+  const availAllowed = new Set(['', '1', '3', '4', '5']);
+  const availability = availAllowed.has(String(src.availability ?? '')) ? String(src.availability ?? '') : '1';
+  const minYearNum = parseInt(src.minYear, 10);
+  const minYear = Number.isFinite(minYearNum) && minYearNum >= 2000 && minYearNum <= 2035 ? minYearNum : 0;
+  const dealerId = String(src.dealerId ?? '').replace(/[^0-9.]/g, '').slice(0, 40);
+  const sortAllowed = new Set(['rd', 'od', 'td', 'va', 'pa', 'pd']);
+  const sourceSort = sortAllowed.has(String(src.sourceSort || '')) ? String(src.sourceSort) : 'rd';
+  const pagesNum = parseInt(src.pagesPerSource, 10);
+  const pagesPerSource = Number.isFinite(pagesNum) ? Math.max(1, Math.min(4, pagesNum)) : 2;
+  const id = String(src.id || '').trim().slice(0, 40) || 'default';
+  const name = String(src.name || '').trim().slice(0, 50) || DEFAULT_FEED_PROFILE.name;
+
+  return {
+    id,
+    name,
+    ratings,
+    categoryMode,
+    includeCatIds,
+    minPriceChf,
+    maxPriceChf,
+    availability,
+    minYear,
+    dealerId,
+    sourceSort,
+    pagesPerSource
+  };
+}
+
+function extractSlugFromHref(href) {
+  if (!href || typeof href !== 'string') return '';
+  const clean = href.split(/[?#]/)[0];
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length < 2) return '';
+  const last = parts[parts.length - 1].replace(/-c\d+$/i, '').toLowerCase();
+  return last;
+}
+
+export function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [], categoryIndex = null } = {}) {
+  const norm = normalizeFeedProfile(profile);
+  if (norm.categoryMode === 'custom') {
+    return { cpsids: norm.includeCatIds, excludedSubcatSlugs: new Set() };
+  }
+  const roots = Array.from(new Set((allRootIds || []).map(normalizeCatId).filter(Boolean)));
+  const rootSet = new Set(roots);
+  const ignoredNorm = Array.from(new Set((ignoredIds || []).map(normalizeCatId).filter(Boolean)));
+  const ignoredRoots = new Set();
+  const excludedSubcatSlugs = new Set();
+
+  for (const cid of ignoredNorm) {
+    if (rootSet.has(cid)) {
+      ignoredRoots.add(cid);
+    } else if (categoryIndex?.byId) {
+      const node = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
+      const slug = extractSlugFromHref(node?.href || '');
+      if (slug) excludedSubcatSlugs.add(slug);
+    }
+  }
+
+  const cpsids = ignoredRoots.size > 0
+    ? roots.filter(id => !ignoredRoots.has(id))
+    : [];
+  return { cpsids, excludedSubcatSlugs };
+}
+
+/**
+ * Builds Toppreise /produktsuche URL with exact %2b delimiter in sfh=.
+ * IMPORTANT: Never pass sfh through URLSearchParams.set() — Toppreise rejects %252b.
+ */
+export function buildProduktsucheUrl({
+  cpsids = [],
+  rating = '2',
+  minPriceChf = 0,
+  maxPriceChf = 0,
+  availability = '',
+  minYear = 0,
+  dealerId = '',
+  sourceSort = 'rd',
+  page = 0,
+  origin = 'https://www.toppreise.ch'
+} = {}) {
+  const sfhParts = [];
+  if (rating && Object.hasOwn(PRICE_RATING_SOURCES, String(rating))) {
+    sfhParts.push(`pr~${rating}`);
+  }
+  if (Number(minPriceChf) > 0) {
+    sfhParts.push(`ip~${Math.round(Number(minPriceChf) * 100)}`);
+  }
+  if (Number(maxPriceChf) > 0) {
+    sfhParts.push(`xp~${Math.round(Number(maxPriceChf) * 100)}`);
+  }
+  if (availability) {
+    sfhParts.push(`a~${String(availability)}`);
+  }
+  if (Number(minYear) >= 2000) {
+    sfhParts.push(`iy~${Math.round(Number(minYear))}`);
+  }
+  if (dealerId) {
+    sfhParts.push(`d~${String(dealerId)}`);
+  }
+  if (sourceSort && sourceSort !== 'rd') {
+    sfhParts.push(`s~${String(sourceSort)}`);
+  }
+
+  const queryParts = [];
+  const cleanCats = Array.from(new Set((cpsids || []).map(normalizeCatId).filter(Boolean)));
+  if (cleanCats.length > 0) {
+    queryParts.push(`cpsids=${cleanCats.join('.')}`);
+  }
+  if (Number(page) > 0) {
+    queryParts.push(`p=${Math.floor(Number(page))}`);
+  }
+  if (sfhParts.length > 0) {
+    queryParts.push(`sfh=${sfhParts.join('%2b')}`);
+  }
+
+  const base = `${String(origin || 'https://www.toppreise.ch').replace(/\/+$/, '')}/produktsuche`;
+  return queryParts.length > 0 ? `${base}?${queryParts.join('&')}` : base;
+}
+
+export function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.toppreise.ch') {
+  const norm = normalizeFeedProfile(profile);
+  const { cpsids, excludedSubcatSlugs } = resolveFeedCategories(norm, categoryCtx);
+  const plan = [];
+  for (const rating of norm.ratings) {
+    for (let page = 0; page < norm.pagesPerSource; page++) {
+      plan.push({
+        rating,
+        page,
+        url: buildProduktsucheUrl({
+          cpsids,
+          rating,
+          minPriceChf: norm.minPriceChf,
+          maxPriceChf: norm.maxPriceChf,
+          availability: norm.availability,
+          minYear: norm.minYear,
+          dealerId: norm.dealerId,
+          sourceSort: norm.sourceSort,
+          page,
+          origin
+        })
+      });
+    }
+  }
+  return { plan, cpsids, excludedSubcatSlugs };
+}
+
+export function matchesExcludedSubcatSlug(dataLink, excludedSubcatSlugs) {
+  if (!dataLink || !excludedSubcatSlugs || excludedSubcatSlugs.size === 0) return false;
+  const m = String(dataLink).match(/\/preisvergleich\/([^/?#]+)\//i);
+  if (!m) return false;
+  return excludedSubcatSlugs.has(m[1].toLowerCase());
+}
+
+export function mergeFetchedCards(batches) {
+  const byPid = new Map();
+  for (const batch of batches || []) {
+    const rating = String(batch?.rating || '');
+    for (const item of batch?.items || []) {
+      const pid = item?.pid ? String(item.pid) : '';
+      if (!pid) continue;
+      const existing = byPid.get(pid);
+      if (!existing) {
+        const sources = rating ? [rating] : (Array.isArray(item.sources) ? [...item.sources] : []);
+        byPid.set(pid, {
+          ...item,
+          pid,
+          sources,
+          isDoubleHit: sources.includes('2') && sources.includes('4')
+        });
+      } else {
+        if (rating && !existing.sources.includes(rating)) {
+          existing.sources.push(rating);
+        }
+        existing.isDoubleHit = existing.sources.includes('2') && existing.sources.includes('4');
+      }
+    }
+  }
+  return Array.from(byPid.values());
+}
