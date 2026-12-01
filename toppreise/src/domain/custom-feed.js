@@ -142,7 +142,7 @@ export function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [
       ignoredRoots.add(cid);
     } else if (categoryIndex?.byId) {
       const node = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
-      const slug = extractSlugFromHref(node?.href || '');
+      const slug = extractSlugFromHref(node?.url || node?.href || '');
       if (slug) excludedSubcatSlugs.add(slug);
     }
   }

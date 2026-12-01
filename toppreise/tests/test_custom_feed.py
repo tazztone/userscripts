@@ -8,6 +8,7 @@ def _card_html(pid: str, title: str, price: str, badges: str = "") -> str:
     <div class="Plugin_Product mixedBrowsingList container" data-entity-id="{pid}" data-link="/preisvergleich/Smartphones/{title.replace(' ', '-')}-p{pid}">
       <div class="row">
         <a href="/preisvergleich/Smartphones/{title.replace(' ', '-')}-p{pid}" class="col-auto image">
+          <img class="Plugin_Image lazyload" src="data:image/svg+xml,%3Csvg/%3E" data-src="https://imgsrv.toppreise.ch/img/{pid}/80" data-srcset="https://imgsrv.toppreise.ch/img/{pid}/160 2x" data-secsrc="https://imgsrv.toppreise.ch/img/{pid}/80/1" alt="{title}">
           {badges}
         </a>
         <div class="col">
@@ -108,10 +109,20 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert all('%2b' in u and '%252b' not in u for u in urls)
     assert page.evaluate("() => window.__tpHadXhrHeader") is False
 
-    # 3 deduplicated cards; 702 flagged as double-hit
+    # 3 deduplicated cards; 702 flagged as double-hit; lazy images hydrated without touching data-secsrc
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 3
     assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"] .tp-sighting-double').count() == 1
     assert page.locator('#tp-custom-feed-list .tp-sighting-new').count() == 3
+    img_info = page.evaluate("""() => {
+        const img = document.querySelector('#tp-custom-feed-list .Plugin_Product[data-entity-id="701"] img');
+        return img ? { src: img.getAttribute('src'), srcset: img.getAttribute('srcset'), sec: img.getAttribute('data-secsrc'), lazy: img.classList.contains('lazyload') } : null;
+    }""")
+    assert img_info == {
+        "src": "https://imgsrv.toppreise.ch/img/701/80",
+        "srcset": "https://imgsrv.toppreise.ch/img/701/160 2x",
+        "sec": "https://imgsrv.toppreise.ch/img/701/80/1",
+        "lazy": False,
+    }
 
     # Mark all seen
     page.click('#tp-cf-mark-seen-btn')
@@ -127,6 +138,21 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"] .tp-sighting-dropped').count() == 1
     assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="701"] .tp-sighting-seen').count() == 1
     assert page.locator('#tp-custom-feed-seen-sep').count() == 1
+
+    # 2-section split must stay active even when both BESTPREISE_MODE_ACTIVE and SORT_BY_OFFERS are off
+    page.evaluate("""() => {
+        window.ToppreiseSuite.updateConfig('BESTPREISE_MODE_ACTIVE', false);
+        window.ToppreiseSuite.updateConfig('SORT_BY_OFFERS', 'none');
+        window.ToppreiseSuite.processListings();
+    }""")
+    assert page.locator('#tp-custom-feed-seen-sep').count() == 1
+    order_ids = page.evaluate("""() => {
+        const row = document.querySelector('#tp-custom-feed-list .row');
+        return Array.from(row.children).map(el => el.id === 'tp-custom-feed-seen-sep' ? 'SEP' : el.getAttribute('data-entity-id'));
+    }""")
+    assert order_ids.index('704') < order_ids.index('SEP')
+    assert order_ids.index('702') < order_ids.index('SEP')
+    assert order_ids.index('701') > order_ids.index('SEP')
 
 
 def test_neu_badge_clears_native_price_badges_ribbon(page: Page):

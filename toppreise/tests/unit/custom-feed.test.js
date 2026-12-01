@@ -10,6 +10,7 @@ import {
   mergeFetchedCards
 } from '../../src/domain/custom-feed.js';
 import { refreshCustomFeed, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
+import { indexCategoryData } from '../../src/features/category-tree-model.js';
 import { clearSightings, classifySighting } from '../../src/state/sightings.js';
 
 test('buildProduktsucheUrl: encodes sfh with literal %2b (never double-encoded %252b)', () => {
@@ -31,12 +32,23 @@ test('buildProduktsucheUrl: encodes sfh with literal %2b (never double-encoded %
   assert.equal(url.includes('%252b'), false);
 });
 
-test('resolveFeedCategories: sync inverts root exclusions and extracts subcat slugs', () => {
-  const categoryIndex = {
-    byId: new Map([
-      ['c829', { id: 'c829', href: '/produktsuche/Drogerie/Mund-Zahnpflege/Elektrozahnbuersten-c829' }]
-    ])
-  };
+test('resolveFeedCategories: sync inverts root exclusions and extracts subcat slugs from real indexCategoryData (url)', () => {
+  const categoryIndex = indexCategoryData([
+    {
+      id: 'c643',
+      title: 'Drogerie',
+      url: '/produktsuche/Drogerie-c643',
+      parentID: 'root',
+      children: [
+        {
+          id: 'c829',
+          title: 'Elektrozahnbürsten',
+          url: '/produktsuche/Drogerie/Mund-Zahnpflege/Elektrozahnbuersten-c829',
+          parentID: 'c643'
+        }
+      ]
+    }
+  ]);
   const res = resolveFeedCategories(
     { categoryMode: 'sync' },
     { allRootIds: ['c200', 'c655', 'c643'], ignoredIds: ['655', '829'], categoryIndex }

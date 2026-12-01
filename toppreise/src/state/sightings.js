@@ -13,6 +13,15 @@ const SIGHTINGS_MAX_LS_ITEMS = 500;
 
 export const sightingsMap = new Map();
 let sightingsHydrated = false;
+let sightingsChangeListener = null;
+
+export function setSightingsChangeListener(fn) {
+  sightingsChangeListener = typeof fn === 'function' ? fn : null;
+}
+
+export function countSightings() {
+  return sightingsMap.size;
+}
 
 function readLsSightings() {
   try {
@@ -167,6 +176,7 @@ export function markSightingsSeen(pids = null, now = Date.now()) {
     } else {
       writeLsSightings();
     }
+    try { sightingsChangeListener?.(); } catch {}
   }
   return marked;
 }
@@ -183,6 +193,7 @@ export function clearSightings() {
       window.localStorage.removeItem(SIGHTINGS_LS_KEY);
     }
   } catch {}
+  try { sightingsChangeListener?.(); } catch {}
   return count;
 }
 

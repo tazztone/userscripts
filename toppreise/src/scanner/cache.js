@@ -214,7 +214,7 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
     const now = Date.now();
     const maxAgeMs = 14 * 24 * 3600 * 1000;
     const realTtlMs = (CONFIG?.REAL_DEAL_CACHE_HOURS || 48) * 3600 * 1000;
-    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 300;
+    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
     const negTtlMs = (CONFIG?.NEGATIVE_CACHE_HOURS || 2) * 3600 * 1000;
     const entries = [];
     const keysToRemove = [];
@@ -384,6 +384,9 @@ export function setCachedPriceStats(productId, stats, isUnavailable = false, sto
     idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time });
     idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
     const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
+    if (statsWriteCount === 1 && storage) {
+      prunePriceStatsCache(storage);
+    }
     if (statsWriteCount % 50 === 0) {
       idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
     }
@@ -421,7 +424,11 @@ export function countCachedPriceStats(storage = null) {
 export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
   const explicitStorage = storage !== null;
   const prefixes = Array.isArray(onlyPrefixes) && onlyPrefixes.length > 0 ? onlyPrefixes : CACHE_PREFIXES;
+  let prevIdbCount = 0;
   if (prefixes.includes(STATS_CACHE_PREFIX)) {
+    if (!explicitStorage && isIdbAvailable()) {
+      prevIdbCount = Math.max(idbHistoryCount, memoryCache.size);
+    }
     cacheGeneration++;
     memoryCache.clear();
     if (!explicitStorage && isIdbAvailable()) {
@@ -430,7 +437,8 @@ export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
     }
   }
   storage = resolveStorage(storage);
-  let count = 0;
+  let lsStatsRemoved = 0;
+  let lsOtherRemoved = 0;
   try {
     if (storage) {
       const keysToRemove = [];
@@ -440,11 +448,14 @@ export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
           keysToRemove.push(key);
         }
       }
-      count = keysToRemove.length;
-      keysToRemove.forEach(k => storage.removeItem(k));
+      for (const k of keysToRemove) {
+        if (k.startsWith(STATS_CACHE_PREFIX)) lsStatsRemoved++;
+        else lsOtherRemoved++;
+        storage.removeItem(k);
+      }
     }
   } catch (e) {}
-  return count;
+  return lsOtherRemoved + Math.max(lsStatsRemoved, prevIdbCount);
 }
 
 // Horizon-Wechsel ohne Netz: jede gecachte Analyse trägt ihre Rohserie
@@ -453,7 +464,9 @@ export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
 // Serienlose Einträge (Fallback/negativ) werden übersprungen.
 export function recomputeCachedMedians(horizonDays, storage = null, { horizonOnly = false } = {}) {
   let count = 0;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
+  const useIdb = !explicitStorage && isIdbAvailable();
   const sig = currentMedianSig(horizonDays);
   const nowMs = Date.now();
   const hDays = typeof horizonDays === 'number' ? horizonDays : (typeof CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS === 'number' ? CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS : 365);
@@ -495,7 +508,12 @@ export function recomputeCachedMedians(horizonDays, storage = null, { horizonOnl
     const next = rewrite(entry);
     if (!next) continue;
     memoryCache.set(cacheKey, next);
-    safeStorageSet(storage, cacheKey, JSON.stringify(serializeStatsForDisk(next)));
+    const persistPayload = serializeStatsForDisk(next);
+    if (useIdb) {
+      idbPut(IDB_STORES.HISTORY, { k: cacheKey, v: persistPayload, t: next.time });
+    } else {
+      safeStorageSet(storage, cacheKey, JSON.stringify(persistPayload));
+    }
     count++;
   }
   return count;

@@ -439,7 +439,7 @@ def test_cache_settings_and_clear_button(page: Page):
 
     # Verify cache count label displays 2 items with disk limit
     stats_label = page.locator('#tp-root >> #tp-cache-stats-label')
-    assert '2 / 300 Einträge' in (stats_label.text_content() or '')
+    assert '2 / 2000 Einträge' in (stats_label.text_content() or '')
 
     # Change Cache TTL to 72 hours and Neg TTL to 6 hours
     page.select_option('#tp-root >> #tp-cache-ttl-select', '72')

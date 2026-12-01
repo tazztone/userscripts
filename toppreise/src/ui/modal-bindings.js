@@ -3,10 +3,11 @@
  * field sync, dual control pairs. The els record replaces closure locals.
  */
 
-import { CONFIG, syncUiControl, weightText, horizonText, horizonUiToStored, horizonStoredToUi, clampMinPoints, minPointsToIndex, minPointsFromIndex, MIN_POINTS_STEPS } from '../state/config.js';
+import { CONFIG, DEFAULTS, syncUiControl, weightText, horizonText, horizonUiToStored, horizonStoredToUi, clampMinPoints, minPointsToIndex, minPointsFromIndex, MIN_POINTS_STEPS } from '../state/config.js';
 import { DEFAULT_LAYOUT, renderLayout, validateLayoutRecipe, getLayoutRecipeNotice, renderDiscordMarkdownPreview, layoutOverLimitSuffix } from '../features/discord-recipe.js';
 import { isDiscordWebhookUrl } from '../features/share-discord.js';
 import { countCachedPriceStats } from '../scanner/cache.js';
+import { countSightings } from '../state/sightings.js';
 import { expandKeywordWithPrice, formatSearchQuery } from '../features/tavily-search.js';
 import { findUnknownSingleSearchTokens } from '../features/batch-actions.js';
 import { collectAiSectionElements, syncAiSectionFromConfig } from './modal-ai-section.js';
@@ -55,6 +56,8 @@ export function collectModalElements(shadow) {
   const cacheDiskVal = shadow.getElementById('tp-cache-disk-val');
   const cacheStatsLabel = shadow.getElementById('tp-cache-stats-label');
   const cacheClearBtn = shadow.getElementById('tp-cache-clear-btn');
+  const sightingsStatsLabel = shadow.getElementById('tp-sightings-stats-label');
+  const sightingsClearBtn = shadow.getElementById('tp-sightings-clear-btn');
   const dataResetBtn = shadow.getElementById('tp-data-reset-btn');
   const realDealMinRange = shadow.getElementById('tp-real-deal-min-range');
   const realDealMinVal = shadow.getElementById('tp-real-deal-min-val');
@@ -98,7 +101,7 @@ export function collectModalElements(shadow) {
   const aboutVersion = shadow.getElementById('tp-about-version');
   const aboutHandler = shadow.getElementById('tp-about-handler');
   const aboutOpenDiagBtn = shadow.getElementById('tp-about-open-diag-btn');
-  return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
+  return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
 }
 
 // Built lazily (was setupUI-local): kompakt reads DEFAULT_LAYOUT, which
@@ -183,7 +186,10 @@ export function syncFieldsFromConfig(els) {
 
     if (els.cacheStatsLabel) {
       const count = countCachedPriceStats();
-      els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${CONFIG.CACHE_DISK_LIMIT || 300} Einträge`;
+      els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${CONFIG.CACHE_DISK_LIMIT || DEFAULTS.CACHE_DISK_LIMIT} Einträge`;
+    }
+    if (els.sightingsStatsLabel) {
+      els.sightingsStatsLabel.textContent = `Deal-Sichtungen: ${countSightings()} Einträge`;
     }
 
     if (els.tavilyApiKeyInput) els.tavilyApiKeyInput.value = '';
@@ -287,7 +293,7 @@ export function bindControlPairs(els) {
   bindDual(els.cacheDiskRange, els.cacheDiskVal, () => {
     if (els.cacheStatsLabel && els.cacheDiskVal) {
       const count = countCachedPriceStats();
-      els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${els.cacheDiskVal.value || 300} Einträge`;
+      els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${els.cacheDiskVal.value || DEFAULTS.CACHE_DISK_LIMIT} Einträge`;
     }
   });
 

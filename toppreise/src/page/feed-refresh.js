@@ -9,7 +9,7 @@ import { getCardSortableUnit } from './sort.js';
 import { clearCardCache, triggerProcessListings } from './adapter.js';
 import { deleteCachedDealer } from '../scanner/cache.js';
 import { SELECTORS } from './selectors.js';
-import { sanitizeImportedNode } from './sanitize.js';
+import { sanitizeImportedNode, hydrateImportedImages } from './sanitize.js';
 import { showToast } from '../ui/toast.js';
 import { scanState } from '../state/store.js';
 import { fetchWithTimeout } from '../state/net.js';
@@ -193,6 +193,7 @@ export function reconcileFeedCards(incomingDoc, targetDoc = (typeof document !==
       if (!inUnit) continue;
       const adopted = targetDoc.importNode(inUnit, true);
       if (sanitizeImportedNode(adopted) === null) continue;
+      hydrateImportedImages(adopted);
       adopted.classList.add('tp-fresh-arrival');
 
       if (originalAnchor && originalAnchor.parentElement === container) {

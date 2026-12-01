@@ -13,7 +13,8 @@ import {
   loadCustomFeedSnapshot
 } from '../features/custom-feed-fetcher.js';
 import { classifySighting, markSightingsSeen, formatRelativeAge } from '../state/sightings.js';
-import { sanitizeImportedNode } from '../page/sanitize.js';
+import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
+import { loadNativeCategoryTree } from '../features/category-tree-model.js';
 import { isCustomFeedPage, isSearchPage, triggerProcessListings } from '../page/adapter.js';
 import { CONFIG, updateConfig } from '../state/config.js';
 import { showToast } from './toast.js';
@@ -225,6 +226,7 @@ export function renderSnapshotIntoFeedList(snapshot) {
     if (!card) continue;
     const adopted = typeof document.importNode === 'function' ? document.importNode(card, true) : card;
     if (sanitizeImportedNode(adopted) === null) continue;
+    hydrateImportedImages(adopted);
     adopted.dataset.tpFeedSources = (item.sources || []).join(',');
     if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
     frag.appendChild(adopted);
@@ -317,6 +319,7 @@ export function mountCustomFeedView() {
   }
 
   renderCustomFeedHeader();
+  loadNativeCategoryTree().catch(() => {});
   loadActiveProfileSnapshot();
   return true;
 }

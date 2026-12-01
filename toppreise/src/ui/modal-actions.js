@@ -6,6 +6,9 @@
 import { showToast } from './toast.js';
 import { CONFIG, DEFAULTS, SECRET_KEYS, PAGE_SCOPED_KEYS, RESET_GROUPS, updateConfigs, resetConfigToDefaults, updateBodyClasses, clampIntensity01, clampMinPoints, sanitizeReviewKeyword, sanitizeConfigValue, _getValue, _setValue } from '../state/config.js';
 import { clearPriceStatsCache, recomputeCachedMedians, STATS_CACHE_PREFIX } from '../scanner/cache.js';
+import { clearSightings } from '../state/sightings.js';
+import { IDB_STORES, isIdbAvailable, idbClear } from '../state/idb.js';
+import { IGNORED_CATS_SNAPSHOT_KEY } from '../features/category-tree-model.js';
 import { clearDealerMemory } from './badges.js';
 import { triggerProcessListings, clearCardCache } from '../page/adapter.js';
 import { clearMemoryAsinCache } from '../page/product-offers.js';
@@ -29,10 +32,17 @@ export function wireModalActions(els) {
     clearMemoryAsinCache();
     clearTavilyCache();
     clearOpenRouterCache();
-    const diskLimit = (els.cacheDiskVal && parseInt(els.cacheDiskVal.value, 10)) || CONFIG.CACHE_DISK_LIMIT || 300;
+    const diskLimit = (els.cacheDiskVal && parseInt(els.cacheDiskVal.value, 10)) || CONFIG.CACHE_DISK_LIMIT || DEFAULTS.CACHE_DISK_LIMIT;
     if (els.cacheStatsLabel) els.cacheStatsLabel.textContent = `Lokaler Cache: 0 / ${diskLimit} Einträge`;
     triggerProcessListings();
     showToast(`Cache geleert (${removed} Produkte entfernt)`);
+  });
+
+  els.sightingsClearBtn?.addEventListener('click', () => {
+    const removed = clearSightings();
+    if (els.sightingsStatsLabel) els.sightingsStatsLabel.textContent = 'Deal-Sichtungen: 0 Einträge';
+    triggerProcessListings();
+    showToast(`Sichtungen geleert (${removed} Einträge)`);
   });
 
   bindAiSectionEvents(els);
@@ -102,6 +112,8 @@ export function wireModalActions(els) {
     if (!window.confirm('Wirklich ALLE Suite-Daten löschen? Preis-/Händler-Cache und sämtliche Einstellungen (inkl. Discord-Webhook) werden auf Standard zurückgesetzt.')) return;
     cancelBatchDealCheck();
     const removed = clearPriceStatsCache();
+    clearSightings();
+    if (isIdbAvailable()) idbClear(IDB_STORES.FEED_SNAPSHOTS);
     clearDealerMemory();
     clearMemoryAsinCache();
     clearTavilyCache();
@@ -117,13 +129,14 @@ export function wireModalActions(els) {
     }
     getProductCards().forEach(clearCardCache);
     try { localStorage.removeItem('tp_vcat_ident_v1'); } catch (e) {}
+    try { localStorage.removeItem(IGNORED_CATS_SNAPSHOT_KEY); } catch (e) {}
     try { sessionStorage.removeItem('tp_cat_expanded_branches'); } catch (e) {}
     try { localStorage.removeItem('tp_cat_expanded_branches'); } catch (e) {}
     try {
       const dead = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.includes('DISCORD_FORUM:')) dead.push(k);
+        if (k && (k.includes('DISCORD_FORUM:') || k.startsWith('tp_custom_feed_snap_v1_'))) dead.push(k);
       }
       dead.forEach(k => localStorage.removeItem(k));
     } catch (e) {}
@@ -139,7 +152,8 @@ export function wireModalActions(els) {
     resetConfigToDefaults({ includeSecrets: true, skipRender: true });
     triggerProcessListings();
     syncFieldsFromConfig(els);
-    if (els.cacheStatsLabel) els.cacheStatsLabel.textContent = `Lokaler Cache: 0 / ${CONFIG.CACHE_DISK_LIMIT || 300} Einträge`;
+    if (els.cacheStatsLabel) els.cacheStatsLabel.textContent = `Lokaler Cache: 0 / ${CONFIG.CACHE_DISK_LIMIT || DEFAULTS.CACHE_DISK_LIMIT} Einträge`;
+    if (els.sightingsStatsLabel) els.sightingsStatsLabel.textContent = 'Deal-Sichtungen: 0 Einträge';
     showToast(`Alle Daten gelöscht (${removed} Cache-Einträge, Einstellungen zurückgesetzt)`);
   });
 
@@ -355,8 +369,8 @@ export function wireModalActions(els) {
     }
     if (els.cacheTtlSelect) { const rawC = parseInt(els.cacheTtlSelect.value, 10); updates.REAL_DEAL_CACHE_HOURS = isNaN(rawC) ? 48 : rawC; }
     if (els.cacheNegTtlSelect) { const rawN = parseFloat(els.cacheNegTtlSelect.value); updates.NEGATIVE_CACHE_HOURS = isNaN(rawN) ? 2 : rawN; }
-    if (els.cacheMemoryVal) { const rawM = parseInt(els.cacheMemoryVal.value, 10); updates.CACHE_MEMORY_LIMIT = isNaN(rawM) ? 500 : rawM; }
-    if (els.cacheDiskVal) { const rawD = parseInt(els.cacheDiskVal.value, 10); updates.CACHE_DISK_LIMIT = isNaN(rawD) ? 300 : rawD; }
+    if (els.cacheMemoryVal) { const rawM = parseInt(els.cacheMemoryVal.value, 10); updates.CACHE_MEMORY_LIMIT = isNaN(rawM) ? DEFAULTS.CACHE_MEMORY_LIMIT : rawM; }
+    if (els.cacheDiskVal) { const rawD = parseInt(els.cacheDiskVal.value, 10); updates.CACHE_DISK_LIMIT = isNaN(rawD) ? DEFAULTS.CACHE_DISK_LIMIT : rawD; }
     if (els.realDealMinVal) { const rawMin = parseInt(els.realDealMinVal.value, 10); updates.REAL_DEAL_MIN_DISCOUNT = Number.isFinite(rawMin) ? Math.max(0, Math.min(90, rawMin)) : 30; }
     if (els.hideAdsToggle) updates.HIDE_ADS = els.hideAdsToggle.checked;
     if (els.filterRememberPerPageTypeToggle) updates.FILTER_REMEMBER_PER_PAGE_TYPE = els.filterRememberPerPageTypeToggle.checked;

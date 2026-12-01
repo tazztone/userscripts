@@ -762,9 +762,14 @@ def test_product_detail_page_negative_cache_no_recursion(page: Page):
         window.ToppreiseSuite.processProductDetailPage();
     }''')
 
-    # Wait for active fetch to set negative cache
+    # Wait for active fetch to set negative cache (memoryCache/IDB or localStorage)
     page.wait_for_function(
-        "() => (localStorage.getItem(window.ToppreiseSuite.statsKey('840582')) || '').includes('unavailable')",
+        """() => {
+            const k = window.ToppreiseSuite.statsKey('840582');
+            const mem = window.ToppreiseSuite.memoryCache?.get(k);
+            if (mem && mem.unavailable) return true;
+            return (localStorage.getItem(k) || '').includes('unavailable');
+        }""",
         timeout=15000
     )
 
@@ -772,8 +777,13 @@ def test_product_detail_page_negative_cache_no_recursion(page: Page):
     calls = page.evaluate('window.processDetailCalls')
     assert calls == 1, f"Expected 1 call, but got {calls} indicating recursion"
 
-    cached = page.evaluate("localStorage.getItem(window.ToppreiseSuite.statsKey('840582'))")
-    assert 'unavailable' in (cached or '')
+    is_neg_cached = page.evaluate("""() => {
+        const k = window.ToppreiseSuite.statsKey('840582');
+        const mem = window.ToppreiseSuite.memoryCache?.get(k);
+        if (mem && mem.unavailable) return true;
+        return (localStorage.getItem(k) || '').includes('unavailable');
+    }""")
+    assert is_neg_cached
 
     # Assert no deal badge was added
     assert page.locator('#tp-detail-deal-badge').count() == 0

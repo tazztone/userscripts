@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.587
+// @version      2.18.588
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -4558,6 +4558,42 @@ const SHADOW_MODAL_STYLES = `
     return root;
   }
 
+  /**
+   * Promotes safe lazy-image attributes (data-src / data-srcset) on imported cards
+   * so thumbnails and brand logos render without relying on Toppreise's lazysizes.
+   * Leaves data-secsrc / data-secsrcset untouched (secondary hover photos).
+   */
+  function hydrateImportedImages(root) {
+    if (!root || root.nodeType !== 1) return root;
+    const imgs = [];
+    if (root.tagName?.toLowerCase() === 'img') imgs.push(root);
+    if (typeof root.querySelectorAll === 'function') {
+      for (const img of root.querySelectorAll('img')) imgs.push(img);
+    }
+    for (const img of imgs) {
+      let promoted = false;
+      const dataSrc = img.getAttribute?.('data-src')?.trim() || '';
+      if (dataSrc && isSafeImportedUrl(dataSrc)) {
+        img.setAttribute('src', dataSrc);
+        img.removeAttribute('data-src');
+        promoted = true;
+      }
+      const dataSrcset = img.getAttribute?.('data-srcset')?.trim() || '';
+      if (dataSrcset && isSafeImportedUrl(dataSrcset, { srcset: true })) {
+        img.setAttribute('srcset', dataSrcset);
+        img.removeAttribute('data-srcset');
+        promoted = true;
+      }
+      if (promoted || img.classList?.contains?.('lazyload')) {
+        img.classList?.remove?.('lazyload', 'f_showOnlyWithJS');
+        if (!img.getAttribute?.('loading')) {
+          img.setAttribute?.('loading', 'lazy');
+        }
+      }
+    }
+    return root;
+  }
+
   // ─── MODULE: src/utils/common.js ────────────────────────────────────────────
   /**
    * Shared Pure Helpers
@@ -5480,7 +5516,7 @@ const SHADOW_MODAL_STYLES = `
         ignoredRoots.add(cid);
       } else if (categoryIndex?.byId) {
         const node = categoryIndex.byId.get(cid) || categoryIndex.byId.get(cid.slice(1));
-        const slug = extractSlugFromHref(node?.href || '');
+        const slug = extractSlugFromHref(node?.url || node?.href || '');
         if (slug) excludedSubcatSlugs.add(slug);
       }
     }
@@ -5983,7 +6019,7 @@ const SHADOW_MODAL_STYLES = `
       const now = Date.now();
       const maxAgeMs = 14 * 24 * 3600 * 1000;
       const realTtlMs = (CONFIG?.REAL_DEAL_CACHE_HOURS || 48) * 3600 * 1000;
-      const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 300;
+      const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
       const negTtlMs = (CONFIG?.NEGATIVE_CACHE_HOURS || 2) * 3600 * 1000;
       const entries = [];
       const keysToRemove = [];
@@ -6153,6 +6189,9 @@ const SHADOW_MODAL_STYLES = `
       idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time });
       idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
       const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
+      if (statsWriteCount === 1 && storage) {
+        prunePriceStatsCache(storage);
+      }
       if (statsWriteCount % 50 === 0) {
         idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
       }
@@ -6190,7 +6229,11 @@ const SHADOW_MODAL_STYLES = `
   function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
     const explicitStorage = storage !== null;
     const prefixes = Array.isArray(onlyPrefixes) && onlyPrefixes.length > 0 ? onlyPrefixes : CACHE_PREFIXES;
+    let prevIdbCount = 0;
     if (prefixes.includes(STATS_CACHE_PREFIX)) {
+      if (!explicitStorage && isIdbAvailable()) {
+        prevIdbCount = Math.max(idbHistoryCount, memoryCache.size);
+      }
       cacheGeneration++;
       memoryCache.clear();
       if (!explicitStorage && isIdbAvailable()) {
@@ -6199,7 +6242,8 @@ const SHADOW_MODAL_STYLES = `
       }
     }
     storage = resolveStorage(storage);
-    let count = 0;
+    let lsStatsRemoved = 0;
+    let lsOtherRemoved = 0;
     try {
       if (storage) {
         const keysToRemove = [];
@@ -6209,11 +6253,14 @@ const SHADOW_MODAL_STYLES = `
             keysToRemove.push(key);
           }
         }
-        count = keysToRemove.length;
-        keysToRemove.forEach(k => storage.removeItem(k));
+        for (const k of keysToRemove) {
+          if (k.startsWith(STATS_CACHE_PREFIX)) lsStatsRemoved++;
+          else lsOtherRemoved++;
+          storage.removeItem(k);
+        }
       }
     } catch (e) {}
-    return count;
+    return lsOtherRemoved + Math.max(lsStatsRemoved, prevIdbCount);
   }
 
   // Horizon-Wechsel ohne Netz: jede gecachte Analyse trägt ihre Rohserie
@@ -6222,7 +6269,9 @@ const SHADOW_MODAL_STYLES = `
   // Serienlose Einträge (Fallback/negativ) werden übersprungen.
   function recomputeCachedMedians(horizonDays, storage = null, { horizonOnly = false } = {}) {
     let count = 0;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
+    const useIdb = !explicitStorage && isIdbAvailable();
     const sig = currentMedianSig(horizonDays);
     const nowMs = Date.now();
     const hDays = typeof horizonDays === 'number' ? horizonDays : (typeof CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS === 'number' ? CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS : 365);
@@ -6264,7 +6313,12 @@ const SHADOW_MODAL_STYLES = `
       const next = rewrite(entry);
       if (!next) continue;
       memoryCache.set(cacheKey, next);
-      safeStorageSet(storage, cacheKey, JSON.stringify(serializeStatsForDisk(next)));
+      const persistPayload = serializeStatsForDisk(next);
+      if (useIdb) {
+        idbPut(IDB_STORES.HISTORY, { k: cacheKey, v: persistPayload, t: next.time });
+      } else {
+        safeStorageSet(storage, cacheKey, JSON.stringify(persistPayload));
+      }
       count++;
     }
     return count;
@@ -6561,7 +6615,7 @@ const SHADOW_MODAL_STYLES = `
         'FILTERS_ENABLED', 'FILTER_NEG_ENABLED', 'FILTER_MIN_ENABLED', 'FILTER_DEAL_DISCOUNT_ENABLED',
         'FILTER_PRICE_ENABLED', 'FILTER_PRICE_MIN', 'FILTER_PRICE_MAX', 'FILTER_SAVINGS_ENABLED', 'FILTER_SAVINGS_MIN',
         'FILTER_NEG_MODE', 'FILTER_MIN_MODE', 'FILTER_DEAL_DISCOUNT_MODE', 'FILTER_PRICE_MODE', 'FILTER_SAVINGS_MODE',
-        'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE', 'DEALER_MODE',
+        'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE', 'DEALER_MODE', 'FILTER_SEEN_ENABLED', 'FILTER_SEEN_MODE',
         'NEGATIVE_TERMS', 'MIN_OFFERS', 'MIN_DEAL_DISCOUNT'
       ]
     },
@@ -7280,7 +7334,7 @@ const SHADOW_MODAL_STYLES = `
               if (val) {
                 const activeType = getPageProfileType();
                 badge.textContent = getPageProfileLabel(activeType);
-                badge.title = `Aktiver Seitentyp: ${activeType === 'neue' ? 'Neue Toppreise Feed' : 'Produktsuche & Katalog'}`;
+                badge.title = `Aktiver Seitentyp: ${activeType === 'custom-feed' ? 'Eigener Tiefstpreis-Feed' : activeType === 'neue' ? 'Neue Toppreise Feed' : 'Produktsuche & Katalog'}`;
                 badge.style.opacity = '1';
               } else {
                 badge.textContent = '🌐 Global (einheitlich)';
@@ -7704,6 +7758,15 @@ const SHADOW_MODAL_STYLES = `
 
   const sightingsMap = new Map();
   let sightingsHydrated = false;
+  let sightingsChangeListener = null;
+
+  function setSightingsChangeListener(fn) {
+    sightingsChangeListener = typeof fn === 'function' ? fn : null;
+  }
+
+  function countSightings() {
+    return sightingsMap.size;
+  }
 
   function readLsSightings() {
     try {
@@ -7858,6 +7921,7 @@ const SHADOW_MODAL_STYLES = `
       } else {
         writeLsSightings();
       }
+      try { sightingsChangeListener?.(); } catch {}
     }
     return marked;
   }
@@ -7874,6 +7938,7 @@ const SHADOW_MODAL_STYLES = `
         window.localStorage.removeItem(SIGHTINGS_LS_KEY);
       }
     } catch {}
+    try { sightingsChangeListener?.(); } catch {}
     return count;
   }
 
@@ -13727,10 +13792,17 @@ const SHADOW_MODAL_STYLES = `
                                CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
                                CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                                (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
+    const isCustomFeedSplit = isCustomFeedPage();
+    const isSortEngineActive = isCustomSortActive || isCustomFeedSplit;
 
-    if (isCustomSortActive) {
+    if (isSortEngineActive) {
       // Ordering needs 2+ visible cards; restore below must run regardless.
-      if (list.length <= 1) return;
+      if (list.length <= 1) {
+        if (isCustomFeedSplit && typeof document?.getElementById === 'function') {
+          document.getElementById('tp-custom-feed-seen-sep')?.remove();
+        }
+        return;
+      }
     } else {
       // Restore must run even with zero visible cards: getProductCards filters
       // hidden rows, so staging can hide every sorted card at disable time.
@@ -13787,7 +13859,7 @@ const SHADOW_MODAL_STYLES = `
       }
     });
 
-    if (isCustomSortActive) {
+    if (isSortEngineActive) {
       // Rows derive from visible cards — active sort only; restore below re-derives instead.
       const productRows = Array.from(new Set(list.map(c => getCardSortableUnit(c)?.parentElement).filter(r => r && !r.closest('header, nav, footer, .breadcrumb, #tp-suite-filter-bar, .Plugin_ProductHistoryDropdown, .AbstractDropDown, #Plugin_MainHead, .DropDownMenuList'))));
       if (productRows.length === 0) return;
@@ -13879,6 +13951,14 @@ const SHADOW_MODAL_STYLES = `
           initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
         }));
         scored.sort((a, b) => (CONFIG.SORT_BY_OFFERS === 'desc' ? (b.count - a.count) : (a.count - b.count)) || (a.initialOrder - b.initialOrder));
+        sortedEntries = scored;
+      } else if (isCustomFeedSplit) {
+        const scored = list.map(c => ({
+          card: c,
+          item: getCardSortableUnit(c),
+          initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
+        }));
+        scored.sort((a, b) => a.initialOrder - b.initialOrder);
         sortedEntries = scored;
       }
 
@@ -14297,6 +14377,7 @@ const SHADOW_MODAL_STYLES = `
         if (!inUnit) continue;
         const adopted = targetDoc.importNode(inUnit, true);
         if (sanitizeImportedNode(adopted) === null) continue;
+        hydrateImportedImages(adopted);
         adopted.classList.add('tp-fresh-arrival');
 
         if (originalAnchor && originalAnchor.parentElement === container) {
@@ -14528,6 +14609,9 @@ const SHADOW_MODAL_STYLES = `
   async function refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
     if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
     const profile = normalizeFeedProfile(rawProfile);
+    if (!getCachedCategoryTree()) {
+      try { await loadNativeCategoryTree(); } catch {}
+    }
     const rootCatalog = getRootCategoryCatalog();
     const ignoredSnap = getIgnoredCatsSnapshot();
     const categoryIndex = getCachedCategoryTree();
@@ -18073,6 +18157,10 @@ const SHADOW_MODAL_STYLES = `
             <div id="tp-cache-stats-label">Lokaler Cache: 0 Einträge</div>
             <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary">🗑️ Cache leeren</button>
           </div>
+          <div class="tp-settings-group tp-cache-row">
+            <div id="tp-sightings-stats-label">Deal-Sichtungen: 0 Einträge</div>
+            <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary">👁️ Sichtungen leeren</button>
+          </div>
           <div class="tp-settings-group tp-switch-container">
             <div class="tp-switch-label">
               <label title="Lädt den günstigsten Händler für Deals ab Schwelle automatisch (statt per 🏬-Klick).">Händler automatisch laden</label>
@@ -18108,18 +18196,18 @@ const SHADOW_MODAL_STYLES = `
           <div class="tp-settings-group">
             <label title="Maximale Anzahl an Preishistorien im Arbeitsspeicher (LRU)">RAM-Cache Limit (Einträge)</label>
             <div class="tp-range-container">
-              <input type="range" id="tp-cache-memory-range" min="100" max="2000" step="50" value="500">
-              <input type="number" id="tp-cache-memory-val" min="100" max="2000" step="50" value="500">
+              <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="1500">
+              <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="1500">
             </div>
-            <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 500). Ältere Einträge weichen per LRU.</span>
+            <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 1500). Ältere Einträge weichen per LRU.</span>
           </div>
           <div class="tp-settings-group">
-            <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (localStorage)">Festplatten-Cache Limit (Einträge)</label>
+            <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (IndexedDB / localStorage)">Festplatten-Cache Limit (Einträge)</label>
             <div class="tp-range-container">
-              <input type="range" id="tp-cache-disk-range" min="100" max="1000" step="50" value="300">
-              <input type="number" id="tp-cache-disk-val" min="100" max="1000" step="50" value="300">
+              <input type="range" id="tp-cache-disk-range" min="100" max="5000" step="50" value="2000">
+              <input type="number" id="tp-cache-disk-val" min="100" max="5000" step="50" value="2000">
             </div>
-            <span class="tp-switch-desc tp-field-hint">Maximaler lokaler Browser-Speicher (Standard: 300). Bei Überschreitung wird auf 80% bereinigt.</span>
+            <span class="tp-switch-desc tp-field-hint">Maximaler lokaler Browser-Speicher (IndexedDB, Standard: 2000). Bei Überschreitung wird auf 80% bereinigt.</span>
           </div>
             </div>
           </details>
@@ -19015,6 +19103,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   // Element-lookup table: one record, shared by sync/bind/actions.
   function collectModalElements(shadow) {
     const dialog = shadow.getElementById('tp-settings-dialog');
@@ -19058,6 +19147,8 @@ const SHADOW_MODAL_STYLES = `
     const cacheDiskVal = shadow.getElementById('tp-cache-disk-val');
     const cacheStatsLabel = shadow.getElementById('tp-cache-stats-label');
     const cacheClearBtn = shadow.getElementById('tp-cache-clear-btn');
+    const sightingsStatsLabel = shadow.getElementById('tp-sightings-stats-label');
+    const sightingsClearBtn = shadow.getElementById('tp-sightings-clear-btn');
     const dataResetBtn = shadow.getElementById('tp-data-reset-btn');
     const realDealMinRange = shadow.getElementById('tp-real-deal-min-range');
     const realDealMinVal = shadow.getElementById('tp-real-deal-min-val');
@@ -19101,7 +19192,7 @@ const SHADOW_MODAL_STYLES = `
     const aboutVersion = shadow.getElementById('tp-about-version');
     const aboutHandler = shadow.getElementById('tp-about-handler');
     const aboutOpenDiagBtn = shadow.getElementById('tp-about-open-diag-btn');
-    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
+    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
   }
 
   // Built lazily (was setupUI-local): kompakt reads DEFAULT_LAYOUT, which
@@ -19186,7 +19277,10 @@ const SHADOW_MODAL_STYLES = `
 
       if (els.cacheStatsLabel) {
         const count = countCachedPriceStats();
-        els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${CONFIG.CACHE_DISK_LIMIT || 300} Einträge`;
+        els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${CONFIG.CACHE_DISK_LIMIT || DEFAULTS.CACHE_DISK_LIMIT} Einträge`;
+      }
+      if (els.sightingsStatsLabel) {
+        els.sightingsStatsLabel.textContent = `Deal-Sichtungen: ${countSightings()} Einträge`;
       }
 
       if (els.tavilyApiKeyInput) els.tavilyApiKeyInput.value = '';
@@ -19290,7 +19384,7 @@ const SHADOW_MODAL_STYLES = `
     bindDual(els.cacheDiskRange, els.cacheDiskVal, () => {
       if (els.cacheStatsLabel && els.cacheDiskVal) {
         const count = countCachedPriceStats();
-        els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${els.cacheDiskVal.value || 300} Einträge`;
+        els.cacheStatsLabel.textContent = `Lokaler Cache: ${count} / ${els.cacheDiskVal.value || DEFAULTS.CACHE_DISK_LIMIT} Einträge`;
       }
     });
 
@@ -19341,6 +19435,9 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
+
+
   function wireModalActions(els) {
     els.cacheClearBtn?.addEventListener('click', () => {
       const removed = clearPriceStatsCache();
@@ -19348,10 +19445,17 @@ const SHADOW_MODAL_STYLES = `
       clearMemoryAsinCache();
       clearTavilyCache();
       clearOpenRouterCache();
-      const diskLimit = (els.cacheDiskVal && parseInt(els.cacheDiskVal.value, 10)) || CONFIG.CACHE_DISK_LIMIT || 300;
+      const diskLimit = (els.cacheDiskVal && parseInt(els.cacheDiskVal.value, 10)) || CONFIG.CACHE_DISK_LIMIT || DEFAULTS.CACHE_DISK_LIMIT;
       if (els.cacheStatsLabel) els.cacheStatsLabel.textContent = `Lokaler Cache: 0 / ${diskLimit} Einträge`;
       triggerProcessListings();
       showToast(`Cache geleert (${removed} Produkte entfernt)`);
+    });
+
+    els.sightingsClearBtn?.addEventListener('click', () => {
+      const removed = clearSightings();
+      if (els.sightingsStatsLabel) els.sightingsStatsLabel.textContent = 'Deal-Sichtungen: 0 Einträge';
+      triggerProcessListings();
+      showToast(`Sichtungen geleert (${removed} Einträge)`);
     });
 
     bindAiSectionEvents(els);
@@ -19421,6 +19525,8 @@ const SHADOW_MODAL_STYLES = `
       if (!window.confirm('Wirklich ALLE Suite-Daten löschen? Preis-/Händler-Cache und sämtliche Einstellungen (inkl. Discord-Webhook) werden auf Standard zurückgesetzt.')) return;
       cancelBatchDealCheck();
       const removed = clearPriceStatsCache();
+      clearSightings();
+      if (isIdbAvailable()) idbClear(IDB_STORES.FEED_SNAPSHOTS);
       clearDealerMemory();
       clearMemoryAsinCache();
       clearTavilyCache();
@@ -19436,13 +19542,14 @@ const SHADOW_MODAL_STYLES = `
       }
       getProductCards().forEach(clearCardCache);
       try { localStorage.removeItem('tp_vcat_ident_v1'); } catch (e) {}
+      try { localStorage.removeItem(IGNORED_CATS_SNAPSHOT_KEY); } catch (e) {}
       try { sessionStorage.removeItem('tp_cat_expanded_branches'); } catch (e) {}
       try { localStorage.removeItem('tp_cat_expanded_branches'); } catch (e) {}
       try {
         const dead = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && k.includes('DISCORD_FORUM:')) dead.push(k);
+          if (k && (k.includes('DISCORD_FORUM:') || k.startsWith('tp_custom_feed_snap_v1_'))) dead.push(k);
         }
         dead.forEach(k => localStorage.removeItem(k));
       } catch (e) {}
@@ -19458,7 +19565,8 @@ const SHADOW_MODAL_STYLES = `
       resetConfigToDefaults({ includeSecrets: true, skipRender: true });
       triggerProcessListings();
       syncFieldsFromConfig(els);
-      if (els.cacheStatsLabel) els.cacheStatsLabel.textContent = `Lokaler Cache: 0 / ${CONFIG.CACHE_DISK_LIMIT || 300} Einträge`;
+      if (els.cacheStatsLabel) els.cacheStatsLabel.textContent = `Lokaler Cache: 0 / ${CONFIG.CACHE_DISK_LIMIT || DEFAULTS.CACHE_DISK_LIMIT} Einträge`;
+      if (els.sightingsStatsLabel) els.sightingsStatsLabel.textContent = 'Deal-Sichtungen: 0 Einträge';
       showToast(`Alle Daten gelöscht (${removed} Cache-Einträge, Einstellungen zurückgesetzt)`);
     });
 
@@ -19674,8 +19782,8 @@ const SHADOW_MODAL_STYLES = `
       }
       if (els.cacheTtlSelect) { const rawC = parseInt(els.cacheTtlSelect.value, 10); updates.REAL_DEAL_CACHE_HOURS = isNaN(rawC) ? 48 : rawC; }
       if (els.cacheNegTtlSelect) { const rawN = parseFloat(els.cacheNegTtlSelect.value); updates.NEGATIVE_CACHE_HOURS = isNaN(rawN) ? 2 : rawN; }
-      if (els.cacheMemoryVal) { const rawM = parseInt(els.cacheMemoryVal.value, 10); updates.CACHE_MEMORY_LIMIT = isNaN(rawM) ? 500 : rawM; }
-      if (els.cacheDiskVal) { const rawD = parseInt(els.cacheDiskVal.value, 10); updates.CACHE_DISK_LIMIT = isNaN(rawD) ? 300 : rawD; }
+      if (els.cacheMemoryVal) { const rawM = parseInt(els.cacheMemoryVal.value, 10); updates.CACHE_MEMORY_LIMIT = isNaN(rawM) ? DEFAULTS.CACHE_MEMORY_LIMIT : rawM; }
+      if (els.cacheDiskVal) { const rawD = parseInt(els.cacheDiskVal.value, 10); updates.CACHE_DISK_LIMIT = isNaN(rawD) ? DEFAULTS.CACHE_DISK_LIMIT : rawD; }
       if (els.realDealMinVal) { const rawMin = parseInt(els.realDealMinVal.value, 10); updates.REAL_DEAL_MIN_DISCOUNT = Number.isFinite(rawMin) ? Math.max(0, Math.min(90, rawMin)) : 30; }
       if (els.hideAdsToggle) updates.HIDE_ADS = els.hideAdsToggle.checked;
       if (els.filterRememberPerPageTypeToggle) updates.FILTER_REMEMBER_PER_PAGE_TYPE = els.filterRememberPerPageTypeToggle.checked;
@@ -23830,6 +23938,7 @@ const SHADOW_MODAL_STYLES = `
       if (!card) continue;
       const adopted = typeof document.importNode === 'function' ? document.importNode(card, true) : card;
       if (sanitizeImportedNode(adopted) === null) continue;
+      hydrateImportedImages(adopted);
       adopted.dataset.tpFeedSources = (item.sources || []).join(',');
       if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
       frag.appendChild(adopted);
@@ -23922,6 +24031,7 @@ const SHADOW_MODAL_STYLES = `
     }
 
     renderCustomFeedHeader();
+    loadNativeCategoryTree().catch(() => {});
     loadActiveProfileSnapshot();
     return true;
   }
@@ -25197,7 +25307,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.587';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.588';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

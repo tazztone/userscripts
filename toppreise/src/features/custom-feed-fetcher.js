@@ -17,6 +17,7 @@ import { getProductCards, getCardProductId } from '../page/cards.js';
 import { sanitizeImportedNode } from '../page/sanitize.js';
 import {
   getCachedCategoryTree,
+  loadNativeCategoryTree,
   getIgnoredCatsSnapshot,
   saveIgnoredCatsSnapshot,
   getIgnoredVcatIds
@@ -137,6 +138,9 @@ function parseHitsFromHtml(html) {
 export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
   if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
   const profile = normalizeFeedProfile(rawProfile);
+  if (!getCachedCategoryTree()) {
+    try { await loadNativeCategoryTree(); } catch {}
+  }
   const rootCatalog = getRootCategoryCatalog();
   const ignoredSnap = getIgnoredCatsSnapshot();
   const categoryIndex = getCachedCategoryTree();

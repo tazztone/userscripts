@@ -51,3 +51,39 @@ export function sanitizeImportedNode(root) {
   }
   return root;
 }
+
+/**
+ * Promotes safe lazy-image attributes (data-src / data-srcset) on imported cards
+ * so thumbnails and brand logos render without relying on Toppreise's lazysizes.
+ * Leaves data-secsrc / data-secsrcset untouched (secondary hover photos).
+ */
+export function hydrateImportedImages(root) {
+  if (!root || root.nodeType !== 1) return root;
+  const imgs = [];
+  if (root.tagName?.toLowerCase() === 'img') imgs.push(root);
+  if (typeof root.querySelectorAll === 'function') {
+    for (const img of root.querySelectorAll('img')) imgs.push(img);
+  }
+  for (const img of imgs) {
+    let promoted = false;
+    const dataSrc = img.getAttribute?.('data-src')?.trim() || '';
+    if (dataSrc && isSafeImportedUrl(dataSrc)) {
+      img.setAttribute('src', dataSrc);
+      img.removeAttribute('data-src');
+      promoted = true;
+    }
+    const dataSrcset = img.getAttribute?.('data-srcset')?.trim() || '';
+    if (dataSrcset && isSafeImportedUrl(dataSrcset, { srcset: true })) {
+      img.setAttribute('srcset', dataSrcset);
+      img.removeAttribute('data-srcset');
+      promoted = true;
+    }
+    if (promoted || img.classList?.contains?.('lazyload')) {
+      img.classList?.remove?.('lazyload', 'f_showOnlyWithJS');
+      if (!img.getAttribute?.('loading')) {
+        img.setAttribute?.('loading', 'lazy');
+      }
+    }
+  }
+  return root;
+}

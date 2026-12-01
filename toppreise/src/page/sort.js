@@ -77,10 +77,17 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
                              CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
                              CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                              (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
+  const isCustomFeedSplit = isCustomFeedPage();
+  const isSortEngineActive = isCustomSortActive || isCustomFeedSplit;
 
-  if (isCustomSortActive) {
+  if (isSortEngineActive) {
     // Ordering needs 2+ visible cards; restore below must run regardless.
-    if (list.length <= 1) return;
+    if (list.length <= 1) {
+      if (isCustomFeedSplit && typeof document?.getElementById === 'function') {
+        document.getElementById('tp-custom-feed-seen-sep')?.remove();
+      }
+      return;
+    }
   } else {
     // Restore must run even with zero visible cards: getProductCards filters
     // hidden rows, so staging can hide every sorted card at disable time.
@@ -137,7 +144,7 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
     }
   });
 
-  if (isCustomSortActive) {
+  if (isSortEngineActive) {
     // Rows derive from visible cards — active sort only; restore below re-derives instead.
     const productRows = Array.from(new Set(list.map(c => getCardSortableUnit(c)?.parentElement).filter(r => r && !r.closest('header, nav, footer, .breadcrumb, #tp-suite-filter-bar, .Plugin_ProductHistoryDropdown, .AbstractDropDown, #Plugin_MainHead, .DropDownMenuList'))));
     if (productRows.length === 0) return;
@@ -229,6 +236,14 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
         initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
       }));
       scored.sort((a, b) => (CONFIG.SORT_BY_OFFERS === 'desc' ? (b.count - a.count) : (a.count - b.count)) || (a.initialOrder - b.initialOrder));
+      sortedEntries = scored;
+    } else if (isCustomFeedSplit) {
+      const scored = list.map(c => ({
+        card: c,
+        item: getCardSortableUnit(c),
+        initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
+      }));
+      scored.sort((a, b) => a.initialOrder - b.initialOrder);
       sortedEntries = scored;
     }
 

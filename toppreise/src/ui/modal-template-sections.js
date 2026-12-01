@@ -119,6 +119,10 @@ export function renderDataSection() {
           <div id="tp-cache-stats-label">Lokaler Cache: 0 Einträge</div>
           <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary">🗑️ Cache leeren</button>
         </div>
+        <div class="tp-settings-group tp-cache-row">
+          <div id="tp-sightings-stats-label">Deal-Sichtungen: 0 Einträge</div>
+          <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary">👁️ Sichtungen leeren</button>
+        </div>
         <div class="tp-settings-group tp-switch-container">
           <div class="tp-switch-label">
             <label title="Lädt den günstigsten Händler für Deals ab Schwelle automatisch (statt per 🏬-Klick).">Händler automatisch laden</label>
@@ -154,18 +158,18 @@ export function renderDataSection() {
         <div class="tp-settings-group">
           <label title="Maximale Anzahl an Preishistorien im Arbeitsspeicher (LRU)">RAM-Cache Limit (Einträge)</label>
           <div class="tp-range-container">
-            <input type="range" id="tp-cache-memory-range" min="100" max="2000" step="50" value="500">
-            <input type="number" id="tp-cache-memory-val" min="100" max="2000" step="50" value="500">
+            <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="1500">
+            <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="1500">
           </div>
-          <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 500). Ältere Einträge weichen per LRU.</span>
+          <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 1500). Ältere Einträge weichen per LRU.</span>
         </div>
         <div class="tp-settings-group">
-          <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (localStorage)">Festplatten-Cache Limit (Einträge)</label>
+          <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (IndexedDB / localStorage)">Festplatten-Cache Limit (Einträge)</label>
           <div class="tp-range-container">
-            <input type="range" id="tp-cache-disk-range" min="100" max="1000" step="50" value="300">
-            <input type="number" id="tp-cache-disk-val" min="100" max="1000" step="50" value="300">
+            <input type="range" id="tp-cache-disk-range" min="100" max="5000" step="50" value="2000">
+            <input type="number" id="tp-cache-disk-val" min="100" max="5000" step="50" value="2000">
           </div>
-          <span class="tp-switch-desc tp-field-hint">Maximaler lokaler Browser-Speicher (Standard: 300). Bei Überschreitung wird auf 80% bereinigt.</span>
+          <span class="tp-switch-desc tp-field-hint">Maximaler lokaler Browser-Speicher (IndexedDB, Standard: 2000). Bei Überschreitung wird auf 80% bereinigt.</span>
         </div>
           </div>
         </details>

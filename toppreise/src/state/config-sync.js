@@ -125,7 +125,7 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
             if (val) {
               const activeType = getPageProfileType();
               badge.textContent = getPageProfileLabel(activeType);
-              badge.title = `Aktiver Seitentyp: ${activeType === 'neue' ? 'Neue Toppreise Feed' : 'Produktsuche & Katalog'}`;
+              badge.title = `Aktiver Seitentyp: ${activeType === 'custom-feed' ? 'Eigener Tiefstpreis-Feed' : activeType === 'neue' ? 'Neue Toppreise Feed' : 'Produktsuche & Katalog'}`;
               badge.style.opacity = '1';
             } else {
               badge.textContent = '🌐 Global (einheitlich)';
