@@ -7,7 +7,7 @@
 import { analyzePriceTimeSeries, medianOf, pctDrop } from '../domain/price.js';
 import { CONFIG } from '../state/config.js';
 import { isShippingPriceActive } from '../page/adapter.js';
-import { IDB_STORES, isIdbAvailable, idbGetAll, idbPut, idbClear, idbPrune } from '../state/idb.js';
+import { IDB_STORES, isIdbAvailable, idbGetAll, idbPut, idbPutBatch, idbClear, idbPrune } from '../state/idb.js';
 
 export const STATS_CACHE_PREFIX = 'tp_hist_v1_';
 const STATS_DAY_MS = 86400000;
@@ -77,7 +77,7 @@ export const ASIN_CACHE_PREFIX = 'tp_asin_v1_';
 // ASIN-Zuordnungen und Geteilt-Markierungen sind abgeleitete Produktdaten mit
 // derselben TTL wie die Preishistorie.
 const CACHE_PREFIXES = [STATS_CACHE_PREFIX, DEALER_CACHE_PREFIX, SHARED_CACHE_PREFIX, ASIN_CACHE_PREFIX];
-export const MAX_MEMORY_CACHE_ITEMS = 1500;
+export const MAX_MEMORY_CACHE_ITEMS = 2000;
 let idbHistoryHydrated = false;
 let idbHistoryCount = 0;
 
@@ -85,6 +85,8 @@ export async function hydratePriceCacheFromIdb() {
   if (!isIdbAvailable()) return 0;
   try {
     const rows = await idbGetAll(IDB_STORES.HISTORY);
+    // Sort oldest-first so lruSet retains the most recent entries if rows exceed RAM limit.
+    rows.sort((a, b) => (Number(a?.t) || Number(a?.v?.time) || 0) - (Number(b?.t) || Number(b?.v?.time) || 0));
     let loaded = 0;
     for (const row of rows) {
       if (!row?.k || !row?.v) continue;
@@ -382,6 +384,7 @@ export function setCachedPriceStats(productId, stats, isUnavailable = false, sto
   const useIdb = !explicitStorage && isIdbAvailable();
   if (useIdb) {
     idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time });
+    try { storage?.removeItem?.(key); } catch {}
     idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
     const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
     if (statsWriteCount === 1 && storage) {
@@ -504,17 +507,21 @@ export function recomputeCachedMedians(horizonDays, storage = null, { horizonOnl
     return { ...entry, ...fresh, time: entry.time, medianSig: sig, ...(entry.rawTimeSeries && fresh.rawTimeSeries === undefined ? { rawTimeSeries: entry.rawTimeSeries } : {}) };
   };
 
+  const pendingIdbRows = [];
   for (const [cacheKey, entry] of memoryCache) {
     const next = rewrite(entry);
     if (!next) continue;
     memoryCache.set(cacheKey, next);
     const persistPayload = serializeStatsForDisk(next);
     if (useIdb) {
-      idbPut(IDB_STORES.HISTORY, { k: cacheKey, v: persistPayload, t: next.time });
+      pendingIdbRows.push({ k: cacheKey, v: persistPayload, t: next.time });
     } else {
       safeStorageSet(storage, cacheKey, JSON.stringify(persistPayload));
     }
     count++;
+  }
+  if (pendingIdbRows.length) {
+    idbPutBatch(IDB_STORES.HISTORY, pendingIdbRows);
   }
   return count;
 }

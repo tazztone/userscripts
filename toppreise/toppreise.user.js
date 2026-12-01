@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.593
+// @version      2.18.594
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -5950,6 +5950,7 @@ const SHADOW_MODAL_STYLES = `
           resolve(null);
         };
         req.onblocked = () => {
+          idbPromise = null;
           resolve(null);
         };
       } catch {
@@ -5965,19 +5966,35 @@ const SHADOW_MODAL_STYLES = `
     return openIdb().then(db => {
       if (!db) return null;
       return new Promise(resolve => {
+        let settled = false;
+        const done = val => {
+          if (settled) return;
+          settled = true;
+          resolve(val);
+        };
         try {
           const tx = db.transaction(storeName, mode);
           const store = tx.objectStore(storeName);
           const req = op(store);
           if (!req) {
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => resolve(null);
+            tx.oncomplete = () => done(true);
+            tx.onerror = () => done(null);
+            tx.onabort = () => done(null);
             return;
           }
-          req.onsuccess = () => resolve(req.result ?? null);
-          req.onerror = () => resolve(null);
+          if (mode === 'readwrite') {
+            let result = true;
+            req.onsuccess = () => { result = req.result ?? true; };
+            req.onerror = () => done(null);
+            tx.oncomplete = () => done(result);
+            tx.onerror = () => done(null);
+            tx.onabort = () => done(null);
+          } else {
+            req.onsuccess = () => done(req.result ?? null);
+            req.onerror = () => done(null);
+          }
         } catch {
-          resolve(null);
+          done(null);
         }
       });
     });
@@ -5991,6 +6008,36 @@ const SHADOW_MODAL_STYLES = `
   function idbPut(storeName, record) {
     if (!record || typeof record !== 'object') return Promise.resolve(null);
     return runTx(storeName, 'readwrite', s => s.put(record));
+  }
+
+  async function idbPutBatch(storeName, records) {
+    if (!Array.isArray(records) || records.length === 0) return 0;
+    const db = await openIdb();
+    if (!db) return 0;
+    return new Promise(resolve => {
+      let settled = false;
+      const done = val => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        let written = 0;
+        for (const rec of records) {
+          if (rec && typeof rec === 'object') {
+            store.put(rec);
+            written++;
+          }
+        }
+        tx.oncomplete = () => done(written);
+        tx.onerror = () => done(0);
+        tx.onabort = () => done(0);
+      } catch {
+        done(0);
+      }
+    });
   }
 
   function idbDelete(storeName, key) {
@@ -6123,7 +6170,7 @@ const SHADOW_MODAL_STYLES = `
   // ASIN-Zuordnungen und Geteilt-Markierungen sind abgeleitete Produktdaten mit
   // derselben TTL wie die Preishistorie.
   const CACHE_PREFIXES = [STATS_CACHE_PREFIX, DEALER_CACHE_PREFIX, SHARED_CACHE_PREFIX, ASIN_CACHE_PREFIX];
-  const MAX_MEMORY_CACHE_ITEMS = 1500;
+  const MAX_MEMORY_CACHE_ITEMS = 2000;
   let idbHistoryHydrated = false;
   let idbHistoryCount = 0;
 
@@ -6131,6 +6178,8 @@ const SHADOW_MODAL_STYLES = `
     if (!isIdbAvailable()) return 0;
     try {
       const rows = await idbGetAll(IDB_STORES.HISTORY);
+      // Sort oldest-first so lruSet retains the most recent entries if rows exceed RAM limit.
+      rows.sort((a, b) => (Number(a?.t) || Number(a?.v?.time) || 0) - (Number(b?.t) || Number(b?.v?.time) || 0));
       let loaded = 0;
       for (const row of rows) {
         if (!row?.k || !row?.v) continue;
@@ -6428,6 +6477,7 @@ const SHADOW_MODAL_STYLES = `
     const useIdb = !explicitStorage && isIdbAvailable();
     if (useIdb) {
       idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time });
+      try { storage?.removeItem?.(key); } catch {}
       idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
       const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
       if (statsWriteCount === 1 && storage) {
@@ -6550,17 +6600,21 @@ const SHADOW_MODAL_STYLES = `
       return { ...entry, ...fresh, time: entry.time, medianSig: sig, ...(entry.rawTimeSeries && fresh.rawTimeSeries === undefined ? { rawTimeSeries: entry.rawTimeSeries } : {}) };
     };
 
+    const pendingIdbRows = [];
     for (const [cacheKey, entry] of memoryCache) {
       const next = rewrite(entry);
       if (!next) continue;
       memoryCache.set(cacheKey, next);
       const persistPayload = serializeStatsForDisk(next);
       if (useIdb) {
-        idbPut(IDB_STORES.HISTORY, { k: cacheKey, v: persistPayload, t: next.time });
+        pendingIdbRows.push({ k: cacheKey, v: persistPayload, t: next.time });
       } else {
         safeStorageSet(storage, cacheKey, JSON.stringify(persistPayload));
       }
       count++;
+    }
+    if (pendingIdbRows.length) {
+      idbPutBatch(IDB_STORES.HISTORY, pendingIdbRows);
     }
     return count;
   }
@@ -6732,7 +6786,7 @@ const SHADOW_MODAL_STYLES = `
     REAL_DEAL_MIN_DISCOUNT: { type: 'int', default: 30, min: 0, max: 90 },
     REAL_DEAL_CACHE_HOURS: { type: 'int', default: 48, min: 1, max: 336 },
     NEGATIVE_CACHE_HOURS: { type: 'float', default: 2, min: 0.25, max: 24 },
-    CACHE_MEMORY_LIMIT: { type: 'int', default: 1500, min: 100, max: 5000 },
+    CACHE_MEMORY_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
     CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
     FILTER_SEEN_ENABLED: { type: 'bool', default: false },
     FILTER_SEEN_MODE: { type: 'mode', default: 'dim' },
@@ -18473,10 +18527,10 @@ const SHADOW_MODAL_STYLES = `
           <div class="tp-settings-group">
             <label title="Maximale Anzahl an Preishistorien im Arbeitsspeicher (LRU)">RAM-Cache Limit (Einträge)</label>
             <div class="tp-range-container">
-              <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="1500">
-              <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="1500">
+              <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="2000">
+              <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="2000">
             </div>
-            <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 1500). Ältere Einträge weichen per LRU.</span>
+            <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 2000). Ältere Einträge weichen per LRU.</span>
           </div>
           <div class="tp-settings-group">
             <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (IndexedDB / localStorage)">Festplatten-Cache Limit (Einträge)</label>
@@ -25865,7 +25919,7 @@ let styleEl = document.getElementById('tp-unified-settings-styles');
   }
 
   if (typeof window !== 'undefined') {
-    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.593';
+    const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.594';
     const isDebugHost = CONFIG.DEBUG === true || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || ''));
     const isFileFixture = typeof location !== 'undefined' && location.protocol === 'file:';
     if (isDebugHost) {

@@ -63,6 +63,7 @@ function openIdb() {
         resolve(null);
       };
       req.onblocked = () => {
+        idbPromise = null;
         resolve(null);
       };
     } catch {
@@ -78,19 +79,35 @@ function runTx(storeName, mode, op) {
   return openIdb().then(db => {
     if (!db) return null;
     return new Promise(resolve => {
+      let settled = false;
+      const done = val => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
       try {
         const tx = db.transaction(storeName, mode);
         const store = tx.objectStore(storeName);
         const req = op(store);
         if (!req) {
-          tx.oncomplete = () => resolve(true);
-          tx.onerror = () => resolve(null);
+          tx.oncomplete = () => done(true);
+          tx.onerror = () => done(null);
+          tx.onabort = () => done(null);
           return;
         }
-        req.onsuccess = () => resolve(req.result ?? null);
-        req.onerror = () => resolve(null);
+        if (mode === 'readwrite') {
+          let result = true;
+          req.onsuccess = () => { result = req.result ?? true; };
+          req.onerror = () => done(null);
+          tx.oncomplete = () => done(result);
+          tx.onerror = () => done(null);
+          tx.onabort = () => done(null);
+        } else {
+          req.onsuccess = () => done(req.result ?? null);
+          req.onerror = () => done(null);
+        }
       } catch {
-        resolve(null);
+        done(null);
       }
     });
   });
@@ -104,6 +121,36 @@ export function idbGet(storeName, key) {
 export function idbPut(storeName, record) {
   if (!record || typeof record !== 'object') return Promise.resolve(null);
   return runTx(storeName, 'readwrite', s => s.put(record));
+}
+
+export async function idbPutBatch(storeName, records) {
+  if (!Array.isArray(records) || records.length === 0) return 0;
+  const db = await openIdb();
+  if (!db) return 0;
+  return new Promise(resolve => {
+    let settled = false;
+    const done = val => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      let written = 0;
+      for (const rec of records) {
+        if (rec && typeof rec === 'object') {
+          store.put(rec);
+          written++;
+        }
+      }
+      tx.oncomplete = () => done(written);
+      tx.onerror = () => done(0);
+      tx.onabort = () => done(0);
+    } catch {
+      done(0);
+    }
+  });
 }
 
 export function idbDelete(storeName, key) {

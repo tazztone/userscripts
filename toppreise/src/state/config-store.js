@@ -45,7 +45,7 @@ export const SETTING_SCHEMA = {
   REAL_DEAL_MIN_DISCOUNT: { type: 'int', default: 30, min: 0, max: 90 },
   REAL_DEAL_CACHE_HOURS: { type: 'int', default: 48, min: 1, max: 336 },
   NEGATIVE_CACHE_HOURS: { type: 'float', default: 2, min: 0.25, max: 24 },
-  CACHE_MEMORY_LIMIT: { type: 'int', default: 1500, min: 100, max: 5000 },
+  CACHE_MEMORY_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
   CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
   FILTER_SEEN_ENABLED: { type: 'bool', default: false },
   FILTER_SEEN_MODE: { type: 'mode', default: 'dim' },

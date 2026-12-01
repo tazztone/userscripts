@@ -158,10 +158,10 @@ export function renderDataSection() {
         <div class="tp-settings-group">
           <label title="Maximale Anzahl an Preishistorien im Arbeitsspeicher (LRU)">RAM-Cache Limit (Einträge)</label>
           <div class="tp-range-container">
-            <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="1500">
-            <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="1500">
+            <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="2000">
+            <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="2000">
           </div>
-          <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 1500). Ältere Einträge weichen per LRU.</span>
+          <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 2000). Ältere Einträge weichen per LRU.</span>
         </div>
         <div class="tp-settings-group">
           <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (IndexedDB / localStorage)">Festplatten-Cache Limit (Einträge)</label>

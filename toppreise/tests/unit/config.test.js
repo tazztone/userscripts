@@ -289,12 +289,12 @@ describe('FILTER_CYCLE deal discount mapping', () => {
     assert.equal(shadow._toggle.checked, false);
   });
 
-  it('sanitizes CACHE_MEMORY_LIMIT (100..5000, default 1500)', () => {
-    assert.equal(DEFAULTS.CACHE_MEMORY_LIMIT, 1500);
+  it('sanitizes CACHE_MEMORY_LIMIT (100..5000, default 2000)', () => {
+    assert.equal(DEFAULTS.CACHE_MEMORY_LIMIT, 2000);
     assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 50), 100);
     assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 750), 750);
     assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 9000), 5000);
-    assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 'invalid'), 1500);
+    assert.equal(sanitizeConfigValue('CACHE_MEMORY_LIMIT', 'invalid'), 2000);
   });
 
   it('sanitizes CACHE_DISK_LIMIT (100..5000, default 2000)', () => {

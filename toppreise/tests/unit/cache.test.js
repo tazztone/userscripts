@@ -46,24 +46,24 @@ describe('Bounded Cache Module', () => {
   });
 
   describe('Capacity Bounds & LRU Eviction', () => {
-    it('enforces MAX_MEMORY_CACHE_ITEMS = 1500', () => {
-      assert.equal(MAX_MEMORY_CACHE_ITEMS, 1500);
+    it('enforces MAX_MEMORY_CACHE_ITEMS = 2000', () => {
+      assert.equal(MAX_MEMORY_CACHE_ITEMS, 2000);
 
-      // Insert 1505 items
-      for (let i = 1; i <= 1505; i++) {
+      // Insert 2005 items
+      for (let i = 1; i <= 2005; i++) {
         setCachedPriceStats(`p${i}`, { tiefstpreis: 100 + i }, false, null);
       }
 
-      assert.equal(memoryCache.size, 1500);
+      assert.equal(memoryCache.size, 2000);
       // Items 1..5 should have been evicted by FIFO/LRU
       assert.equal(memoryCache.has(statsKey('p1')), false);
       assert.equal(memoryCache.has(statsKey('p5')), false);
       assert.equal(memoryCache.has(statsKey('p6')), true);
-      assert.equal(memoryCache.has(statsKey('p1505')), true);
+      assert.equal(memoryCache.has(statsKey('p2005')), true);
     });
 
     it('promotes accessed items in LRU order', () => {
-      for (let i = 1; i <= 1500; i++) {
+      for (let i = 1; i <= 2000; i++) {
         setCachedPriceStats(`p${i}`, { tiefstpreis: 100 }, false, null);
       }
 
@@ -72,12 +72,12 @@ describe('Bounded Cache Module', () => {
       assert.ok(hit);
 
       // Now insert 1 more item, which triggers eviction of the oldest (p2, not p1)
-      setCachedPriceStats('p1501', { tiefstpreis: 200 }, false, null);
+      setCachedPriceStats('p2001', { tiefstpreis: 200 }, false, null);
 
-      assert.equal(memoryCache.size, 1500);
+      assert.equal(memoryCache.size, 2000);
       assert.equal(memoryCache.has(statsKey('p1')), true);  // Promoted, so kept
       assert.equal(memoryCache.has(statsKey('p2')), false); // Oldest, evicted
-      assert.equal(memoryCache.has(statsKey('p1501')), true);
+      assert.equal(memoryCache.has(statsKey('p2001')), true);
     });
 
     it('respects configurable CACHE_MEMORY_LIMIT and trims lazily on insertion', () => {
