@@ -18,6 +18,7 @@ import { getCardSortableUnit } from '../../page/sort.js';
 import { openTabUrl } from '../../utils/common.js';
 import { isShippingPriceActive, scheduleProcessListings } from '../../page/adapter.js';
 import { scanState } from '../../state/store.js';
+import { getSighting, classifySighting, formatRelativeAge } from '../../state/sightings.js';
 import { startBatchCheck } from '../floating-cta.js';
 import { setTextIfChanged, setTitleIfChanged } from './dom-helpers.js';
 import { renderHeat, renderFilterVerdict } from './deal-badge.js';
@@ -291,6 +292,53 @@ export function renderEmptyState(cards, counts) {
   }
 }
 
+function renderSightingBadge(ctx) {
+  const { card, pid, cardPrice } = ctx;
+  if (!card || !pid) return;
+  const rec = getSighting(pid);
+  const isDouble = card.dataset?.tpFeedDoubleHit === '1';
+  const existing = card.querySelector('.tp-sighting-badge-wrap');
+  if (!rec && !isDouble) {
+    existing?.remove();
+    return;
+  }
+  const st = rec ? classifySighting(pid, cardPrice) : 'untracked';
+  const parts = [];
+  if (st === 'new') {
+    const age = formatRelativeAge(rec.firstSeen);
+    parts.push(`<span class="tp-sighting-badge tp-sighting-new">🆕 Neu${age ? ' · ' + age : ''}</span>`);
+  } else if (st === 'dropped') {
+    const prevStr = rec.prevPrice > 0 ? `CHF ${rec.prevPrice.toFixed(2)}` : '';
+    const curStr = cardPrice > 0 ? `CHF ${cardPrice.toFixed(2)}` : '';
+    parts.push(`<span class="tp-sighting-badge tp-sighting-dropped">📉 ${prevStr && curStr ? `${prevStr} → ${curStr}` : 'Weiter gefallen'}</span>`);
+  } else if (st === 'seen') {
+    parts.push(`<span class="tp-sighting-badge tp-sighting-seen">👁️ Gesehen</span>`);
+  }
+  if (isDouble) {
+    parts.push(`<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis">💎 Top-Treffer</span>`);
+  }
+  const html = parts.join('');
+  if (!html) {
+    existing?.remove();
+    return;
+  }
+  let wrap = existing;
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.className = 'tp-sighting-badge-wrap';
+    const titleEl = findCardTitleElement(card);
+    if (titleEl && titleEl.parentElement) {
+      titleEl.parentElement.insertBefore(wrap, titleEl);
+    } else {
+      card.insertBefore(wrap, card.firstChild);
+    }
+  }
+  if (wrap._tpLastHtml !== html) {
+    wrap._tpLastHtml = html;
+    wrap.innerHTML = html;
+  }
+}
+
 // Orchestrator (signature frozen — app.js untouched): builds ctx once,
 // paints heat + verdict, then chrome steps in the original order.
 export function renderCardEffects(cd, filters, isNeueFeed, activeStores) {
@@ -313,6 +361,7 @@ export function renderCardEffects(cd, filters, isNeueFeed, activeStores) {
   renderBadgeVerdict(ctx, filters, isNeueFeed);
   renderHeat(ctx);
   renderFilterVerdict(ctx, filters, activeStores);
+  renderSightingBadge(ctx);
   renderSparklineRow(ctx);
   applyVerifiedCue(ctx);
   renderShareButton(ctx, cd);

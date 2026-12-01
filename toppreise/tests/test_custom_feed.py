@@ -1,0 +1,154 @@
+"""Playwright E2E tests for Custom Deal Feed (/produktsuche#tp-feed), sightings, and Neu-badge placement."""
+
+from playwright.sync_api import Page
+
+
+def _card_html(pid: str, title: str, price: str, badges: str = "") -> str:
+    return f"""
+    <div class="Plugin_Product mixedBrowsingList container" data-entity-id="{pid}" data-link="/preisvergleich/Smartphones/{title.replace(' ', '-')}-p{pid}">
+      <div class="row">
+        <a href="/preisvergleich/Smartphones/{title.replace(' ', '-')}-p{pid}" class="col-auto image">
+          {badges}
+        </a>
+        <div class="col">
+          <div class="product-name"><a href="/preisvergleich/Smartphones/{title.replace(' ', '-')}-p{pid}">{title}</a></div>
+          <div class="priceContainer shippingPrice"><span class="currency">CHF </span><div class="Plugin_Price">{price}</div></div>
+        </div>
+      </div>
+    </div>
+    """
+
+
+def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
+    """Entering #tp-feed mounts the workspace, fetches & deduplicates pr~2 + pr~4,
+    tracks seen/new/dropped sightings across refreshes, and splits sections cleanly."""
+    # Simulate a /produktsuche page structure and switch hash to #tp-feed
+    page.evaluate("""() => {
+        document.body.setAttribute('data-current_url', '/produktsuche');
+        // Hide mock_toppreise.html's /neue-toppreise cards so only /produktsuche structure exists
+        document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+        if (!document.querySelector('#Plugin_MainHead')) {
+            const head = document.createElement('div');
+            head.id = 'Plugin_MainHead';
+            document.body.prepend(head);
+        }
+        if (!document.querySelector('.f_browsingListContainer')) {
+            const wrap = document.createElement('div');
+            wrap.className = 'f_browsingListContainer';
+            const nativeList = document.createElement('div');
+            nativeList.className = 'Plugin_MixedBrowsingList';
+            wrap.appendChild(nativeList);
+            document.body.appendChild(wrap);
+        }
+        window.ToppreiseSuite.updateConfig('CUSTOM_FEED_AUTO_VERIFY', false);
+        window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+            id: 'default',
+            name: 'Test Feed',
+            ratings: ['2', '4'],
+            categoryMode: 'custom',
+            includeCatIds: ['c200'],
+            minPriceChf: 40,
+            maxPriceChf: 500,
+            availability: '1',
+            minYear: 2024,
+            sourceSort: 'rd',
+            pagesPerSource: 1
+        }]);
+        location.hash = '#tp-feed';
+        window.ToppreiseSuite.handleRouteTransition();
+    }""")
+
+    page.wait_for_selector('#tp-custom-feed-header')
+    page.wait_for_selector('#tp-custom-feed-list')
+    assert page.locator('#tp-nav-custom-feed').is_visible()
+    assert page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
+
+    # Mock fetch for Round 1: pr~2 has 701 + 702, pr~4 has 702 (double hit) + 703
+    card_701 = _card_html("701", "Alpha Phone", "199.00")
+    card_702 = _card_html("702", "Beta Phone", "299.00")
+    card_703 = _card_html("703", "Gamma Phone", "399.00")
+    page.evaluate(
+        """([c701, c702, c703]) => {
+            window.__tpSeenUrls = [];
+            window.__tpHadXhrHeader = false;
+            window.__tpRound = 1;
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    window.__tpSeenUrls.push(url);
+                    if (opts && opts.headers && ('X-Requested-With' in opts.headers)) {
+                        window.__tpHadXhrHeader = true;
+                    }
+                    let body = '';
+                    if (window.__tpRound === 1) {
+                        body = url.includes('pr~2')
+                            ? `<span class="f_hits">50 Treffer</span>${c701}${c702}`
+                            : `<span class="f_hits">30 Treffer</span>${c702}${c703}`;
+                    } else {
+                        const c702Drop = c702.replace('299.00', '249.00');
+                        const c704 = c703.replaceAll('703', '704').replaceAll('Gamma', 'Delta').replace('399.00', '149.00');
+                        body = url.includes('pr~2')
+                            ? `<span class="f_hits">55 Treffer</span>${c701}${c702Drop}`
+                            : `<span class="f_hits">35 Treffer</span>${c704}`;
+                    }
+                    return { ok: true, status: 200, text: async () => body };
+                }
+                return origFetch(url, opts);
+            };
+        }""",
+        [card_701, card_702, card_703],
+    )
+
+    # Round 1 refresh
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"]')
+
+    urls = page.evaluate("() => window.__tpSeenUrls")
+    assert len(urls) == 2
+    assert all('%2b' in u and '%252b' not in u for u in urls)
+    assert page.evaluate("() => window.__tpHadXhrHeader") is False
+
+    # 3 deduplicated cards; 702 flagged as double-hit
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 3
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"] .tp-sighting-double').count() == 1
+    assert page.locator('#tp-custom-feed-list .tp-sighting-new').count() == 3
+
+    # Mark all seen
+    page.click('#tp-cf-mark-seen-btn')
+    page.wait_for_selector('#tp-custom-feed-list .tp-sighting-seen')
+    assert page.locator('#tp-custom-feed-list .tp-sighting-seen').count() == 3
+
+    # Round 2: 701 unchanged (seen -> Section 2), 702 dropped (Section 1), 704 new (Section 1)
+    page.evaluate("() => { window.__tpRound = 2; }")
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"]')
+
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"] .tp-sighting-new').count() == 1
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"] .tp-sighting-dropped').count() == 1
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="701"] .tp-sighting-seen').count() == 1
+    assert page.locator('#tp-custom-feed-seen-sep').count() == 1
+
+
+def test_neu_badge_clears_native_price_badges_ribbon(page: Page):
+    """On cards containing Toppreise's native .priceBadges ribbon, .tp-deal-fresh::after
+    shifts to bottom-left (bottom: 7px, left: 38px) instead of overlapping top-left."""
+    card_with_ribbon = _card_html(
+        "909",
+        "Ribbon Product",
+        "99.00",
+        badges='<div class="priceBadges"><span class="priceBadge topDealBadge">Top Deal</span></div>',
+    )
+    style = page.evaluate(
+        """(html) => {
+            const wrap = document.createElement('div');
+            wrap.innerHTML = html;
+            const card = wrap.firstElementChild;
+            card.classList.add('tp-deal-fresh');
+            document.body.appendChild(card);
+            const cs = getComputedStyle(card, '::after');
+            return { bottom: cs.bottom, left: cs.left };
+        }""",
+        card_with_ribbon,
+    )
+    assert style["bottom"] == "7px"
+    assert style["left"] == "38px"

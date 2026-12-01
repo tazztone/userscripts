@@ -110,6 +110,11 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
               <span class="tp-count-badge" data-row-count="vortief" style="display: ${vortiefHidden > 0 ? 'inline-flex' : 'none'};">${vortiefHidden > 0 ? vortiefHidden : ''}</span>
               <button class="tp-filter-mode-btn" data-mode-key="VORTIEF_MODE">Normal</button>
             </div>
+            <div class="tp-filter-row" data-filter-row="seen">
+              <span class="tp-filter-label tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen oder verbergen.">Gesehen</span>
+              <span class="tp-count-badge" data-row-count="seen" style="display: none;"></span>
+              <button class="tp-filter-mode-btn" data-mode-key="FILTER_SEEN_MODE">Normal</button>
+            </div>
             <div class="tp-filter-row" data-filter-row="price">
               <span class="tp-filter-label tp-glossary-term" title="Preisbereich in CHF. Angebote ausserhalb des Bereichs werden gefiltert.">Preis (CHF)</span>
               <div class="tp-range-group" id="tp-bar-price-group">

@@ -107,3 +107,13 @@ _Avoid_: Feed-Presets, Multi-Feed
 **Kategorie-Suche**:
 Echtzeit-Filtereingabe oberhalb des Kategorie-Baums zur sofortigen Schnellsuche über alle 2'593 Kategorienamen und Pfade.
 
+**Mein Feed**:
+Eigener virtueller Tiefstpreis-Feed unter `/produktsuche#tp-feed` (erreichbar über `✨ Mein Feed` in der Kopfzeile). Kombiniert Toppreise's serverseitige `Preiseinschätzung`-Filter (`sehr niedrig`, `bisher tiefster`, `Tiefstpreis 12 Mt.`) mit Multi-Kategorie-Auswahl (`cpsids=`, Standard: Sync der ignorierten Kategorien von `/neue-toppreise`), Preis-/Verfügbarkeits-/Jahres-Filtern und lokaler Chronologie.
+
+**Sichtung / Gesehen**:
+Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: trennt `🆕 Neu` und `📉 Weiter gefallen` (Sektion 1 oben) von `👁️ Gesehen` (Sektion 2 unten). `Gesehen` ist ein 4-State Filtergrund (`Normal / Dimmen / Verbergen / Hervorheben`) und lässt sich per `✓ Alle als gesehen` zurücksetzen.
+
+**Top-Treffer**:
+Produkt im eigenen Feed, das gleichzeitig sowohl unter `sehr niedrig` (`pr~2`) als auch unter `bisher tiefster` (`pr~4`) erscheint (`💎 Top-Treffer`).
+
+

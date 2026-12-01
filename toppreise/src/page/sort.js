@@ -13,6 +13,8 @@ import {
 } from './cards.js';
 import { getDisplayDelta } from '../domain/deal-score.js';
 import { hasUsablePriceStats } from '../scanner/cache.js';
+import { isCustomFeedPage } from './adapter.js';
+import { getSighting, classifySighting } from '../state/sightings.js';
 
 // Original placement (no synthetic ids on host parents): item → {parent, placeholder}.
 // The placeholder comment marks the exact pre-sort position; restore inserts
@@ -73,6 +75,7 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
 
   const isCustomSortActive = CONFIG.BESTPREISE_MODE_ACTIVE ||
                              CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
+                             CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                              (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
 
   if (isCustomSortActive) {
@@ -145,7 +148,61 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
 
     const byCard = cardDataList ? new Map(cardDataList.map(cd => [cd.card, cd])) : null;
     const cdFor = c => byCard?.get(c) || extractCardData(c);
-    if (CONFIG.BESTPREISE_MODE_ACTIVE || CONFIG.SORT_BY_OFFERS === 'discount-desc') {
+
+    // Custom feed two-section split: Section 1 = Neu/Gefallen, Section 2 = Gesehen.
+    const customFeedActive = isCustomFeedPage();
+    if (customFeedActive) {
+      let hasSec1 = false;
+      let hasSec2 = false;
+      for (const c of list) {
+        const cd = cdFor(c);
+        const st = classifySighting(cd.pid, cd.cardPrice);
+        const sec = st === 'seen' ? '2' : '1';
+        c.dataset.tpSection = sec;
+        const unit = getCardSortableUnit(c);
+        if (unit) unit.dataset.tpSection = sec;
+        if (!c.classList?.contains('tp-filtered')) {
+          if (sec === '2') hasSec2 = true;
+          else hasSec1 = true;
+        }
+      }
+      let sepEl = primaryRow.querySelector?.('#tp-custom-feed-seen-sep') || null;
+      if (hasSec1 && hasSec2 && typeof document !== 'undefined') {
+        if (!sepEl) {
+          sepEl = document.createElement('div');
+          sepEl.id = 'tp-custom-feed-seen-sep';
+          sepEl.className = 'fillUpSeparator tp-custom-feed-sep';
+          sepEl.textContent = '👁️ Bereits gesehen';
+          primaryRow.appendChild(sepEl);
+        }
+      } else if (sepEl) {
+        sepEl.remove();
+      }
+    }
+
+    if (CONFIG.SORT_BY_OFFERS === 'discovered-desc') {
+      const scored = list.map(c => {
+        const cd = cdFor(c);
+        const rec = getSighting(cd.pid);
+        const discoveredAt = rec ? Math.max(rec.lastDropAt || 0, rec.firstSeen || 0) : 0;
+        const sortBasisOk = cd.basisMatches ?? basisMatchesFor(cd.stats, cd.cardPriceBasis);
+        const vStats = cd.verifiedStats ?? (sortBasisOk ? cd.stats : null);
+        const usable = hasUsablePriceStats(vStats);
+        const displayDelta = cd.displayDelta ?? (vStats ? getDisplayDelta(cd.cardPrice, vStats) : null);
+        const isDeal = !!cd.dealScore || (usable && (displayDelta?.kind === 'at-low' || displayDelta?.kind === 'new-low'));
+        const tier = isDeal ? 2 : (usable ? 0 : 1);
+        return {
+          card: c,
+          item: getCardSortableUnit(c),
+          discoveredAt,
+          tier,
+          badgePct: getCardEffectiveDiscount(cd),
+          initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
+        };
+      });
+      scored.sort((a, b) => (b.discoveredAt - a.discoveredAt) || (b.tier - a.tier) || (b.badgePct - a.badgePct) || (a.initialOrder - b.initialOrder));
+      sortedEntries = scored;
+    } else if (CONFIG.BESTPREISE_MODE_ACTIVE || CONFIG.SORT_BY_OFFERS === 'discount-desc') {
       const scored = list.map(c => {
         const cd = cdFor(c);
         const sortBasisOk = cd.basisMatches ?? basisMatchesFor(cd.stats, cd.cardPriceBasis);

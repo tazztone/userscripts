@@ -534,3 +534,19 @@ deliberately not pursued — nothing needs it.)
   - Rejected for inline Top-5 display: ~10–15 MB download per multi-store lookup, CAPTCHA/bot-gate risk against user Amazon sessions, inaccurate CH checkout pricing (unauthenticated requests reflect 19–22% EU VAT vs 8.1% CH export VAT and omit CH shipping eligibility/fees), FX conversion needed for `GBP`/`PLN`/`SEK`, and extra `@connect` grants beyond `src/app.js`'s current `amazon.{de,com,fr,it,co.uk}`.
 - **Existing Codebase Contract (unchanged):** ASIN extraction/resolution (`isAllowedAmazonUrl`, `parseAmazonAsin`, `resolveAmazonAsin`, persistent `tp_asin_v1_*` cache) lives in `src/page/product-offers.js`; Keepa modal and `.tp-keepa-links` footer live in `src/ui/sparkline.js` (`openSparklinePopout`), gated on Amazon being cheapest merchant + `CONFIG.KEEPA_CHART_ENABLED !== false`.
 
+
+
+---
+
+## 26. Server-Side `Preiseinschätzung` & Multi-Category `cpsids` + `sfh` Grammar (2026-12-01)
+
+- **Endpoint:** `/produktsuche?cpsids=<cats>&p=<page>&sfh=<serialized>`
+- **Multi-category whitelist (`cpsids=`):** Accepts arbitrary dot-separated root and subcategory IDs (`c200.c654.c1346`, tested with 17+ root IDs in 1 request). Root exclusions from `/neue-toppreise` (`Plugin_IgnoredCategories`) can be inverted server-side into `cpsids=`.
+- **`sfh=` filter tokens (delimiter MUST be literal `%2b`, never double-encoded `%252b`):**
+  - `pr~1` (*niedrig*), `pr~2` (*sehr niedrig*), `pr~3` (*Tiefstpreis 12 Mt.*), `pr~4` (*bisher tiefster*) — single-select per request.
+  - `ip~<rappen>` / `xp~<rappen>` — min/max price in Rappen (`ip~4000` = CHF 40.00).
+  - `a~1` (*ab Lager*), `a~3` (≤1 Wo), `a~4` (≤2 Wo), `a~5` (≤4 Wo).
+  - `iy~<year>` / `xy~<year>` — catalog listing year (`CreationYear`).
+  - `d~<dealerId>` — dealer filter.
+  - `s~rd` (*Beliebteste*), `s~od` (*Meiste Angebote*), `s~td` (*Neueste im Katalog*), `s~va` (*Lieferbare zuerst*).
+- **Native card badges:** `.priceBadges` carries `.topDealBadge` (*Top Deal*), `.lowestPriceBadge` (*Tiefstpreis*), `.hotBadge` (*Beliebt*).

@@ -110,6 +110,7 @@ export function renderCustomFeedHeader(progress = null) {
     ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
     : '🔄 Aktualisieren';
 
+  const chronoActive = CONFIG.SORT_BY_OFFERS === 'discovered-desc';
   header.innerHTML = `
     <div class="tp-cf-row">
       <div class="tp-cf-tabs">
@@ -119,6 +120,7 @@ export function renderCustomFeedHeader(progress = null) {
       </div>
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn">${refreshLabel}</button>
+        <button type="button" class="tp-cf-btn${chronoActive ? ' tp-cf-tab-active' : ''}" id="tp-cf-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren">🕒 Entdeckt</button>
         <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle sichtbaren Deals als gesehen markieren">✓ Alle als gesehen</button>
         <button type="button" class="tp-cf-btn" id="tp-cf-exit-btn" title="Zur normalen Produktsuche zurückkehren">← Suche</button>
       </div>
@@ -179,6 +181,12 @@ export function renderCustomFeedHeader(progress = null) {
     } else {
       triggerCustomFeedRefresh();
     }
+  });
+  header.querySelector('#tp-cf-chrono-btn')?.addEventListener('click', () => {
+    const next = CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'none' : 'discovered-desc';
+    updateConfig('SORT_BY_OFFERS', next);
+    renderCustomFeedHeader();
+    showToast(next === 'discovered-desc' ? '🕒 Chronologische Sortierung aktiv' : 'Chronologische Sortierung aus');
   });
   header.querySelector('#tp-cf-mark-seen-btn')?.addEventListener('click', () => {
     const pids = (currentSnapshot?.items || []).map(it => it.pid);

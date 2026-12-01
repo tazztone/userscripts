@@ -405,6 +405,10 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
             paintCycleButtons(bar, 'VORTIEF_MODE');
             break;
           }
+          case 'FILTER_SEEN_ENABLED': {
+            paintCycleButtons(bar, 'FILTER_SEEN_MODE');
+            break;
+          }
           case 'OUTLIER_REJECTION_ENABLED': {
             syncMiniToggle(bar.querySelector('#tp-bar-outlier-toggle'), val !== false, 'Ausreisser-Filter');
             const dim = val === false;
@@ -436,7 +440,8 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
           case 'FILTER_PRICE_MODE':
           case 'FILTER_SAVINGS_MODE':
           case 'HIDE_UNCHECKED_MODE':
-          case 'VORTIEF_MODE': {
+          case 'VORTIEF_MODE':
+          case 'FILTER_SEEN_MODE': {
             paintCycleButtons(bar, key);
             break;
           }

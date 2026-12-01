@@ -189,6 +189,7 @@ export function renderFilterVerdict(ctx, filters, activeStores) {
   card.classList.toggle('tp-price-filtered', filtersActive && !!filters.isOutOfPriceRange);
   card.classList.toggle('tp-savings-filtered', filtersActive && !!filters.isBelowMinSavings);
   card.classList.toggle('tp-vortief-excluded', filtersActive && filters.isVortiefExcluded === true);
+  card.classList.toggle('tp-seen-filtered', filtersActive && !!filters.isSeen);
 
   // 3. Toppreis Highlighting (filtered store holds the cheapest offer).
   // Dealer verdict is single-sourced from dealerLoserFor (cards.js) — no

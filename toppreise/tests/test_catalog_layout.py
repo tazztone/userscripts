@@ -3155,7 +3155,7 @@ def test_filter_modes_default_to_dim_on_fresh_install(page: Page):
     modes = page.evaluate("() => ['FILTER_NEG_MODE', 'FILTER_MIN_MODE', 'FILTER_DEAL_DISCOUNT_MODE', 'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE', 'FILTER_PRICE_MODE', 'FILTER_SAVINGS_MODE', 'DEALER_MODE'].map(k => window.ToppreiseSuite.CONFIG[k])")
     assert modes == ['dim'] * 8
     _open_filter_popover(page)
-    assert [b.inner_text() for b in page.locator('.tp-filter-mode-btn').all()] == ['Normal'] * 7 + ['Dimmen']
+    assert [b.inner_text() for b in page.locator('.tp-filter-mode-btn').all()] == ['Normal'] * 8 + ['Dimmen']
 
 
 def test_stored_hide_modes_migrate_to_dim_once(page: Page, userscript_content):

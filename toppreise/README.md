@@ -48,7 +48,7 @@ Requires a userscript manager browser extension:
 - [Violentmonkey](https://violentmonkey.github.io/) (recommended: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.586)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.587)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > The userscript includes embedded `@updateURL` and `@downloadURL` metadata headers. Your userscript manager will automatically check GitHub in the background and keep your installation up to date.
@@ -186,6 +186,7 @@ The userscript dynamically tailors its UI to the current page type:
 | ② | **Unverified Scan Pill** | Striped-gray badge indicating unverified catalog item; click to fetch price history. |
 
 * **Deal Feeds (`/neue-toppreise`):** Displays the full suite: consolidated filter button (`🧹 Filter (N)`), continuous heatmap toggle, `💎 Tiefstpreis-Sortierung`, floating batch scanner, and calculation popover (`⚖️`).
+* **Custom Deal Feed (`✨ Mein Feed` at `/produktsuche#tp-feed`):** Dedicated personal chronological deal feed powered by Toppreise's server-side `Preiseinschätzung` (`sehr niedrig` + `bisher tiefster` + `Tiefstpreis 12 Mt.`) and multi-category `cpsids=` filtering (defaults to syncing ignored categories from `/neue-toppreise`, with custom whitelist override). Tracks sightings (`🆕 Neu`, `📉 Weiter gefallen`, `👁️ Gesehen`) in two sections with `✓ Alle als gesehen`, `Gesehen` filter cause, optional `🕒 Entdeckt` chronological sort, double-hit tagging (`💎 Top-Treffer`), and incremental auto-verification of newly arrived/dropped deals.
 * **Catalog & Search Listings (`/produktsuche/...`):** Streamlined toolbar with complete protection for grouped product families (`.Plugin_ProductCollItem`). Grouped variants (such as AirPods with or without wireless charging case) remain locked in their native collection containers, preserving Bootstrap grid integrity without splitting cards. Inline deal pills (`.tp-deal-pill`) sit neatly next to product titles. Full support for all catalog view layouts:
   * **Expert view:** Price alarm bell placed inline before the deal pill within card bounds.
   * **List view:** Shipping text wraps cleanly within card horizontal bounds; dealer check shortcut (`🏬`) is placed both at the price container and inside the action row next to the alarm bell.
@@ -232,7 +233,7 @@ Click the floating **gear icon (`⚙️`)** in the bottom-right corner to open t
 
 ## 🔒 Privacy, Storage & Permissions
 
-* **Local-First Caching:** Price series (`tp_hist_v1_*`), merchant metadata (`tp_dealer_v1_*`), and shared-deal markers (`tp_shared_v1_*`) are stored in `localStorage` backed by an in-memory LRU cache with configurable limits (default: 500 RAM / 300 disk items) and automatically pruned by TTL (48h for valid data, 2h for unavailable charts).
+* **Local-First Caching:** Price series (`tp_hist_v1_*`), chronological deal sightings, and custom-feed snapshots are backed by **IndexedDB (`tp_suite_idb_v1`)** with synchronous in-memory LRU hydration (default: 1'500 RAM / 2'000 disk items, up to 5'000) and `localStorage` fallback, automatically pruned by TTL (48h for valid data, 2h for unavailable charts).
 * **Two-Layer Persistence:** Preferences and negative filters use a resilient 2-layer storage architecture (`GM_setValue` / `GM_getValue` with domain `localStorage` auto-healing backup) that survives userscript reinstalls.
 * **Secrets Confidentiality:** Your `DISCORD_WEBHOOK_URL`, `TAVILY_API_KEY`, and `OPENROUTER_API_KEY` are saved exclusively in private userscript manager storage (`GM_setValue`). They are **never** mirrored to page-accessible `localStorage` and are automatically stripped from JSON configuration exports.
 * **Granted Permissions:**
