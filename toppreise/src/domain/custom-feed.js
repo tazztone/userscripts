@@ -117,7 +117,7 @@ export function normalizeFeedProfile(raw = {}) {
   const sortAllowed = new Set(['rd', 'od', 'td', 'va', 'pa', 'pd']);
   const sourceSort = sortAllowed.has(String(src.sourceSort || '')) ? String(src.sourceSort) : 'rd';
   const pagesNum = parseInt(src.pagesPerSource, 10);
-  const pagesPerSource = Number.isFinite(pagesNum) ? Math.max(1, Math.min(4, pagesNum)) : 2;
+  const pagesPerSource = Number.isFinite(pagesNum) ? Math.max(1, Math.min(10, pagesNum)) : 2;
   const id = String(src.id || '').trim().slice(0, 40) || 'default';
   const name = String(src.name || '').trim().slice(0, 50) || DEFAULT_FEED_PROFILE.name;
 
@@ -316,12 +316,23 @@ export function buildProduktsucheUrl({
   return queryParts.length > 0 ? `${base}?${queryParts.join('&')}` : base;
 }
 
-export function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.toppreise.ch') {
+export function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.toppreise.ch', opts = {}) {
   const norm = normalizeFeedProfile(profile);
   const { cpsids, excludedSubcatSlugs } = resolveFeedCategories(norm, categoryCtx);
+  const startPageByRating = opts?.startPageByRating || {};
+  const skipRatings = opts?.skipRatings instanceof Set
+    ? opts.skipRatings
+    : new Set(Array.isArray(opts?.skipRatings) ? opts.skipRatings : []);
+  const pagesCount = Number.isFinite(Number(opts?.pagesOverride)) && Number(opts.pagesOverride) > 0
+    ? Math.floor(Number(opts.pagesOverride))
+    : norm.pagesPerSource;
   const plan = [];
   for (const rating of norm.ratings) {
-    for (let page = 0; page < norm.pagesPerSource; page++) {
+    if (skipRatings.has(rating)) continue;
+    const rawStart = parseInt(startPageByRating[rating], 10);
+    const startPage = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
+    for (let offset = 0; offset < pagesCount; offset++) {
+      const page = startPage + offset;
       plan.push({
         rating,
         page,

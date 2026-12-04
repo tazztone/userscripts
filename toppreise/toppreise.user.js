@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.607
+// @version      2.18.608
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3921,6 +3921,32 @@ const STYLES_CUSTOM_FEED = `
     margin: 12px 0 !important;
     width: 100% !important;
   }
+  #tp-cf-load-more-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 10px 14px !important;
+    margin: 12px 0 16px 0 !important;
+    border-radius: var(--tp-r-lg, 12px) !important;
+    background: rgba(255, 255, 255, 0.95) !important;
+    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
+    color: var(--tp-mut, #64748b) !important;
+    font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+  }
+  .tp-cf-load-more-meta {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 2px !important;
+  }
+  .tp-cf-load-more-ipp {
+    font-size: 11px !important;
+    color: #b45309 !important;
+  }
+  .tp-cf-load-more-ipp[hidden] {
+    display: none !important;
+  }
 `;
 
 /**
@@ -5710,7 +5736,7 @@ const SHADOW_MODAL_STYLES = `
     const sortAllowed = new Set(['rd', 'od', 'td', 'va', 'pa', 'pd']);
     const sourceSort = sortAllowed.has(String(src.sourceSort || '')) ? String(src.sourceSort) : 'rd';
     const pagesNum = parseInt(src.pagesPerSource, 10);
-    const pagesPerSource = Number.isFinite(pagesNum) ? Math.max(1, Math.min(4, pagesNum)) : 2;
+    const pagesPerSource = Number.isFinite(pagesNum) ? Math.max(1, Math.min(10, pagesNum)) : 2;
     const id = String(src.id || '').trim().slice(0, 40) || 'default';
     const name = String(src.name || '').trim().slice(0, 50) || DEFAULT_FEED_PROFILE.name;
 
@@ -5909,12 +5935,23 @@ const SHADOW_MODAL_STYLES = `
     return queryParts.length > 0 ? `${base}?${queryParts.join('&')}` : base;
   }
 
-  function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.toppreise.ch') {
+  function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.toppreise.ch', opts = {}) {
     const norm = normalizeFeedProfile(profile);
     const { cpsids, excludedSubcatSlugs } = resolveFeedCategories(norm, categoryCtx);
+    const startPageByRating = opts?.startPageByRating || {};
+    const skipRatings = opts?.skipRatings instanceof Set
+      ? opts.skipRatings
+      : new Set(Array.isArray(opts?.skipRatings) ? opts.skipRatings : []);
+    const pagesCount = Number.isFinite(Number(opts?.pagesOverride)) && Number(opts.pagesOverride) > 0
+      ? Math.floor(Number(opts.pagesOverride))
+      : norm.pagesPerSource;
     const plan = [];
     for (const rating of norm.ratings) {
-      for (let page = 0; page < norm.pagesPerSource; page++) {
+      if (skipRatings.has(rating)) continue;
+      const rawStart = parseInt(startPageByRating[rating], 10);
+      const startPage = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
+      for (let offset = 0; offset < pagesCount; offset++) {
+        const page = startPage + offset;
         plan.push({
           rating,
           page,
@@ -15019,6 +15056,123 @@ const SHADOW_MODAL_STYLES = `
     return digits ? parseInt(digits, 10) : 0;
   }
 
+  function pruneSnapshotCardDom(clone) {
+    if (!clone || typeof clone.querySelectorAll !== 'function') return clone;
+    for (const el of clone.querySelectorAll('template.f_lazyDialog, .Plugin_AddToWishlistButtonTooltip, .Plugin_AddToProductComparisonButton')) {
+      el.remove();
+    }
+    return clone;
+  }
+
+  function hasMoreCustomFeedPages(snapshot, profile) {
+    if (!snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return false;
+    const norm = normalizeFeedProfile(profile);
+    const cursors = snapshot.cursorByRating;
+    if (!cursors || typeof cursors !== 'object') return true;
+    return norm.ratings.some(r => !cursors[r]?.exhausted);
+  }
+
+  async function executeFeedFetchSteps({
+    plan,
+    excludedSubcatSlugs,
+    ratingState,
+    onProgress,
+    customFetch,
+    pacingMs,
+    signal
+  }) {
+    const batches = [];
+    for (let i = 0; i < plan.length; i++) {
+      const step = plan[i];
+      const rState = ratingState.get(step.rating) || {
+        nextPage: step.page,
+        exhausted: false,
+        page0Count: 0,
+        hits: 0,
+        fetchedRaw: 0
+      };
+      ratingState.set(step.rating, rState);
+      if (rState.exhausted) continue;
+
+      if (signal?.aborted) {
+        const e = new Error('cancelled');
+        e.cancelled = true;
+        throw e;
+      }
+      const cooldownMs = getOriginCooldownUntil() - Date.now();
+      if (cooldownMs > 15000) {
+        logActivity('warn', 'custom-feed', 'Rate-Limit aktiv – Abruf gestoppt');
+        break;
+      }
+      if (cooldownMs > 0) {
+        await sleepAbortable(cooldownMs + 200, signal);
+      }
+
+      onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
+
+      const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
+      if (step.page === 0) {
+        rState.hits = parseHitsFromHtml(html);
+      }
+
+      if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const cards = getProductCards(doc);
+      rState.fetchedRaw += cards.length;
+      rState.nextPage = step.page + 1;
+      if (step.page === 0) rState.page0Count = cards.length;
+      if (
+        cards.length === 0 ||
+        (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
+        (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
+      ) {
+        rState.exhausted = true;
+      }
+
+      const items = [];
+      for (const card of cards) {
+        const pid = getCardProductId(card);
+        if (!pid) continue;
+        const dataLink = card.getAttribute?.('data-link') || card.querySelector?.('a[href*="/preisvergleich/"]')?.getAttribute?.('href') || '';
+        if (matchesExcludedSubcatSlug(dataLink, excludedSubcatSlugs)) continue;
+        const { price } = extractCanonicalPrice(card);
+        const clone = card.cloneNode(true);
+        if (sanitizeImportedNode(clone) === null) continue;
+        pruneSnapshotCardDom(clone);
+        hydrateImportedImages(clone);
+        items.push({
+          pid,
+          price: Number.isFinite(price) ? price : 0,
+          dataLink,
+          html: clone.outerHTML
+        });
+      }
+      batches.push({ rating: step.rating, items });
+
+      const hasMoreSteps = plan.slice(i + 1).some(nextStep => !ratingState.get(nextStep.rating)?.exhausted);
+      if (hasMoreSteps && pacingMs > 0) {
+        await sleepAbortable(pacingMs, signal);
+      }
+    }
+    return batches;
+  }
+
+  function serializeCursorState(ratingState) {
+    const cursorByRating = {};
+    let totalHits = 0;
+    for (const [rating, st] of ratingState.entries()) {
+      cursorByRating[rating] = {
+        nextPage: Number(st.nextPage) || 0,
+        page0Count: Number(st.page0Count) || 0,
+        hits: Number(st.hits) || 0,
+        fetchedRaw: Number(st.fetchedRaw) || 0,
+        exhausted: Boolean(st.exhausted)
+      };
+      totalHits += cursorByRating[rating].hits;
+    }
+    return { cursorByRating, totalHits };
+  }
+
   async function refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
     if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
     const profile = normalizeFeedProfile(rawProfile);
@@ -15041,75 +15195,16 @@ const SHADOW_MODAL_STYLES = `
     const signal = activeFetchController?.signal ?? null;
 
     try {
-      const batches = [];
-      let totalHits = 0;
       const ratingState = new Map();
-
-      for (let i = 0; i < plan.length; i++) {
-        const step = plan[i];
-        const rState = ratingState.get(step.rating) || { exhausted: false, page0Count: 0, hits: 0, fetchedRaw: 0 };
-        ratingState.set(step.rating, rState);
-        if (rState.exhausted) continue;
-
-        if (signal?.aborted) {
-          const e = new Error('cancelled');
-          e.cancelled = true;
-          throw e;
-        }
-        const cooldownMs = getOriginCooldownUntil() - Date.now();
-        if (cooldownMs > 15000) {
-          logActivity('warn', 'custom-feed', 'Rate-Limit aktiv – Abruf gestoppt');
-          break;
-        }
-        if (cooldownMs > 0) {
-          await sleepAbortable(cooldownMs + 200, signal);
-        }
-
-        onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
-
-        const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
-        if (step.page === 0) {
-          rState.hits = parseHitsFromHtml(html);
-          totalHits += rState.hits;
-        }
-
-        if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const cards = getProductCards(doc);
-        rState.fetchedRaw += cards.length;
-        if (step.page === 0) rState.page0Count = cards.length;
-        if (
-          cards.length === 0 ||
-          (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
-          (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
-        ) {
-          rState.exhausted = true;
-        }
-
-        const items = [];
-        for (const card of cards) {
-          const pid = getCardProductId(card);
-          if (!pid) continue;
-          const dataLink = card.getAttribute?.('data-link') || card.querySelector?.('a[href*="/preisvergleich/"]')?.getAttribute?.('href') || '';
-          if (matchesExcludedSubcatSlug(dataLink, excludedSubcatSlugs)) continue;
-          const { price } = extractCanonicalPrice(card);
-          const clone = card.cloneNode(true);
-          if (sanitizeImportedNode(clone) === null) continue;
-          hydrateImportedImages(clone);
-          items.push({
-            pid,
-            price: Number.isFinite(price) ? price : 0,
-            dataLink,
-            html: clone.outerHTML
-          });
-        }
-        batches.push({ rating: step.rating, items });
-
-        const hasMoreSteps = plan.slice(i + 1).some(nextStep => !ratingState.get(nextStep.rating)?.exhausted);
-        if (hasMoreSteps && pacingMs > 0) {
-          await sleepAbortable(pacingMs, signal);
-        }
-      }
+      const batches = await executeFeedFetchSteps({
+        plan,
+        excludedSubcatSlugs,
+        ratingState,
+        onProgress,
+        customFetch,
+        pacingMs,
+        signal
+      });
 
       const merged = mergeFetchedCards(batches);
       const priceBasis = isShippingPriceActive() ? 's' : 'p';
@@ -15118,16 +15213,117 @@ const SHADOW_MODAL_STYLES = `
         Date.now(),
         priceBasis
       );
+      const { cursorByRating, totalHits } = serializeCursorState(ratingState);
 
       const snapshot = {
         profileId: profile.id,
         updatedAt: Date.now(),
         items: merged,
-        totalHits
+        totalHits,
+        cursorByRating
       };
       await saveCustomFeedSnapshot(snapshot);
       logActivity('info', 'custom-feed', `Feed aktualisiert: ${merged.length} Deals (${sightingsSummary.freshCount} neu, ${sightingsSummary.droppedCount} gefallen)`);
       return { snapshot, sightingsSummary };
+    } finally {
+      fetchingFlag = false;
+      activeFetchController = null;
+    }
+  }
+
+  async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+    if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
+    if (!existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
+      return refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
+    }
+    const profile = normalizeFeedProfile(rawProfile);
+    if (!getCachedCategoryTree()) {
+      try { await loadNativeCategoryTree(); } catch {}
+    }
+    const rootCatalog = getRootCategoryCatalog();
+    const ignoredSnap = getIgnoredCatsSnapshot();
+    const categoryIndex = getCachedCategoryTree();
+    const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+
+    const prevCursors = existingSnapshot.cursorByRating || {};
+    const ratingState = new Map();
+    const startPageByRating = {};
+    const skipRatings = new Set();
+
+    for (const rating of profile.ratings) {
+      const prev = prevCursors[rating];
+      const st = prev
+        ? {
+            nextPage: Number(prev.nextPage) || profile.pagesPerSource,
+            page0Count: Number(prev.page0Count) || 0,
+            hits: Number(prev.hits) || 0,
+            fetchedRaw: Number(prev.fetchedRaw) || 0,
+            exhausted: Boolean(prev.exhausted)
+          }
+        : {
+            nextPage: profile.pagesPerSource,
+            page0Count: 0,
+            hits: 0,
+            fetchedRaw: 0,
+            exhausted: false
+          };
+      ratingState.set(rating, st);
+      startPageByRating[rating] = st.nextPage;
+      if (st.exhausted) skipRatings.add(rating);
+    }
+
+    if (skipRatings.size >= profile.ratings.length) {
+      return {
+        snapshot: existingSnapshot,
+        sightingsSummary: { freshCount: 0, droppedCount: 0 },
+        addedCount: 0,
+        exhausted: true
+      };
+    }
+
+    const { plan, excludedSubcatSlugs } = buildFetchPlan(profile, {
+      allRootIds: rootCatalog.map(c => c.id),
+      ignoredIds: ignoredSnap?.ids || [],
+      categoryIndex
+    }, baseOrigin, { startPageByRating, skipRatings });
+
+    fetchingFlag = true;
+    activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const signal = activeFetchController?.signal ?? null;
+
+    try {
+      const newBatches = await executeFeedFetchSteps({
+        plan,
+        excludedSubcatSlugs,
+        ratingState,
+        onProgress,
+        customFetch,
+        pacingMs,
+        signal
+      });
+
+      const merged = mergeFetchedCards([{ rating: '', items: existingSnapshot.items }, ...newBatches]);
+      const addedCount = Math.max(0, merged.length - existingSnapshot.items.length);
+      const newlyFetchedItems = mergeFetchedCards(newBatches);
+      const priceBasis = isShippingPriceActive() ? 's' : 'p';
+      const sightingsSummary = recordFeedSightings(
+        newlyFetchedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+        Date.now(),
+        priceBasis
+      );
+      const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+
+      const snapshot = {
+        profileId: profile.id,
+        updatedAt: Date.now(),
+        items: merged,
+        totalHits: totalHits || existingSnapshot.totalHits || 0,
+        cursorByRating
+      };
+      await saveCustomFeedSnapshot(snapshot);
+      const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
+      logActivity('info', 'custom-feed', `Weitere Seiten geladen: +${addedCount} neue Deals (${merged.length} gesamt)`);
+      return { snapshot, sightingsSummary, addedCount, exhausted };
     } finally {
       fetchingFlag = false;
       activeFetchController = null;
@@ -24360,8 +24556,8 @@ const SHADOW_MODAL_STYLES = `
                 <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
               </div>
               <div class="tp-cfc-field">
-                <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–4)</label>
-                <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
+                <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–10)</label>
+                <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="10" step="1" value="${prof.pagesPerSource}">
               </div>
             </div>
             <div class="tp-cfc-field">
@@ -24389,7 +24585,7 @@ const SHADOW_MODAL_STYLES = `
 
     const updatePreview = () => {
       const rCount = dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked').length || 1;
-      const pages = Math.max(1, Math.min(4, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
+      const pages = Math.max(1, Math.min(10, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
       const prevEl = dlg.querySelector('#tp-cfc-preview');
       if (prevEl) {
         prevEl.textContent = `≈ ${rCount * pages} Abrufe`;
@@ -24405,7 +24601,7 @@ const SHADOW_MODAL_STYLES = `
       const yearNum = parseInt(dlg.querySelector('#tp-cfc-year')?.value, 10);
       const sortVal = dlg.querySelector('#tp-cfc-sort')?.value || 'rd';
       const sortLabel = sortVal !== 'rd' ? (SOURCE_SORT_OPTIONS.find(o => o.value === sortVal)?.label || '') : '';
-      const pages = Math.max(1, Math.min(4, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
+      const pages = Math.max(1, Math.min(10, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
       const dealerParsed = parseDealerId(dlg.querySelector('#tp-cfc-dealer')?.value || '');
       const parts = [
         'Erweitert',
@@ -24595,6 +24791,7 @@ const SHADOW_MODAL_STYLES = `
   const NAV_FEED_ID = 'tp-nav-custom-feed';
   const FEED_HEADER_ID = 'tp-custom-feed-header';
   const FEED_LIST_ID = 'tp-custom-feed-list';
+  const FEED_LOAD_MORE_BAR_ID = 'tp-cf-load-more-bar';
   const PENDING_FEED_KEY = 'tp_pending_custom_feed';
   const PENDING_FEED_TTL_MS = 15000;
 
@@ -24771,6 +24968,7 @@ const SHADOW_MODAL_STYLES = `
       </div>
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
+        <button type="button" class="tp-cf-btn" id="tp-cf-load-more-btn"></button>
       </div>
     `;
 
@@ -24839,6 +25037,87 @@ const SHADOW_MODAL_STYLES = `
         triggerCustomFeedRefresh();
       }
     });
+    header.querySelector('#tp-cf-load-more-btn')?.addEventListener('click', () => {
+      if (isCustomFeedFetching()) {
+        cancelCustomFeedFetch();
+        renderCustomFeedHeader();
+        showToast('Feed-Aktualisierung abgebrochen');
+      } else {
+        triggerCustomFeedLoadMore();
+      }
+    });
+  }
+
+  function renderLoadMoreBar(progress = null) {
+    if (typeof document === 'undefined') return;
+    const listWrap = document.getElementById(FEED_LIST_ID);
+    if (!listWrap) return;
+    const items = Array.isArray(currentSnapshot?.items) ? currentSnapshot.items : [];
+    let bar = document.getElementById(FEED_LOAD_MORE_BAR_ID);
+    if (items.length === 0) {
+      bar?.remove();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = FEED_LOAD_MORE_BAR_ID;
+      bar.innerHTML = `
+        <div class="tp-cf-load-more-meta">
+          <span id="tp-cf-load-more-info"></span>
+          <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
+        </div>
+        <button type="button" class="tp-cf-btn" id="tp-cf-load-more-bottom-btn"></button>
+      `;
+      bar.querySelector('#tp-cf-load-more-bottom-btn')?.addEventListener('click', () => {
+        if (isCustomFeedFetching()) {
+          cancelCustomFeedFetch();
+          renderCustomFeedHeader();
+          showToast('Feed-Aktualisierung abgebrochen');
+        } else {
+          triggerCustomFeedLoadMore();
+        }
+      });
+      listWrap.appendChild(bar);
+    }
+    const active = getActiveFeedProfile();
+    const fetching = isCustomFeedFetching();
+    const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
+    const totalHits = Number(currentSnapshot?.totalHits) || 0;
+    const infoEl = bar.querySelector('#tp-cf-load-more-info');
+    if (infoEl) {
+      if (totalHits > 0) {
+        infoEl.textContent = hasMore
+          ? `${items.length} von ${totalHits.toLocaleString('de-CH')} Treffern geladen`
+          : `${items.length} Deals geladen · Alle Seiten erreicht`;
+      } else {
+        infoEl.textContent = hasMore
+          ? `${items.length} Deals geladen`
+          : `${items.length} Deals geladen · Alle Seiten erreicht`;
+      }
+    }
+    const cursors = currentSnapshot?.cursorByRating || {};
+    const minPage0 = Object.values(cursors).reduce((acc, c) => (c?.page0Count > 0 ? Math.min(acc, c.page0Count) : acc), Infinity);
+    const ippEl = bar.querySelector('#tp-cf-load-more-ipp');
+    if (ippEl) {
+      if (Number.isFinite(minPage0) && minPage0 <= 24 && totalHits > 48) {
+        ippEl.textContent = 'Tipp: 96/Seite in der Produktsuche liefert 4× mehr pro Seite';
+        ippEl.hidden = false;
+      } else {
+        ippEl.hidden = true;
+      }
+    }
+    const bottomBtn = bar.querySelector('#tp-cf-load-more-bottom-btn');
+    if (bottomBtn) {
+      const pages = active.pagesPerSource;
+      const label = fetching
+        ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+        : `+ ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} laden`;
+      if (bottomBtn.textContent !== label) bottomBtn.textContent = label;
+      bottomBtn.disabled = !fetching && !hasMore;
+      bottomBtn.title = hasMore
+        ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
+        : 'Alle verfügbaren Seiten geladen';
+    }
   }
 
   function renderCustomFeedHeader(progress = null) {
@@ -24931,6 +25210,22 @@ const SHADOW_MODAL_STYLES = `
         ? 'Laufenden Feed-Abruf abbrechen'
         : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
     }
+    const loadMoreBtnEl = header.querySelector('#tp-cf-load-more-btn');
+    if (loadMoreBtnEl) {
+      const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
+      const pages = active.pagesPerSource;
+      const moreLabel = fetching
+        ? (progress ? `⏳ (${progress.step}/${progress.totalSteps})` : '⏳…')
+        : `+${pages} ${pages === 1 ? 'Seite' : 'Seiten'}`;
+      if (loadMoreBtnEl.textContent !== moreLabel) loadMoreBtnEl.textContent = moreLabel;
+      loadMoreBtnEl.disabled = !fetching && !hasMore;
+      loadMoreBtnEl.title = !currentSnapshot?.items?.length
+        ? 'Zuerst Feed laden'
+        : hasMore
+          ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
+          : 'Alle verfügbaren Seiten geladen';
+    }
+    renderLoadMoreBar(progress);
   }
 
   function renderSnapshotIntoFeedList(snapshot) {
@@ -25017,6 +25312,50 @@ const SHADOW_MODAL_STYLES = `
     } catch (err) {
       if (!err?.cancelled) {
         showToast(`Feed-Abruf fehlgeschlagen (${err?.message || 'Fehler'})`);
+      }
+      return null;
+    } finally {
+      renderCustomFeedHeader();
+      onEnd?.();
+    }
+  }
+
+  async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, customFetch } = {}) {
+    if (isCustomFeedFetching()) {
+      showToast('Feed wird bereits aktualisiert');
+      return null;
+    }
+    if (!currentSnapshot?.items?.length) {
+      return triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch });
+    }
+    const active = getActiveFeedProfile();
+    if (!hasMoreCustomFeedPages(currentSnapshot, active)) {
+      showToast('Alle verfügbaren Seiten bereits geladen');
+      return null;
+    }
+    onStart?.();
+    renderCustomFeedHeader();
+    showToast(`⏳ Lade nächste ${active.pagesPerSource} ${active.pagesPerSource === 1 ? 'Seite' : 'Seiten'}…`);
+
+    try {
+      const res = await loadMoreCustomFeed(active, currentSnapshot, {
+        customFetch,
+        onProgress: prog => {
+          renderCustomFeedHeader(prog);
+          onProgress?.(prog);
+        }
+      });
+      if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+      renderSnapshotIntoFeedList(res.snapshot);
+      const added = res.addedCount || 0;
+      const msg = added > 0
+        ? `✨ +${added} neue Deals (${res.snapshot.items.length} gesamt)`
+        : `✓ Keine weiteren Deals (${res.snapshot.items.length} gesamt)`;
+      showToast(msg);
+      return res;
+    } catch (err) {
+      if (!err?.cancelled) {
+        showToast(`Nachladen fehlgeschlagen (${err?.message || 'Fehler'})`);
       }
       return null;
     } finally {
@@ -25995,7 +26334,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.607';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.608';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -26193,7 +26532,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
   let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
   let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,.tp-sighting-badge,.tp-sighting-badge-wrap';
+  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {

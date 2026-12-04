@@ -149,6 +149,123 @@ function parseHitsFromHtml(html) {
   return digits ? parseInt(digits, 10) : 0;
 }
 
+function pruneSnapshotCardDom(clone) {
+  if (!clone || typeof clone.querySelectorAll !== 'function') return clone;
+  for (const el of clone.querySelectorAll('template.f_lazyDialog, .Plugin_AddToWishlistButtonTooltip, .Plugin_AddToProductComparisonButton')) {
+    el.remove();
+  }
+  return clone;
+}
+
+export function hasMoreCustomFeedPages(snapshot, profile) {
+  if (!snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return false;
+  const norm = normalizeFeedProfile(profile);
+  const cursors = snapshot.cursorByRating;
+  if (!cursors || typeof cursors !== 'object') return true;
+  return norm.ratings.some(r => !cursors[r]?.exhausted);
+}
+
+async function executeFeedFetchSteps({
+  plan,
+  excludedSubcatSlugs,
+  ratingState,
+  onProgress,
+  customFetch,
+  pacingMs,
+  signal
+}) {
+  const batches = [];
+  for (let i = 0; i < plan.length; i++) {
+    const step = plan[i];
+    const rState = ratingState.get(step.rating) || {
+      nextPage: step.page,
+      exhausted: false,
+      page0Count: 0,
+      hits: 0,
+      fetchedRaw: 0
+    };
+    ratingState.set(step.rating, rState);
+    if (rState.exhausted) continue;
+
+    if (signal?.aborted) {
+      const e = new Error('cancelled');
+      e.cancelled = true;
+      throw e;
+    }
+    const cooldownMs = getOriginCooldownUntil() - Date.now();
+    if (cooldownMs > 15000) {
+      logActivity('warn', 'custom-feed', 'Rate-Limit aktiv – Abruf gestoppt');
+      break;
+    }
+    if (cooldownMs > 0) {
+      await sleepAbortable(cooldownMs + 200, signal);
+    }
+
+    onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
+
+    const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
+    if (step.page === 0) {
+      rState.hits = parseHitsFromHtml(html);
+    }
+
+    if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const cards = getProductCards(doc);
+    rState.fetchedRaw += cards.length;
+    rState.nextPage = step.page + 1;
+    if (step.page === 0) rState.page0Count = cards.length;
+    if (
+      cards.length === 0 ||
+      (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
+      (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
+    ) {
+      rState.exhausted = true;
+    }
+
+    const items = [];
+    for (const card of cards) {
+      const pid = getCardProductId(card);
+      if (!pid) continue;
+      const dataLink = card.getAttribute?.('data-link') || card.querySelector?.('a[href*="/preisvergleich/"]')?.getAttribute?.('href') || '';
+      if (matchesExcludedSubcatSlug(dataLink, excludedSubcatSlugs)) continue;
+      const { price } = extractCanonicalPrice(card);
+      const clone = card.cloneNode(true);
+      if (sanitizeImportedNode(clone) === null) continue;
+      pruneSnapshotCardDom(clone);
+      hydrateImportedImages(clone);
+      items.push({
+        pid,
+        price: Number.isFinite(price) ? price : 0,
+        dataLink,
+        html: clone.outerHTML
+      });
+    }
+    batches.push({ rating: step.rating, items });
+
+    const hasMoreSteps = plan.slice(i + 1).some(nextStep => !ratingState.get(nextStep.rating)?.exhausted);
+    if (hasMoreSteps && pacingMs > 0) {
+      await sleepAbortable(pacingMs, signal);
+    }
+  }
+  return batches;
+}
+
+function serializeCursorState(ratingState) {
+  const cursorByRating = {};
+  let totalHits = 0;
+  for (const [rating, st] of ratingState.entries()) {
+    cursorByRating[rating] = {
+      nextPage: Number(st.nextPage) || 0,
+      page0Count: Number(st.page0Count) || 0,
+      hits: Number(st.hits) || 0,
+      fetchedRaw: Number(st.fetchedRaw) || 0,
+      exhausted: Boolean(st.exhausted)
+    };
+    totalHits += cursorByRating[rating].hits;
+  }
+  return { cursorByRating, totalHits };
+}
+
 export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
   if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
   const profile = normalizeFeedProfile(rawProfile);
@@ -171,75 +288,16 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
   const signal = activeFetchController?.signal ?? null;
 
   try {
-    const batches = [];
-    let totalHits = 0;
     const ratingState = new Map();
-
-    for (let i = 0; i < plan.length; i++) {
-      const step = plan[i];
-      const rState = ratingState.get(step.rating) || { exhausted: false, page0Count: 0, hits: 0, fetchedRaw: 0 };
-      ratingState.set(step.rating, rState);
-      if (rState.exhausted) continue;
-
-      if (signal?.aborted) {
-        const e = new Error('cancelled');
-        e.cancelled = true;
-        throw e;
-      }
-      const cooldownMs = getOriginCooldownUntil() - Date.now();
-      if (cooldownMs > 15000) {
-        logActivity('warn', 'custom-feed', 'Rate-Limit aktiv – Abruf gestoppt');
-        break;
-      }
-      if (cooldownMs > 0) {
-        await sleepAbortable(cooldownMs + 200, signal);
-      }
-
-      onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
-
-      const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
-      if (step.page === 0) {
-        rState.hits = parseHitsFromHtml(html);
-        totalHits += rState.hits;
-      }
-
-      if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const cards = getProductCards(doc);
-      rState.fetchedRaw += cards.length;
-      if (step.page === 0) rState.page0Count = cards.length;
-      if (
-        cards.length === 0 ||
-        (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
-        (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
-      ) {
-        rState.exhausted = true;
-      }
-
-      const items = [];
-      for (const card of cards) {
-        const pid = getCardProductId(card);
-        if (!pid) continue;
-        const dataLink = card.getAttribute?.('data-link') || card.querySelector?.('a[href*="/preisvergleich/"]')?.getAttribute?.('href') || '';
-        if (matchesExcludedSubcatSlug(dataLink, excludedSubcatSlugs)) continue;
-        const { price } = extractCanonicalPrice(card);
-        const clone = card.cloneNode(true);
-        if (sanitizeImportedNode(clone) === null) continue;
-        hydrateImportedImages(clone);
-        items.push({
-          pid,
-          price: Number.isFinite(price) ? price : 0,
-          dataLink,
-          html: clone.outerHTML
-        });
-      }
-      batches.push({ rating: step.rating, items });
-
-      const hasMoreSteps = plan.slice(i + 1).some(nextStep => !ratingState.get(nextStep.rating)?.exhausted);
-      if (hasMoreSteps && pacingMs > 0) {
-        await sleepAbortable(pacingMs, signal);
-      }
-    }
+    const batches = await executeFeedFetchSteps({
+      plan,
+      excludedSubcatSlugs,
+      ratingState,
+      onProgress,
+      customFetch,
+      pacingMs,
+      signal
+    });
 
     const merged = mergeFetchedCards(batches);
     const priceBasis = isShippingPriceActive() ? 's' : 'p';
@@ -248,16 +306,117 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
       Date.now(),
       priceBasis
     );
+    const { cursorByRating, totalHits } = serializeCursorState(ratingState);
 
     const snapshot = {
       profileId: profile.id,
       updatedAt: Date.now(),
       items: merged,
-      totalHits
+      totalHits,
+      cursorByRating
     };
     await saveCustomFeedSnapshot(snapshot);
     logActivity('info', 'custom-feed', `Feed aktualisiert: ${merged.length} Deals (${sightingsSummary.freshCount} neu, ${sightingsSummary.droppedCount} gefallen)`);
     return { snapshot, sightingsSummary };
+  } finally {
+    fetchingFlag = false;
+    activeFetchController = null;
+  }
+}
+
+export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+  if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
+  if (!existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
+    return refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
+  }
+  const profile = normalizeFeedProfile(rawProfile);
+  if (!getCachedCategoryTree()) {
+    try { await loadNativeCategoryTree(); } catch {}
+  }
+  const rootCatalog = getRootCategoryCatalog();
+  const ignoredSnap = getIgnoredCatsSnapshot();
+  const categoryIndex = getCachedCategoryTree();
+  const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+
+  const prevCursors = existingSnapshot.cursorByRating || {};
+  const ratingState = new Map();
+  const startPageByRating = {};
+  const skipRatings = new Set();
+
+  for (const rating of profile.ratings) {
+    const prev = prevCursors[rating];
+    const st = prev
+      ? {
+          nextPage: Number(prev.nextPage) || profile.pagesPerSource,
+          page0Count: Number(prev.page0Count) || 0,
+          hits: Number(prev.hits) || 0,
+          fetchedRaw: Number(prev.fetchedRaw) || 0,
+          exhausted: Boolean(prev.exhausted)
+        }
+      : {
+          nextPage: profile.pagesPerSource,
+          page0Count: 0,
+          hits: 0,
+          fetchedRaw: 0,
+          exhausted: false
+        };
+    ratingState.set(rating, st);
+    startPageByRating[rating] = st.nextPage;
+    if (st.exhausted) skipRatings.add(rating);
+  }
+
+  if (skipRatings.size >= profile.ratings.length) {
+    return {
+      snapshot: existingSnapshot,
+      sightingsSummary: { freshCount: 0, droppedCount: 0 },
+      addedCount: 0,
+      exhausted: true
+    };
+  }
+
+  const { plan, excludedSubcatSlugs } = buildFetchPlan(profile, {
+    allRootIds: rootCatalog.map(c => c.id),
+    ignoredIds: ignoredSnap?.ids || [],
+    categoryIndex
+  }, baseOrigin, { startPageByRating, skipRatings });
+
+  fetchingFlag = true;
+  activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const signal = activeFetchController?.signal ?? null;
+
+  try {
+    const newBatches = await executeFeedFetchSteps({
+      plan,
+      excludedSubcatSlugs,
+      ratingState,
+      onProgress,
+      customFetch,
+      pacingMs,
+      signal
+    });
+
+    const merged = mergeFetchedCards([{ rating: '', items: existingSnapshot.items }, ...newBatches]);
+    const addedCount = Math.max(0, merged.length - existingSnapshot.items.length);
+    const newlyFetchedItems = mergeFetchedCards(newBatches);
+    const priceBasis = isShippingPriceActive() ? 's' : 'p';
+    const sightingsSummary = recordFeedSightings(
+      newlyFetchedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+      Date.now(),
+      priceBasis
+    );
+    const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+
+    const snapshot = {
+      profileId: profile.id,
+      updatedAt: Date.now(),
+      items: merged,
+      totalHits: totalHits || existingSnapshot.totalHits || 0,
+      cursorByRating
+    };
+    await saveCustomFeedSnapshot(snapshot);
+    const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
+    logActivity('info', 'custom-feed', `Weitere Seiten geladen: +${addedCount} neue Deals (${merged.length} gesamt)`);
+    return { snapshot, sightingsSummary, addedCount, exhausted };
   } finally {
     fetchingFlag = false;
     activeFetchController = null;

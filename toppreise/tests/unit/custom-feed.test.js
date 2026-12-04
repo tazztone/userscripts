@@ -12,7 +12,7 @@ import {
   matchesExcludedSubcatSlug,
   mergeFetchedCards
 } from '../../src/domain/custom-feed.js';
-import { refreshCustomFeed, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
+import { refreshCustomFeed, loadMoreCustomFeed, hasMoreCustomFeedPages, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
 import { indexCategoryData } from '../../src/features/category-tree-model.js';
 import { clearSightings, classifySighting } from '../../src/state/sightings.js';
 
@@ -278,6 +278,102 @@ test('refreshCustomFeed: fetches without X-Requested-With, deduplicates, records
     assert.equal(classifySighting('101', 99), 'new');
     const loaded = await loadCustomFeedSnapshot('test-prof');
     assert.equal(loaded, null); // no localStorage/IDB in Node
+  } finally {
+    globalThis.DOMParser = prevDOMParser;
+    clearSightings();
+  }
+});
+
+test('buildFetchPlan supports pagesPerSource up to 10, startPageByRating cursor and skipRatings', () => {
+  const norm = normalizeFeedProfile({ pagesPerSource: 10 });
+  assert.equal(norm.pagesPerSource, 10);
+  assert.equal(normalizeFeedProfile({ pagesPerSource: 99 }).pagesPerSource, 10);
+
+  const { plan } = buildFetchPlan(
+    { ratings: ['2', '4'], pagesPerSource: 2, categoryMode: 'custom', includeCatIds: ['c200'] },
+    {},
+    'https://www.toppreise.ch',
+    { startPageByRating: { '2': 2, '4': 4 }, skipRatings: ['4'] }
+  );
+  assert.equal(plan.length, 2);
+  assert.deepEqual(plan.map(s => [s.rating, s.page]), [['2', 2], ['2', 3]]);
+  assert.ok(plan[0].url.includes('p=2'));
+  assert.ok(plan[1].url.includes('p=3'));
+});
+
+test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog templates, and detects exhaustion', async () => {
+  clearSightings();
+  const prevDOMParser = globalThis.DOMParser;
+  let prunedTemplates = 0;
+
+  const makeMockCard = (pid, price, link) => {
+    const node = {
+      nodeType: 1,
+      tagName: 'DIV',
+      dataset: { entityId: pid },
+      attributes: [],
+      children: [],
+      outerHTML: `<div class="Plugin_Product" data-entity-id="${pid}">${price}</div>`,
+      getAttribute: k => (k === 'data-link' ? link : null),
+      removeAttribute() {},
+      cloneNode() { return node; },
+      closest: () => null,
+      querySelector: sel => {
+        if (sel.includes('Plugin_Price')) return { textContent: String(price) };
+        if (sel.includes('preisvergleich')) return { getAttribute: () => link };
+        return null;
+      },
+      querySelectorAll: sel => {
+        if (sel.includes('f_lazyDialog')) {
+          return [{ remove() { prunedTemplates++; } }];
+        }
+        return [];
+      }
+    };
+    return node;
+  };
+
+  globalThis.DOMParser = class {
+    parseFromString(html) {
+      if (html.includes('PAGE_0')) {
+        const cards = [
+          makeMockCard('301', 100, '/preisvergleich/Cat/A-p301'),
+          makeMockCard('302', 200, '/preisvergleich/Cat/B-p302')
+        ];
+        return { querySelectorAll: () => cards, body: {} };
+      }
+      if (html.includes('PAGE_1')) {
+        // Short page (1 card < page0Count 2) -> marks exhausted; includes duplicate 302 + new 303
+        const cards = [makeMockCard('303', 150, '/preisvergleich/Cat/C-p303')];
+        return { querySelectorAll: () => cards, body: {} };
+      }
+      return { querySelectorAll: () => [], body: {} };
+    }
+  };
+
+  const seenUrls = [];
+  const customFetch = async url => {
+    seenUrls.push(url);
+    const body = url.includes('p=1') ? 'PAGE_1' : '<span class="f_hits">10 Treffer</span> PAGE_0';
+    return { ok: true, status: 200, text: async () => body };
+  };
+
+  try {
+    const prof = { id: 'p-more', ratings: ['2'], pagesPerSource: 1, categoryMode: 'custom', includeCatIds: ['c200'] };
+    const r1 = await refreshCustomFeed(prof, { customFetch, pacingMs: 0 });
+    assert.equal(r1.snapshot.items.length, 2);
+    assert.equal(hasMoreCustomFeedPages(r1.snapshot, prof), true);
+    assert.equal(r1.snapshot.cursorByRating['2'].nextPage, 1);
+    assert.ok(prunedTemplates >= 2);
+
+    const r2 = await loadMoreCustomFeed(prof, r1.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(r2.addedCount, 1);
+    assert.equal(r2.snapshot.items.length, 3);
+    assert.deepEqual(r2.snapshot.items.map(i => i.pid), ['301', '302', '303']);
+    assert.equal(r2.exhausted, true);
+    assert.equal(hasMoreCustomFeedPages(r2.snapshot, prof), false);
+    assert.equal(seenUrls.length, 2);
+    assert.ok(seenUrls[1].includes('p=1'));
   } finally {
     globalThis.DOMParser = prevDOMParser;
     clearSightings();

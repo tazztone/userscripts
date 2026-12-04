@@ -8,6 +8,8 @@
 import { DEFAULT_FEED_PROFILE, normalizeFeedProfile } from '../domain/custom-feed.js';
 import {
   refreshCustomFeed,
+  loadMoreCustomFeed,
+  hasMoreCustomFeedPages,
   cancelCustomFeedFetch,
   isCustomFeedFetching,
   loadCustomFeedSnapshot,
@@ -28,6 +30,7 @@ import { openCustomFeedConfig, closeCustomFeedConfig } from './custom-feed-confi
 export const NAV_FEED_ID = 'tp-nav-custom-feed';
 export const FEED_HEADER_ID = 'tp-custom-feed-header';
 export const FEED_LIST_ID = 'tp-custom-feed-list';
+export const FEED_LOAD_MORE_BAR_ID = 'tp-cf-load-more-bar';
 const PENDING_FEED_KEY = 'tp_pending_custom_feed';
 const PENDING_FEED_TTL_MS = 15000;
 
@@ -204,6 +207,7 @@ function ensureHeaderSkeleton(header) {
     </div>
     <div class="tp-cf-actions">
       <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
+      <button type="button" class="tp-cf-btn" id="tp-cf-load-more-btn"></button>
     </div>
   `;
 
@@ -272,6 +276,87 @@ function ensureHeaderSkeleton(header) {
       triggerCustomFeedRefresh();
     }
   });
+  header.querySelector('#tp-cf-load-more-btn')?.addEventListener('click', () => {
+    if (isCustomFeedFetching()) {
+      cancelCustomFeedFetch();
+      renderCustomFeedHeader();
+      showToast('Feed-Aktualisierung abgebrochen');
+    } else {
+      triggerCustomFeedLoadMore();
+    }
+  });
+}
+
+function renderLoadMoreBar(progress = null) {
+  if (typeof document === 'undefined') return;
+  const listWrap = document.getElementById(FEED_LIST_ID);
+  if (!listWrap) return;
+  const items = Array.isArray(currentSnapshot?.items) ? currentSnapshot.items : [];
+  let bar = document.getElementById(FEED_LOAD_MORE_BAR_ID);
+  if (items.length === 0) {
+    bar?.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = FEED_LOAD_MORE_BAR_ID;
+    bar.innerHTML = `
+      <div class="tp-cf-load-more-meta">
+        <span id="tp-cf-load-more-info"></span>
+        <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
+      </div>
+      <button type="button" class="tp-cf-btn" id="tp-cf-load-more-bottom-btn"></button>
+    `;
+    bar.querySelector('#tp-cf-load-more-bottom-btn')?.addEventListener('click', () => {
+      if (isCustomFeedFetching()) {
+        cancelCustomFeedFetch();
+        renderCustomFeedHeader();
+        showToast('Feed-Aktualisierung abgebrochen');
+      } else {
+        triggerCustomFeedLoadMore();
+      }
+    });
+    listWrap.appendChild(bar);
+  }
+  const active = getActiveFeedProfile();
+  const fetching = isCustomFeedFetching();
+  const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
+  const totalHits = Number(currentSnapshot?.totalHits) || 0;
+  const infoEl = bar.querySelector('#tp-cf-load-more-info');
+  if (infoEl) {
+    if (totalHits > 0) {
+      infoEl.textContent = hasMore
+        ? `${items.length} von ${totalHits.toLocaleString('de-CH')} Treffern geladen`
+        : `${items.length} Deals geladen · Alle Seiten erreicht`;
+    } else {
+      infoEl.textContent = hasMore
+        ? `${items.length} Deals geladen`
+        : `${items.length} Deals geladen · Alle Seiten erreicht`;
+    }
+  }
+  const cursors = currentSnapshot?.cursorByRating || {};
+  const minPage0 = Object.values(cursors).reduce((acc, c) => (c?.page0Count > 0 ? Math.min(acc, c.page0Count) : acc), Infinity);
+  const ippEl = bar.querySelector('#tp-cf-load-more-ipp');
+  if (ippEl) {
+    if (Number.isFinite(minPage0) && minPage0 <= 24 && totalHits > 48) {
+      ippEl.textContent = 'Tipp: 96/Seite in der Produktsuche liefert 4× mehr pro Seite';
+      ippEl.hidden = false;
+    } else {
+      ippEl.hidden = true;
+    }
+  }
+  const bottomBtn = bar.querySelector('#tp-cf-load-more-bottom-btn');
+  if (bottomBtn) {
+    const pages = active.pagesPerSource;
+    const label = fetching
+      ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+      : `+ ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} laden`;
+    if (bottomBtn.textContent !== label) bottomBtn.textContent = label;
+    bottomBtn.disabled = !fetching && !hasMore;
+    bottomBtn.title = hasMore
+      ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
+      : 'Alle verfügbaren Seiten geladen';
+  }
 }
 
 export function renderCustomFeedHeader(progress = null) {
@@ -364,6 +449,22 @@ export function renderCustomFeedHeader(progress = null) {
       ? 'Laufenden Feed-Abruf abbrechen'
       : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
   }
+  const loadMoreBtnEl = header.querySelector('#tp-cf-load-more-btn');
+  if (loadMoreBtnEl) {
+    const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
+    const pages = active.pagesPerSource;
+    const moreLabel = fetching
+      ? (progress ? `⏳ (${progress.step}/${progress.totalSteps})` : '⏳…')
+      : `+${pages} ${pages === 1 ? 'Seite' : 'Seiten'}`;
+    if (loadMoreBtnEl.textContent !== moreLabel) loadMoreBtnEl.textContent = moreLabel;
+    loadMoreBtnEl.disabled = !fetching && !hasMore;
+    loadMoreBtnEl.title = !currentSnapshot?.items?.length
+      ? 'Zuerst Feed laden'
+      : hasMore
+        ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
+        : 'Alle verfügbaren Seiten geladen';
+  }
+  renderLoadMoreBar(progress);
 }
 
 export function renderSnapshotIntoFeedList(snapshot) {
@@ -450,6 +551,50 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
   } catch (err) {
     if (!err?.cancelled) {
       showToast(`Feed-Abruf fehlgeschlagen (${err?.message || 'Fehler'})`);
+    }
+    return null;
+  } finally {
+    renderCustomFeedHeader();
+    onEnd?.();
+  }
+}
+
+export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, customFetch } = {}) {
+  if (isCustomFeedFetching()) {
+    showToast('Feed wird bereits aktualisiert');
+    return null;
+  }
+  if (!currentSnapshot?.items?.length) {
+    return triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch });
+  }
+  const active = getActiveFeedProfile();
+  if (!hasMoreCustomFeedPages(currentSnapshot, active)) {
+    showToast('Alle verfügbaren Seiten bereits geladen');
+    return null;
+  }
+  onStart?.();
+  renderCustomFeedHeader();
+  showToast(`⏳ Lade nächste ${active.pagesPerSource} ${active.pagesPerSource === 1 ? 'Seite' : 'Seiten'}…`);
+
+  try {
+    const res = await loadMoreCustomFeed(active, currentSnapshot, {
+      customFetch,
+      onProgress: prog => {
+        renderCustomFeedHeader(prog);
+        onProgress?.(prog);
+      }
+    });
+    if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+    renderSnapshotIntoFeedList(res.snapshot);
+    const added = res.addedCount || 0;
+    const msg = added > 0
+      ? `✨ +${added} neue Deals (${res.snapshot.items.length} gesamt)`
+      : `✓ Keine weiteren Deals (${res.snapshot.items.length} gesamt)`;
+    showToast(msg);
+    return res;
+  } catch (err) {
+    if (!err?.cancelled) {
+      showToast(`Nachladen fehlgeschlagen (${err?.message || 'Fehler'})`);
     }
     return null;
   } finally {

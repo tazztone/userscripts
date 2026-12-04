@@ -461,4 +461,30 @@ export const STYLES_CUSTOM_FEED = `
     margin: 12px 0 !important;
     width: 100% !important;
   }
+  #tp-cf-load-more-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 10px 14px !important;
+    margin: 12px 0 16px 0 !important;
+    border-radius: var(--tp-r-lg, 12px) !important;
+    background: rgba(255, 255, 255, 0.95) !important;
+    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
+    color: var(--tp-mut, #64748b) !important;
+    font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+  }
+  .tp-cf-load-more-meta {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 2px !important;
+  }
+  .tp-cf-load-more-ipp {
+    font-size: 11px !important;
+    color: #b45309 !important;
+  }
+  .tp-cf-load-more-ipp[hidden] {
+    display: none !important;
+  }
 `;

@@ -126,8 +126,8 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
               <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
             </div>
             <div class="tp-cfc-field">
-              <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–4)</label>
-              <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="4" step="1" value="${prof.pagesPerSource}">
+              <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–10)</label>
+              <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="10" step="1" value="${prof.pagesPerSource}">
             </div>
           </div>
           <div class="tp-cfc-field">
@@ -155,7 +155,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
 
   const updatePreview = () => {
     const rCount = dlg.querySelectorAll('input[name="tp-cfc-rating"]:checked').length || 1;
-    const pages = Math.max(1, Math.min(4, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
+    const pages = Math.max(1, Math.min(10, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
     const prevEl = dlg.querySelector('#tp-cfc-preview');
     if (prevEl) {
       prevEl.textContent = `≈ ${rCount * pages} Abrufe`;
@@ -171,7 +171,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     const yearNum = parseInt(dlg.querySelector('#tp-cfc-year')?.value, 10);
     const sortVal = dlg.querySelector('#tp-cfc-sort')?.value || 'rd';
     const sortLabel = sortVal !== 'rd' ? (SOURCE_SORT_OPTIONS.find(o => o.value === sortVal)?.label || '') : '';
-    const pages = Math.max(1, Math.min(4, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
+    const pages = Math.max(1, Math.min(10, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
     const dealerParsed = parseDealerId(dlg.querySelector('#tp-cfc-dealer')?.value || '');
     const parts = [
       'Erweitert',

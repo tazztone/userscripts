@@ -543,3 +543,67 @@ def test_inline_meta_footer_preserves_native_card_height(page: Page):
     assert result["insideCard"] is True
     assert result["overlapsPrice"] is False
 
+
+def test_custom_feed_load_more_pagination_appends_and_exhausts(page: Page):
+    """+ N Seiten in header and bottom bar appends next pages, keeps verified cache,
+    and disables once all sources are exhausted."""
+    card_801 = _card_html("801", "Page0 Alpha", "199.00")
+    card_802 = _card_html("802", "Page0 Beta", "249.00")
+    card_803 = _card_html("803", "Page1 Gamma", "149.00")
+
+    page.evaluate(
+        """([c801, c802, c803]) => {
+            document.body.setAttribute('data-current_url', '/produktsuche');
+            document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+            if (!document.querySelector('.f_browsingListContainer')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'f_browsingListContainer';
+                const nativeList = document.createElement('div');
+                nativeList.className = 'Plugin_MixedBrowsingList';
+                wrap.appendChild(nativeList);
+                document.body.appendChild(wrap);
+            }
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default',
+                name: 'Paging Feed',
+                ratings: ['2'],
+                categoryMode: 'custom',
+                includeCatIds: ['c200'],
+                pagesPerSource: 1
+            }]);
+            window.__tpPagingUrls = [];
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    window.__tpPagingUrls.push(url);
+                    const body = url.includes('p=1')
+                        ? c803
+                        : `<span class="f_hits">120 Treffer</span>${c801}${c802}`;
+                    return { ok: true, status: 200, text: async () => body };
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+        }""",
+        [card_801, card_802, card_803],
+    )
+
+    page.wait_for_selector('#tp-cf-refresh-btn')
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="802"]')
+    assert page.locator('#tp-cf-load-more-btn').is_disabled() is False
+    assert page.locator('#tp-cf-load-more-bottom-btn').is_disabled() is False
+    assert '120' in (page.locator('#tp-cf-load-more-info').text_content() or '')
+
+    # Click header +1 Seite button -> appends 803 (short page -> exhausted)
+    page.click('#tp-cf-load-more-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="803"]')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 3
+    assert page.locator('#tp-cf-load-more-btn').is_disabled() is True
+    assert page.locator('#tp-cf-load-more-bottom-btn').is_disabled() is True
+    assert 'Alle Seiten erreicht' in (page.locator('#tp-cf-load-more-info').text_content() or '')
+    urls = page.evaluate("() => window.__tpPagingUrls")
+    assert len(urls) == 2 and 'p=1' in urls[1]
+
+
