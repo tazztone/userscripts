@@ -30,7 +30,7 @@ test('buildProduktsucheUrl: encodes sfh with literal %2b (never double-encoded %
   });
   assert.equal(
     url,
-    'https://www.toppreise.ch/produktsuche?cpsids=c200.c654.c1346&p=1&sfh=pr~2%2bip~4000%2bxp~50000%2ba~1%2biy~2024%2bd~2066%2bs~od'
+    'https://www.toppreise.ch/produktsuche?cpsids=c200.c654.c1346&sfh=pr~2%2bip~4000%2bxp~50000%2ba~1%2biy~2024%2bd~2066%2bs~od%2bo~24'
   );
   assert.equal(url.includes('%252b'), false);
 });
@@ -284,7 +284,7 @@ test('refreshCustomFeed: fetches without X-Requested-With, deduplicates, records
   }
 });
 
-test('buildFetchPlan supports pagesPerSource up to 10, startPageByRating cursor and skipRatings', () => {
+test('buildFetchPlan supports pagesPerSource up to 10, sfh o~offset cursor and skipRatings', () => {
   const norm = normalizeFeedProfile({ pagesPerSource: 10 });
   assert.equal(norm.pagesPerSource, 10);
   assert.equal(normalizeFeedProfile({ pagesPerSource: 99 }).pagesPerSource, 10);
@@ -293,12 +293,13 @@ test('buildFetchPlan supports pagesPerSource up to 10, startPageByRating cursor 
     { ratings: ['2', '4'], pagesPerSource: 2, categoryMode: 'custom', includeCatIds: ['c200'] },
     {},
     'https://www.toppreise.ch',
-    { startPageByRating: { '2': 2, '4': 4 }, skipRatings: ['4'] }
+    { startPageByRating: { '2': 2, '4': 4 }, skipRatings: ['4'], pageSize: 96 }
   );
   assert.equal(plan.length, 2);
-  assert.deepEqual(plan.map(s => [s.rating, s.page]), [['2', 2], ['2', 3]]);
-  assert.ok(plan[0].url.includes('p=2'));
-  assert.ok(plan[1].url.includes('p=3'));
+  assert.deepEqual(plan.map(s => [s.rating, s.page, s.offset]), [['2', 2, 192], ['2', 3, 288]]);
+  assert.ok(plan[0].url.includes('%2bo~192'));
+  assert.ok(plan[1].url.includes('%2bo~288'));
+  assert.equal(plan[0].url.includes('&p='), false);
 });
 
 test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog templates, and detects exhaustion', async () => {
@@ -354,7 +355,9 @@ test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog tem
   const seenUrls = [];
   const customFetch = async url => {
     seenUrls.push(url);
-    const body = url.includes('p=1') ? 'PAGE_1' : '<span class="f_hits">10 Treffer</span> PAGE_0';
+    const body = url.includes('%2bo~24')
+      ? '<div class="f_Plugin_Filter_Pagination_MixedBrowsingList" data-page="1"></div> PAGE_1'
+      : '<span class="f_hits">100 Treffer</span> PAGE_0';
     return { ok: true, status: 200, text: async () => body };
   };
 
@@ -364,6 +367,7 @@ test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog tem
     assert.equal(r1.snapshot.items.length, 2);
     assert.equal(hasMoreCustomFeedPages(r1.snapshot, prof), true);
     assert.equal(r1.snapshot.cursorByRating['2'].nextPage, 1);
+    assert.equal(r1.snapshot.cursorByRating['2'].nextOffset, 24);
     assert.ok(prunedTemplates >= 2);
 
     const r2 = await loadMoreCustomFeed(prof, r1.snapshot, { customFetch, pacingMs: 0 });
@@ -373,7 +377,8 @@ test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog tem
     assert.equal(r2.exhausted, true);
     assert.equal(hasMoreCustomFeedPages(r2.snapshot, prof), false);
     assert.equal(seenUrls.length, 2);
-    assert.ok(seenUrls[1].includes('p=1'));
+    assert.ok(seenUrls[1].includes('%2bo~24'));
+    assert.equal(seenUrls[1].includes('p=1'), false);
   } finally {
     globalThis.DOMParser = prevDOMParser;
     clearSightings();

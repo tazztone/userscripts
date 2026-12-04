@@ -2,7 +2,7 @@
 
 ## Context
 
-`/neue-toppreise` only exposes recent short-term drops (often vs. UVP) with limited filtering. Toppreise's catalog search backend (`/produktsuche`) now supports server-side `Preiseinschätzung` filtering (`sfh=pr~1..4`) combined with multi-category whitelists (`cpsids=c200.c654...`) and full filters (`ip~`, `xp~`, `a~`, `iy~`, `d~`, `s~` joined by literal `%2b`).
+`/neue-toppreise` only exposes recent short-term drops (often vs. UVP) with limited filtering. Toppreise's catalog search backend (`/produktsuche`) now supports server-side `Preiseinschätzung` filtering (`sfh=pr~1..4`) combined with multi-category whitelists (`cpsids=c200.c654...`) and full filters (`ip~`, `xp~`, `a~`, `iy~`, `d~`, `s~`, plus pagination offset `o~<offset>` joined by literal `%2b`; `?p=N` is ignored whenever `sfh=` is present).
 
 ## Decisions
 

@@ -576,8 +576,8 @@ def test_custom_feed_load_more_pagination_appends_and_exhausts(page: Page):
             window.fetch = async (url, opts) => {
                 if (typeof url === 'string' && url.includes('/produktsuche')) {
                     window.__tpPagingUrls.push(url);
-                    const body = url.includes('p=1')
-                        ? c803
+                    const body = url.includes('%2bo~24')
+                        ? `<div class="f_Plugin_Filter_Pagination_MixedBrowsingList" data-page="1"></div>${c803}`
                         : `<span class="f_hits">120 Treffer</span>${c801}${c802}`;
                     return { ok: true, status: 200, text: async () => body };
                 }
@@ -604,7 +604,7 @@ def test_custom_feed_load_more_pagination_appends_and_exhausts(page: Page):
     assert page.locator('#tp-cf-load-more-bottom-btn').is_disabled() is True
     assert 'Alle Seiten erreicht' in (page.locator('#tp-cf-load-more-info').text_content() or '')
     urls = page.evaluate("() => window.__tpPagingUrls")
-    assert len(urls) == 2 and 'p=1' in urls[1]
+    assert len(urls) == 2 and '%2bo~24' in urls[1] and 'p=1' not in urls[1]
 
 
 def test_category_grouping_toggle_collapse_and_restore(page: Page):

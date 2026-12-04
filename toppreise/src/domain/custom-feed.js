@@ -275,6 +275,8 @@ export function buildProduktsucheUrl({
   dealerId = '',
   sourceSort = 'rd',
   page = 0,
+  offset = 0,
+  pageSize = 24,
   origin = 'https://www.toppreise.ch'
 } = {}) {
   const sfhParts = [];
@@ -300,16 +302,24 @@ export function buildProduktsucheUrl({
     sfhParts.push(`s~${String(sourceSort)}`);
   }
 
+  const safePageSize = Number.isFinite(Number(pageSize)) && Number(pageSize) > 0 ? Math.floor(Number(pageSize)) : 24;
+  const effectiveOffset = Number(offset) > 0
+    ? Math.floor(Number(offset))
+    : (Number(page) > 0 ? Math.floor(Number(page)) * safePageSize : 0);
+
   const queryParts = [];
   const cleanCats = Array.from(new Set((cpsids || []).map(normalizeCatId).filter(Boolean)));
   if (cleanCats.length > 0) {
     queryParts.push(`cpsids=${cleanCats.join('.')}`);
   }
-  if (Number(page) > 0) {
-    queryParts.push(`p=${Math.floor(Number(page))}`);
-  }
   if (sfhParts.length > 0) {
+    // Toppreise ignores ?p=N whenever sfh= is present; pagination uses o~<offset> inside sfh=.
+    if (effectiveOffset > 0) {
+      sfhParts.push(`o~${effectiveOffset}`);
+    }
     queryParts.push(`sfh=${sfhParts.join('%2b')}`);
+  } else if (Number(page) > 0) {
+    queryParts.push(`p=${Math.floor(Number(page))}`);
   }
 
   const base = `${String(origin || 'https://www.toppreise.ch').replace(/\/+$/, '')}/produktsuche`;
@@ -320,9 +330,13 @@ export function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.
   const norm = normalizeFeedProfile(profile);
   const { cpsids, excludedSubcatSlugs } = resolveFeedCategories(norm, categoryCtx);
   const startPageByRating = opts?.startPageByRating || {};
+  const startOffsetByRating = opts?.startOffsetByRating || {};
   const skipRatings = opts?.skipRatings instanceof Set
     ? opts.skipRatings
     : new Set(Array.isArray(opts?.skipRatings) ? opts.skipRatings : []);
+  const pageSize = Number.isFinite(Number(opts?.pageSize)) && Number(opts.pageSize) > 0
+    ? Math.floor(Number(opts.pageSize))
+    : 24;
   const pagesCount = Number.isFinite(Number(opts?.pagesOverride)) && Number(opts.pagesOverride) > 0
     ? Math.floor(Number(opts.pagesOverride))
     : norm.pagesPerSource;
@@ -331,11 +345,16 @@ export function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.
     if (skipRatings.has(rating)) continue;
     const rawStart = parseInt(startPageByRating[rating], 10);
     const startPage = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
-    for (let offset = 0; offset < pagesCount; offset++) {
-      const page = startPage + offset;
+    const rawOffset = parseInt(startOffsetByRating[rating], 10);
+    const startOffset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : startPage * pageSize;
+    for (let idx = 0; idx < pagesCount; idx++) {
+      const page = startPage + idx;
+      const offset = startOffset + idx * pageSize;
       plan.push({
         rating,
         page,
+        offset,
+        pageSize,
         url: buildProduktsucheUrl({
           cpsids,
           rating,
@@ -346,6 +365,8 @@ export function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.
           dealerId: norm.dealerId,
           sourceSort: norm.sourceSort,
           page,
+          offset,
+          pageSize,
           origin
         })
       });

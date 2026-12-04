@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.609
+// @version      2.18.610
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -5936,6 +5936,8 @@ const SHADOW_MODAL_STYLES = `
     dealerId = '',
     sourceSort = 'rd',
     page = 0,
+    offset = 0,
+    pageSize = 24,
     origin = 'https://www.toppreise.ch'
   } = {}) {
     const sfhParts = [];
@@ -5961,16 +5963,24 @@ const SHADOW_MODAL_STYLES = `
       sfhParts.push(`s~${String(sourceSort)}`);
     }
 
+    const safePageSize = Number.isFinite(Number(pageSize)) && Number(pageSize) > 0 ? Math.floor(Number(pageSize)) : 24;
+    const effectiveOffset = Number(offset) > 0
+      ? Math.floor(Number(offset))
+      : (Number(page) > 0 ? Math.floor(Number(page)) * safePageSize : 0);
+
     const queryParts = [];
     const cleanCats = Array.from(new Set((cpsids || []).map(normalizeCatId).filter(Boolean)));
     if (cleanCats.length > 0) {
       queryParts.push(`cpsids=${cleanCats.join('.')}`);
     }
-    if (Number(page) > 0) {
-      queryParts.push(`p=${Math.floor(Number(page))}`);
-    }
     if (sfhParts.length > 0) {
+      // Toppreise ignores ?p=N whenever sfh= is present; pagination uses o~<offset> inside sfh=.
+      if (effectiveOffset > 0) {
+        sfhParts.push(`o~${effectiveOffset}`);
+      }
       queryParts.push(`sfh=${sfhParts.join('%2b')}`);
+    } else if (Number(page) > 0) {
+      queryParts.push(`p=${Math.floor(Number(page))}`);
     }
 
     const base = `${String(origin || 'https://www.toppreise.ch').replace(/\/+$/, '')}/produktsuche`;
@@ -5981,9 +5991,13 @@ const SHADOW_MODAL_STYLES = `
     const norm = normalizeFeedProfile(profile);
     const { cpsids, excludedSubcatSlugs } = resolveFeedCategories(norm, categoryCtx);
     const startPageByRating = opts?.startPageByRating || {};
+    const startOffsetByRating = opts?.startOffsetByRating || {};
     const skipRatings = opts?.skipRatings instanceof Set
       ? opts.skipRatings
       : new Set(Array.isArray(opts?.skipRatings) ? opts.skipRatings : []);
+    const pageSize = Number.isFinite(Number(opts?.pageSize)) && Number(opts.pageSize) > 0
+      ? Math.floor(Number(opts.pageSize))
+      : 24;
     const pagesCount = Number.isFinite(Number(opts?.pagesOverride)) && Number(opts.pagesOverride) > 0
       ? Math.floor(Number(opts.pagesOverride))
       : norm.pagesPerSource;
@@ -5992,11 +6006,16 @@ const SHADOW_MODAL_STYLES = `
       if (skipRatings.has(rating)) continue;
       const rawStart = parseInt(startPageByRating[rating], 10);
       const startPage = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
-      for (let offset = 0; offset < pagesCount; offset++) {
-        const page = startPage + offset;
+      const rawOffset = parseInt(startOffsetByRating[rating], 10);
+      const startOffset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : startPage * pageSize;
+      for (let idx = 0; idx < pagesCount; idx++) {
+        const page = startPage + idx;
+        const offset = startOffset + idx * pageSize;
         plan.push({
           rating,
           page,
+          offset,
+          pageSize,
           url: buildProduktsucheUrl({
             cpsids,
             rating,
@@ -6007,6 +6026,8 @@ const SHADOW_MODAL_STYLES = `
             dealerId: norm.dealerId,
             sourceSort: norm.sourceSort,
             page,
+            offset,
+            pageSize,
             origin
           })
         });
@@ -15356,6 +15377,35 @@ const SHADOW_MODAL_STYLES = `
     return digits ? parseInt(digits, 10) : 0;
   }
 
+  function parseItemsPerPageFromHtml(html) {
+    const s = String(html || '');
+    const m =
+      s.match(/Plugin_PaginationItemsPerPage[^>]*data-sel="(\d+)"/) ||
+      s.match(/data-sel="(\d+)"[^>]*Plugin_PaginationItemsPerPage/) ||
+      s.match(/f_PaginationItemsPerPage_NoOfItems[^>]*value="(\d+)"/);
+    const val = m ? parseInt(m[1], 10) : 0;
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }
+
+  function parseReturnedPageFromHtml(html) {
+    const s = String(html || '');
+    const m =
+      s.match(/f_Plugin_Filter_Pagination_MixedBrowsingList[^>]*data-page="(\d+)"/) ||
+      s.match(/data-page="(\d+)"[^>]*f_Plugin_Filter_Pagination_MixedBrowsingList/);
+    const val = m ? parseInt(m[1], 10) : -1;
+    return Number.isFinite(val) && val >= 0 ? val : -1;
+  }
+
+  function detectDomPageSize() {
+    if (typeof document === 'undefined') return 24;
+    const raw =
+      document.querySelector?.('.f_PaginationItemsPerPage_NoOfItems')?.value ||
+      document.querySelector?.('.Plugin_PaginationItemsPerPage')?.getAttribute?.('data-sel') ||
+      '';
+    const val = parseInt(raw, 10);
+    return Number.isFinite(val) && val > 0 ? val : 24;
+  }
+
   function pruneSnapshotCardDom(clone) {
     if (!clone || typeof clone.querySelectorAll !== 'function') return clone;
     for (const el of clone.querySelectorAll('template.f_lazyDialog, .Plugin_AddToWishlistButtonTooltip, .Plugin_AddToProductComparisonButton')) {
@@ -15374,6 +15424,9 @@ const SHADOW_MODAL_STYLES = `
 
   async function executeFeedFetchSteps({
     plan,
+    profile,
+    cpsids,
+    baseOrigin,
     excludedSubcatSlugs,
     ratingState,
     onProgress,
@@ -15386,6 +15439,8 @@ const SHADOW_MODAL_STYLES = `
       const step = plan[i];
       const rState = ratingState.get(step.rating) || {
         nextPage: step.page,
+        nextOffset: Number(step.offset) || 0,
+        pageSize: Number(step.pageSize) || 24,
         exhausted: false,
         page0Count: 0,
         hits: 0,
@@ -15408,11 +15463,39 @@ const SHADOW_MODAL_STYLES = `
         await sleepAbortable(cooldownMs + 200, signal);
       }
 
+      const stepOffset = step.page === 0 ? 0 : (rState.nextOffset > 0 ? rState.nextOffset : (Number(step.offset) || 0));
+      const stepUrl = (stepOffset !== step.offset || rState.pageSize !== step.pageSize)
+        ? buildProduktsucheUrl({
+            cpsids,
+            rating: step.rating,
+            minPriceChf: profile.minPriceChf,
+            maxPriceChf: profile.maxPriceChf,
+            availability: profile.availability,
+            minYear: profile.minYear,
+            dealerId: profile.dealerId,
+            sourceSort: profile.sourceSort,
+            page: step.page,
+            offset: stepOffset,
+            pageSize: rState.pageSize,
+            origin: baseOrigin
+          })
+        : step.url;
+
       onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
 
-      const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
+      const html = await fetchHtmlNoXhr(stepUrl, customFetch, { signal });
       if (step.page === 0) {
         rState.hits = parseHitsFromHtml(html);
+      }
+      const htmlPageSize = parseItemsPerPageFromHtml(html);
+      if (htmlPageSize > 0) {
+        rState.pageSize = htmlPageSize;
+      }
+      const returnedPage = parseReturnedPageFromHtml(html);
+      if (stepOffset > 0 && returnedPage === 0) {
+        // Toppreise wraps silently back to page 0 when offset exceeds total hits.
+        rState.exhausted = true;
+        continue;
       }
 
       if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
@@ -15420,11 +15503,13 @@ const SHADOW_MODAL_STYLES = `
       const cards = getProductCards(doc);
       rState.fetchedRaw += cards.length;
       rState.nextPage = step.page + 1;
+      rState.nextOffset = stepOffset + (rState.pageSize || cards.length || 24);
       if (step.page === 0) rState.page0Count = cards.length;
       if (
         cards.length === 0 ||
-        (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
-        (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
+        (htmlPageSize > 0 && cards.length < htmlPageSize) ||
+        (htmlPageSize === 0 && step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
+        (rState.hits > 0 && (rState.nextOffset >= rState.hits || rState.fetchedRaw >= rState.hits))
       ) {
         rState.exhausted = true;
       }
@@ -15463,6 +15548,8 @@ const SHADOW_MODAL_STYLES = `
     for (const [rating, st] of ratingState.entries()) {
       cursorByRating[rating] = {
         nextPage: Number(st.nextPage) || 0,
+        nextOffset: Number(st.nextOffset) || 0,
+        pageSize: Number(st.pageSize) || 24,
         page0Count: Number(st.page0Count) || 0,
         hits: Number(st.hits) || 0,
         fetchedRaw: Number(st.fetchedRaw) || 0,
@@ -15483,12 +15570,13 @@ const SHADOW_MODAL_STYLES = `
     const ignoredSnap = getIgnoredCatsSnapshot();
     const categoryIndex = getCachedCategoryTree();
     const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+    const pageSize = detectDomPageSize();
 
-    const { plan, excludedSubcatSlugs } = buildFetchPlan(profile, {
+    const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
       allRootIds: rootCatalog.map(c => c.id),
       ignoredIds: ignoredSnap?.ids || [],
       categoryIndex
-    }, baseOrigin);
+    }, baseOrigin, { pageSize });
 
     fetchingFlag = true;
     activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -15498,6 +15586,9 @@ const SHADOW_MODAL_STYLES = `
       const ratingState = new Map();
       const batches = await executeFeedFetchSteps({
         plan,
+        profile,
+        cpsids,
+        baseOrigin,
         excludedSubcatSlugs,
         ratingState,
         onProgress,
@@ -15544,31 +15635,40 @@ const SHADOW_MODAL_STYLES = `
     const ignoredSnap = getIgnoredCatsSnapshot();
     const categoryIndex = getCachedCategoryTree();
     const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+    const fallbackPageSize = detectDomPageSize();
 
     const prevCursors = existingSnapshot.cursorByRating || {};
     const ratingState = new Map();
     const startPageByRating = {};
+    const startOffsetByRating = {};
     const skipRatings = new Set();
 
     for (const rating of profile.ratings) {
       const prev = prevCursors[rating];
-      const st = prev
+      const hasOffsetCursor = prev && Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
+      const st = hasOffsetCursor
         ? {
-            nextPage: Number(prev.nextPage) || profile.pagesPerSource,
+            nextPage: Number(prev.nextPage) || 1,
+            nextOffset: Number(prev.nextOffset),
+            pageSize: Number(prev.pageSize),
             page0Count: Number(prev.page0Count) || 0,
             hits: Number(prev.hits) || 0,
             fetchedRaw: Number(prev.fetchedRaw) || 0,
             exhausted: Boolean(prev.exhausted)
           }
         : {
-            nextPage: profile.pagesPerSource,
-            page0Count: 0,
-            hits: 0,
-            fetchedRaw: 0,
-            exhausted: false
+            // Legacy snapshot (pre-o~offset): start at real page 1 instead of skipping unfetched pages.
+            nextPage: 1,
+            nextOffset: fallbackPageSize,
+            pageSize: fallbackPageSize,
+            page0Count: Number(prev?.page0Count) || 0,
+            hits: Number(prev?.hits) || 0,
+            fetchedRaw: Number(prev?.fetchedRaw) || 0,
+            exhausted: Boolean(prev?.exhausted)
           };
       ratingState.set(rating, st);
       startPageByRating[rating] = st.nextPage;
+      startOffsetByRating[rating] = st.nextOffset;
       if (st.exhausted) skipRatings.add(rating);
     }
 
@@ -15581,11 +15681,11 @@ const SHADOW_MODAL_STYLES = `
       };
     }
 
-    const { plan, excludedSubcatSlugs } = buildFetchPlan(profile, {
+    const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
       allRootIds: rootCatalog.map(c => c.id),
       ignoredIds: ignoredSnap?.ids || [],
       categoryIndex
-    }, baseOrigin, { startPageByRating, skipRatings });
+    }, baseOrigin, { startPageByRating, startOffsetByRating, skipRatings, pageSize: fallbackPageSize });
 
     fetchingFlag = true;
     activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -15594,6 +15694,9 @@ const SHADOW_MODAL_STYLES = `
     try {
       const newBatches = await executeFeedFetchSteps({
         plan,
+        profile,
+        cpsids,
+        baseOrigin,
         excludedSubcatSlugs,
         ratingState,
         onProgress,
@@ -26660,7 +26763,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.609';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.610';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

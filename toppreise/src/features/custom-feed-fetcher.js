@@ -8,6 +8,7 @@
 import {
   STATIC_ROOT_CATEGORIES,
   normalizeFeedProfile,
+  buildProduktsucheUrl,
   buildFetchPlan,
   matchesExcludedSubcatSlug,
   mergeFetchedCards
@@ -149,6 +150,35 @@ function parseHitsFromHtml(html) {
   return digits ? parseInt(digits, 10) : 0;
 }
 
+function parseItemsPerPageFromHtml(html) {
+  const s = String(html || '');
+  const m =
+    s.match(/Plugin_PaginationItemsPerPage[^>]*data-sel="(\d+)"/) ||
+    s.match(/data-sel="(\d+)"[^>]*Plugin_PaginationItemsPerPage/) ||
+    s.match(/f_PaginationItemsPerPage_NoOfItems[^>]*value="(\d+)"/);
+  const val = m ? parseInt(m[1], 10) : 0;
+  return Number.isFinite(val) && val > 0 ? val : 0;
+}
+
+function parseReturnedPageFromHtml(html) {
+  const s = String(html || '');
+  const m =
+    s.match(/f_Plugin_Filter_Pagination_MixedBrowsingList[^>]*data-page="(\d+)"/) ||
+    s.match(/data-page="(\d+)"[^>]*f_Plugin_Filter_Pagination_MixedBrowsingList/);
+  const val = m ? parseInt(m[1], 10) : -1;
+  return Number.isFinite(val) && val >= 0 ? val : -1;
+}
+
+function detectDomPageSize() {
+  if (typeof document === 'undefined') return 24;
+  const raw =
+    document.querySelector?.('.f_PaginationItemsPerPage_NoOfItems')?.value ||
+    document.querySelector?.('.Plugin_PaginationItemsPerPage')?.getAttribute?.('data-sel') ||
+    '';
+  const val = parseInt(raw, 10);
+  return Number.isFinite(val) && val > 0 ? val : 24;
+}
+
 function pruneSnapshotCardDom(clone) {
   if (!clone || typeof clone.querySelectorAll !== 'function') return clone;
   for (const el of clone.querySelectorAll('template.f_lazyDialog, .Plugin_AddToWishlistButtonTooltip, .Plugin_AddToProductComparisonButton')) {
@@ -167,6 +197,9 @@ export function hasMoreCustomFeedPages(snapshot, profile) {
 
 async function executeFeedFetchSteps({
   plan,
+  profile,
+  cpsids,
+  baseOrigin,
   excludedSubcatSlugs,
   ratingState,
   onProgress,
@@ -179,6 +212,8 @@ async function executeFeedFetchSteps({
     const step = plan[i];
     const rState = ratingState.get(step.rating) || {
       nextPage: step.page,
+      nextOffset: Number(step.offset) || 0,
+      pageSize: Number(step.pageSize) || 24,
       exhausted: false,
       page0Count: 0,
       hits: 0,
@@ -201,11 +236,39 @@ async function executeFeedFetchSteps({
       await sleepAbortable(cooldownMs + 200, signal);
     }
 
+    const stepOffset = step.page === 0 ? 0 : (rState.nextOffset > 0 ? rState.nextOffset : (Number(step.offset) || 0));
+    const stepUrl = (stepOffset !== step.offset || rState.pageSize !== step.pageSize)
+      ? buildProduktsucheUrl({
+          cpsids,
+          rating: step.rating,
+          minPriceChf: profile.minPriceChf,
+          maxPriceChf: profile.maxPriceChf,
+          availability: profile.availability,
+          minYear: profile.minYear,
+          dealerId: profile.dealerId,
+          sourceSort: profile.sourceSort,
+          page: step.page,
+          offset: stepOffset,
+          pageSize: rState.pageSize,
+          origin: baseOrigin
+        })
+      : step.url;
+
     onProgress?.({ step: i + 1, totalSteps: plan.length, rating: step.rating, page: step.page });
 
-    const html = await fetchHtmlNoXhr(step.url, customFetch, { signal });
+    const html = await fetchHtmlNoXhr(stepUrl, customFetch, { signal });
     if (step.page === 0) {
       rState.hits = parseHitsFromHtml(html);
+    }
+    const htmlPageSize = parseItemsPerPageFromHtml(html);
+    if (htmlPageSize > 0) {
+      rState.pageSize = htmlPageSize;
+    }
+    const returnedPage = parseReturnedPageFromHtml(html);
+    if (stepOffset > 0 && returnedPage === 0) {
+      // Toppreise wraps silently back to page 0 when offset exceeds total hits.
+      rState.exhausted = true;
+      continue;
     }
 
     if (typeof DOMParser !== 'function') throw new Error('DOMParser nicht verfügbar');
@@ -213,11 +276,13 @@ async function executeFeedFetchSteps({
     const cards = getProductCards(doc);
     rState.fetchedRaw += cards.length;
     rState.nextPage = step.page + 1;
+    rState.nextOffset = stepOffset + (rState.pageSize || cards.length || 24);
     if (step.page === 0) rState.page0Count = cards.length;
     if (
       cards.length === 0 ||
-      (step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
-      (rState.hits > 0 && rState.fetchedRaw >= rState.hits)
+      (htmlPageSize > 0 && cards.length < htmlPageSize) ||
+      (htmlPageSize === 0 && step.page > 0 && rState.page0Count > 0 && cards.length < rState.page0Count) ||
+      (rState.hits > 0 && (rState.nextOffset >= rState.hits || rState.fetchedRaw >= rState.hits))
     ) {
       rState.exhausted = true;
     }
@@ -256,6 +321,8 @@ function serializeCursorState(ratingState) {
   for (const [rating, st] of ratingState.entries()) {
     cursorByRating[rating] = {
       nextPage: Number(st.nextPage) || 0,
+      nextOffset: Number(st.nextOffset) || 0,
+      pageSize: Number(st.pageSize) || 24,
       page0Count: Number(st.page0Count) || 0,
       hits: Number(st.hits) || 0,
       fetchedRaw: Number(st.fetchedRaw) || 0,
@@ -276,12 +343,13 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
   const ignoredSnap = getIgnoredCatsSnapshot();
   const categoryIndex = getCachedCategoryTree();
   const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+  const pageSize = detectDomPageSize();
 
-  const { plan, excludedSubcatSlugs } = buildFetchPlan(profile, {
+  const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
     allRootIds: rootCatalog.map(c => c.id),
     ignoredIds: ignoredSnap?.ids || [],
     categoryIndex
-  }, baseOrigin);
+  }, baseOrigin, { pageSize });
 
   fetchingFlag = true;
   activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -291,6 +359,9 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
     const ratingState = new Map();
     const batches = await executeFeedFetchSteps({
       plan,
+      profile,
+      cpsids,
+      baseOrigin,
       excludedSubcatSlugs,
       ratingState,
       onProgress,
@@ -337,31 +408,40 @@ export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgr
   const ignoredSnap = getIgnoredCatsSnapshot();
   const categoryIndex = getCachedCategoryTree();
   const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+  const fallbackPageSize = detectDomPageSize();
 
   const prevCursors = existingSnapshot.cursorByRating || {};
   const ratingState = new Map();
   const startPageByRating = {};
+  const startOffsetByRating = {};
   const skipRatings = new Set();
 
   for (const rating of profile.ratings) {
     const prev = prevCursors[rating];
-    const st = prev
+    const hasOffsetCursor = prev && Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
+    const st = hasOffsetCursor
       ? {
-          nextPage: Number(prev.nextPage) || profile.pagesPerSource,
+          nextPage: Number(prev.nextPage) || 1,
+          nextOffset: Number(prev.nextOffset),
+          pageSize: Number(prev.pageSize),
           page0Count: Number(prev.page0Count) || 0,
           hits: Number(prev.hits) || 0,
           fetchedRaw: Number(prev.fetchedRaw) || 0,
           exhausted: Boolean(prev.exhausted)
         }
       : {
-          nextPage: profile.pagesPerSource,
-          page0Count: 0,
-          hits: 0,
-          fetchedRaw: 0,
-          exhausted: false
+          // Legacy snapshot (pre-o~offset): start at real page 1 instead of skipping unfetched pages.
+          nextPage: 1,
+          nextOffset: fallbackPageSize,
+          pageSize: fallbackPageSize,
+          page0Count: Number(prev?.page0Count) || 0,
+          hits: Number(prev?.hits) || 0,
+          fetchedRaw: Number(prev?.fetchedRaw) || 0,
+          exhausted: Boolean(prev?.exhausted)
         };
     ratingState.set(rating, st);
     startPageByRating[rating] = st.nextPage;
+    startOffsetByRating[rating] = st.nextOffset;
     if (st.exhausted) skipRatings.add(rating);
   }
 
@@ -374,11 +454,11 @@ export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgr
     };
   }
 
-  const { plan, excludedSubcatSlugs } = buildFetchPlan(profile, {
+  const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
     allRootIds: rootCatalog.map(c => c.id),
     ignoredIds: ignoredSnap?.ids || [],
     categoryIndex
-  }, baseOrigin, { startPageByRating, skipRatings });
+  }, baseOrigin, { startPageByRating, startOffsetByRating, skipRatings, pageSize: fallbackPageSize });
 
   fetchingFlag = true;
   activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -387,6 +467,9 @@ export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgr
   try {
     const newBatches = await executeFeedFetchSteps({
       plan,
+      profile,
+      cpsids,
+      baseOrigin,
       excludedSubcatSlugs,
       ratingState,
       onProgress,
