@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.601
+// @version      2.18.602
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -4677,6 +4677,10 @@ const SHADOW_MODAL_STYLES = `
       dealerRows: '.Plugin_DealerRelProdPriceInfo',
       diffBadge: '.badge-dif, .badge, [class*="badge-dif"]'
     }),
+    offers: Object.freeze({
+      block: '.Plugin_Offer',
+      excludedContainers: '.Plugin_OccasionOverview, .Plugin_OccasionList, .Plugin_AuctionsOverview, .Plugin_AuctionList, #used, #auctions'
+    }),
     price: Object.freeze({
       mainInfo: '.Plugin_PriceInformation, .price_information_product',
       shipping: '.shippingPrice .Plugin_Price',
@@ -9067,7 +9071,7 @@ const SHADOW_MODAL_STYLES = `
     return null;
   }
 
-  const DETAIL_EXCLUDED_PARENTS = `${SELECTORS.cards.excludedParents}, .Plugin_Product, .mixedBrowsingListProduct, .price_information_product_small, .small-box`;
+  const DETAIL_EXCLUDED_PARENTS = `${SELECTORS.cards.excludedParents}, ${SELECTORS.offers.excludedContainers}, .Plugin_Product, .mixedBrowsingListProduct, .price_information_product_small, .small-box`;
 
   function queryDetailPriceEl(sel, { skipShipping = false } = {}) {
     if (typeof document.querySelectorAll === 'function') {
@@ -10019,7 +10023,8 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function parseProductOffers(doc) {
-    const blocks = Array.from(doc?.querySelectorAll?.('.Plugin_Offer') || []);
+    const blocks = Array.from(doc?.querySelectorAll?.(SELECTORS.offers.block) || [])
+      .filter(block => !block?.closest?.(SELECTORS.offers.excludedContainers));
     return blocks.map(block => {
       const logo = block.querySelector?.('.Plugin_ShopLogo img[alt], .Plugin_ShopLogo img[title]');
       let dealer = logo?.getAttribute?.('alt') || logo?.getAttribute?.('title') || '';
@@ -25991,7 +25996,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.601';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.602';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

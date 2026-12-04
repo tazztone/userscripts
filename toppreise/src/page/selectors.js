@@ -11,6 +11,10 @@ export const SELECTORS = Object.freeze({
     dealerRows: '.Plugin_DealerRelProdPriceInfo',
     diffBadge: '.badge-dif, .badge, [class*="badge-dif"]'
   }),
+  offers: Object.freeze({
+    block: '.Plugin_Offer',
+    excludedContainers: '.Plugin_OccasionOverview, .Plugin_OccasionList, .Plugin_AuctionsOverview, .Plugin_AuctionList, #used, #auctions'
+  }),
   price: Object.freeze({
     mainInfo: '.Plugin_PriceInformation, .price_information_product',
     shipping: '.shippingPrice .Plugin_Price',

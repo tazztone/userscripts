@@ -305,6 +305,7 @@ def test_live_product_detail_layout_no_wrap(browser, userscript_content):
             const rc = document.querySelector('.f_rightContainer');
             const col = document.querySelector('.f_content > .row > .col-lg');
             const sub = document.getElementById('tp-detail-subline');
+            const spark = document.getElementById('tp-detail-sparkline');
             const rcBox = rc?.getBoundingClientRect();
             const colBox = col?.getBoundingClientRect();
             return {
@@ -315,11 +316,13 @@ def test_live_product_detail_layout_no_wrap(browser, userscript_content):
                 colWidth: colBox?.width,
                 colX: colBox?.x,
                 hasSub: !!sub,
+                sparkDealer: spark?._tpDealer || '',
                 wrapped: rcBox && colBox ? rcBox.top > colBox.top + 50 : true
             };
         }""")
 
         assert res["hasSub"], f"Expected detail subline to be rendered at {vw}px"
+        assert res["sparkDealer"] == "Amazon.de", f"Expected cheapest new dealer 'Amazon.de' (not Occasionen), got {res['sparkDealer']!r}"
         assert not res["wrapped"], f"Expected f_rightContainer to NOT wrap at {vw}px: {res}"
         assert res["rcWidth"] <= 285, f"Expected f_rightContainer width <= 285px at {vw}px, got {res['rcWidth']}"
         assert res["rcX"] > res["colX"], f"Expected f_rightContainer to sit to the right of col-lg at {vw}px"

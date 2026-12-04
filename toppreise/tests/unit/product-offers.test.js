@@ -206,4 +206,56 @@ describe('product-offers module', () => {
       if (prevParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = prevParser;
     }
   });
+
+  it('ignores occasion/used and auction .Plugin_Offer blocks when picking cheapest offer', async () => {
+    const mkOffer = ({ dealer, product, shipping, href, excluded = false }) => ({
+      closest: (sel) => (excluded && sel.includes('.Plugin_OccasionList') ? {} : null),
+      getAttribute: () => null,
+      querySelector: (s) => {
+        if (s.includes('img[alt]')) return { getAttribute: () => dealer };
+        if (s.includes('productPrice')) return { textContent: `CHF ${product}` };
+        if (s.includes('shippingPrice')) return { textContent: `CHF ${shipping}` };
+        if (s.includes('/ext_')) return { getAttribute: () => href };
+        return null;
+      },
+    });
+    const newOffer = mkOffer({
+      dealer: 'Amazon.de',
+      product: '444.61',
+      shipping: '444.61',
+      href: '/ext_de?pid=794895&did=1&oid=1',
+      excluded: false,
+    });
+    const usedOffer = mkOffer({
+      dealer: 'verkaufen.ch',
+      product: '418.00',
+      shipping: '427.00',
+      href: '/ext_de?pid=794895&did=1672&oid=2',
+      excluded: true,
+    });
+    const doc = {
+      querySelectorAll: (sel) => (sel === '.Plugin_Offer' ? [newOffer, usedOffer] : []),
+    };
+    const parsed = parseProductOffers(doc);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].dealer, 'Amazon.de');
+
+    const prevFetch = globalThis.fetch;
+    const prevParser = globalThis.DOMParser;
+    resetOriginCooldown();
+    globalThis.DOMParser = class {
+      parseFromString() { return doc; }
+    };
+    try {
+      globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '<html></html>' });
+      const res = await fetchProductInfoDetailed('https://www.toppreise.ch/preisvergleich/Smartphones/SAMSUNG-Galaxy-S25-p794895', 2000, true);
+      assert.equal(res.info.dealer, 'Amazon.de');
+      assert.equal(res.info.offers, 1);
+      assert.equal(res.info.dealerUrl, 'https://www.toppreise.ch/ext_de?pid=794895&did=1&oid=1');
+    } finally {
+      resetOriginCooldown();
+      globalThis.fetch = prevFetch;
+      if (prevParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = prevParser;
+    }
+  });
 });

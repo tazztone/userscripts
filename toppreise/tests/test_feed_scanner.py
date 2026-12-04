@@ -1894,6 +1894,57 @@ def test_dealer_button_retry_on_product_page_error(page: Page):
     assert page.locator('#card-cheapest a.tp-dealer-name').count() == 0
 
 
+def test_dealer_ignores_cheaper_used_occasion_offers(page: Page):
+    """Product pages with cheaper used offers in #used / .Plugin_OccasionList
+    must still resolve the cheapest new retail offer, not the occasion dealer."""
+    page.evaluate("""() => {
+        document.querySelectorAll('.Plugin_DealerRelProdPriceInfo, .offersCount').forEach(el => el.remove());
+        const card = document.querySelector('#card-cheapest');
+        card.dataset.entityId = '794895';
+        card.setAttribute('href', 'https://www.toppreise.ch/preisvergleich/Smartphones/SAMSUNG-Galaxy-S25-p794895');
+        window.ToppreiseSuite.clearCardCache(card);
+    }""")
+    mock_pricechart(page, {'794895': 1800})
+    page.route('**/preisvergleich/**', lambda route: route.fulfill(
+        status=200,
+        headers={'access-control-allow-origin': '*'},
+        content_type='text/html',
+        body=(
+            '<div class="Plugin_PriceComparisonOfferList">'
+            '  <div class="Plugin_Offer productDetailsOfferList">'
+            '    <div class="Plugin_ShopLogo"><img alt="Amazon.de" title="Amazon.de"></div>'
+            '    <div class="priceContainer shippingPrice"><div class="Plugin_Price">CHF 444.61</div></div>'
+            '    <div class="priceContainer productPrice"><div class="Plugin_Price">CHF 444.61</div></div>'
+            '    <a href="/ext_de?pid=794895&amp;did=1&amp;oid=111">Zum Shop</a>'
+            '  </div>'
+            '</div>'
+            '<div id="used" class="anchor f_anchorOccasion">'
+            '  <div class="Plugin_OccasionOverview">'
+            '    <div class="Plugin_OccasionList">'
+            '      <div class="Plugin_Offer mixedBrowsingList mixedList">'
+            '        <div class="Plugin_ShopLogo"><img alt="verkaufen.ch" title="verkaufen.ch"></div>'
+            '        <div class="priceContainer shippingPrice"><div class="Plugin_Price">CHF 427.00</div></div>'
+            '        <div class="priceContainer productPrice"><div class="Plugin_Price">CHF 418.00</div></div>'
+            '        <a href="/ext_de?pid=794895&amp;did=1672&amp;oid=222">Zum Shop</a>'
+            '      </div>'
+            '    </div>'
+            '  </div>'
+            '</div>'
+        )
+    ))
+
+    page.wait_for_selector('#card-cheapest .badge-dif')
+    page.click('#card-cheapest .badge-dif')
+    page.wait_for_selector('#card-cheapest .badge-dif.tp-deal-alltime-low')
+
+    page.click('#card-cheapest .tp-dealer-btn')
+    page.wait_for_selector('#card-cheapest a.tp-dealer-name')
+    name = page.locator('#card-cheapest a.tp-dealer-name')
+    assert 'Amazon.de' in (name.text_content() or '')
+    assert 'verkaufen.ch' not in (name.text_content() or '')
+    assert 'oid=111' in (name.get_attribute('href') or '')
+
+
 def test_filter_button_shows_hidden_count(page: Page):
     """Filter-Button zeigt die Zahl verborgener Karten in #tp-filter-count."""
     page.evaluate("() => { window.ToppreiseSuite.updateConfig('FILTER_NEG_ENABLED', true); window.ToppreiseSuite.updateConfig('FILTER_NEG_MODE', 'hide'); window.ToppreiseSuite.updateConfig('NEGATIVE_TERMS', 'Silikon'); }")

@@ -155,7 +155,7 @@ export function getDetailProductId() {
   return null;
 }
 
-const DETAIL_EXCLUDED_PARENTS = `${SELECTORS.cards.excludedParents}, .Plugin_Product, .mixedBrowsingListProduct, .price_information_product_small, .small-box`;
+const DETAIL_EXCLUDED_PARENTS = `${SELECTORS.cards.excludedParents}, ${SELECTORS.offers.excludedContainers}, .Plugin_Product, .mixedBrowsingListProduct, .price_information_product_small, .small-box`;
 
 function queryDetailPriceEl(sel, { skipShipping = false } = {}) {
   if (typeof document.querySelectorAll === 'function') {

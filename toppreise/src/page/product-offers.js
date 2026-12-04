@@ -219,7 +219,8 @@ export function parseDealerRows(doc) {
 }
 
 export function parseProductOffers(doc) {
-  const blocks = Array.from(doc?.querySelectorAll?.('.Plugin_Offer') || []);
+  const blocks = Array.from(doc?.querySelectorAll?.(SELECTORS.offers.block) || [])
+    .filter(block => !block?.closest?.(SELECTORS.offers.excludedContainers));
   return blocks.map(block => {
     const logo = block.querySelector?.('.Plugin_ShopLogo img[alt], .Plugin_ShopLogo img[title]');
     let dealer = logo?.getAttribute?.('alt') || logo?.getAttribute?.('title') || '';
