@@ -12,7 +12,7 @@ import {
   matchesExcludedSubcatSlug,
   mergeFetchedCards
 } from '../../src/domain/custom-feed.js';
-import { refreshCustomFeed, loadMoreCustomFeed, hasMoreCustomFeedPages, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
+import { refreshCustomFeed, loadCustomFeedPage, hasMoreCustomFeedPages, hasNextCustomFeedPage, clearCustomFeedPageCache, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
 import { indexCategoryData, extractCategorySlugFromUrl, resolveCardCategory } from '../../src/features/category-tree-model.js';
 import { clearSightings, classifySighting } from '../../src/state/sightings.js';
 
@@ -302,8 +302,9 @@ test('buildFetchPlan supports pagesPerSource up to 10, sfh o~offset cursor and s
   assert.equal(plan[0].url.includes('&p='), false);
 });
 
-test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog templates, and detects exhaustion', async () => {
+test('loadCustomFeedPage replaces page items, caches visited pages, prunes lazyDialog templates, and detects exhaustion', async () => {
   clearSightings();
+  clearCustomFeedPageCache('p-more');
   const prevDOMParser = globalThis.DOMParser;
   let prunedTemplates = 0;
 
@@ -345,7 +346,10 @@ test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog tem
       }
       if (html.includes('PAGE_1')) {
         // Short page (1 card < page0Count 2) -> marks exhausted; includes duplicate 302 + new 303
-        const cards = [makeMockCard('303', 150, '/preisvergleich/Cat/C-p303')];
+        const cards = [
+          makeMockCard('302', 200, '/preisvergleich/Cat/B-p302'),
+          makeMockCard('303', 150, '/preisvergleich/Cat/C-p303')
+        ];
         return { querySelectorAll: () => cards, body: {} };
       }
       return { querySelectorAll: () => [], body: {} };
@@ -364,23 +368,49 @@ test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog tem
   try {
     const prof = { id: 'p-more', ratings: ['2'], pagesPerSource: 1, categoryMode: 'custom', includeCatIds: ['c200'] };
     const r1 = await refreshCustomFeed(prof, { customFetch, pacingMs: 0 });
+    assert.equal(r1.snapshot.feedPage, 0);
+    assert.equal(r1.snapshot.sanitized, true);
     assert.equal(r1.snapshot.items.length, 2);
     assert.equal(hasMoreCustomFeedPages(r1.snapshot, prof), true);
+    assert.equal(hasNextCustomFeedPage(r1.snapshot, prof), true);
     assert.equal(r1.snapshot.cursorByRating['2'].nextPage, 1);
     assert.equal(r1.snapshot.cursorByRating['2'].nextOffset, 24);
     assert.ok(prunedTemplates >= 2);
 
-    const r2 = await loadMoreCustomFeed(prof, r1.snapshot, { customFetch, pacingMs: 0 });
-    assert.equal(r2.addedCount, 1);
-    assert.equal(r2.snapshot.items.length, 3);
-    assert.deepEqual(r2.snapshot.items.map(i => i.pid), ['301', '302', '303']);
-    assert.equal(r2.exhausted, true);
-    assert.equal(hasMoreCustomFeedPages(r2.snapshot, prof), false);
+    // Step forward to page 1 -> replaces items (deduped against page 0 -> only 303)
+    const r2 = await loadCustomFeedPage(prof, 1, r1.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(r2.fromCache, false);
+    assert.equal(r2.snapshot.feedPage, 1);
+    assert.equal(r2.snapshot.sanitized, true);
+    assert.deepEqual(r2.snapshot.items.map(i => i.pid), ['303']);
     assert.equal(seenUrls.length, 2);
     assert.ok(seenUrls[1].includes('%2bo~24'));
     assert.equal(seenUrls[1].includes('p=1'), false);
+
+    // Step back to page 0 -> instant cache hit (0 new requests)
+    const rBack = await loadCustomFeedPage(prof, 0, r2.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(rBack.fromCache, true);
+    assert.equal(rBack.snapshot.feedPage, 0);
+    assert.deepEqual(rBack.snapshot.items.map(i => i.pid), ['301', '302']);
+    assert.equal(seenUrls.length, 2);
+
+    // Step forward to page 1 again -> instant cache hit (0 new requests)
+    const rFwd = await loadCustomFeedPage(prof, 1, rBack.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(rFwd.fromCache, true);
+    assert.equal(rFwd.snapshot.feedPage, 1);
+    assert.deepEqual(rFwd.snapshot.items.map(i => i.pid), ['303']);
+    assert.equal(seenUrls.length, 2);
+
+    // Clear cache -> stepping back to page 0 fetches live (no o~ offset)
+    clearCustomFeedPageCache('p-more');
+    const rLive = await loadCustomFeedPage(prof, 0, rFwd.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(rLive.fromCache, false);
+    assert.equal(rLive.snapshot.feedPage, 0);
+    assert.equal(seenUrls.length, 3);
+    assert.equal(seenUrls[2].includes('%2bo~'), false);
   } finally {
     globalThis.DOMParser = prevDOMParser;
+    clearCustomFeedPageCache('p-more');
     clearSightings();
   }
 });

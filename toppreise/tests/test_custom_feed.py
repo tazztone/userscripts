@@ -544,9 +544,10 @@ def test_inline_meta_footer_preserves_native_card_height(page: Page):
     assert result["overlapsPrice"] is False
 
 
-def test_custom_feed_load_more_pagination_appends_and_exhausts(page: Page):
-    """+ N Seiten in header and bottom bar appends next pages, keeps verified cache,
-    and disables once all sources are exhausted."""
+def test_custom_feed_page_navigation_caches_and_exhausts(page: Page):
+    """◀ / Seite N / ▶ pager navigates feed pages via o~offset, replaces DOM per page,
+    caches visited pages for instant back-navigation, and applies content-visibility: auto
+    without misclassifying cards as filtered."""
     card_801 = _card_html("801", "Page0 Alpha", "199.00")
     card_802 = _card_html("802", "Page0 Beta", "249.00")
     card_803 = _card_html("803", "Page1 Gamma", "149.00")
@@ -592,19 +593,44 @@ def test_custom_feed_load_more_pagination_appends_and_exhausts(page: Page):
     page.wait_for_selector('#tp-cf-refresh-btn')
     page.click('#tp-cf-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="802"]')
-    assert page.locator('#tp-cf-load-more-btn').is_disabled() is False
-    assert page.locator('#tp-cf-load-more-bottom-btn').is_disabled() is False
-    assert '120' in (page.locator('#tp-cf-load-more-info').text_content() or '')
+    assert page.locator('#tp-cf-page-ind').text_content() == 'Seite 1'
+    assert page.locator('#tp-cf-prev-btn').is_disabled() is True
+    assert page.locator('#tp-cf-prev-bottom-btn').is_disabled() is True
+    assert page.locator('#tp-cf-next-btn').is_disabled() is False
+    assert page.locator('#tp-cf-next-bottom-btn').is_disabled() is False
+    info_p1 = page.locator('#tp-cf-load-more-info').text_content() or ''
+    assert 'Seite 1' in info_p1 and '120' in info_p1
 
-    # Click header +1 Seite button -> appends 803 (short page -> exhausted)
-    page.click('#tp-cf-load-more-btn')
+    # content-visibility: auto is applied without making isCardFilteredOut misclassify cards
+    cv_check = page.evaluate("""() => {
+        const card = document.querySelector('#tp-custom-feed-list .Plugin_Product[data-entity-id="801"]');
+        return {
+            cv: card ? getComputedStyle(card).contentVisibility : '',
+            filteredOut: card ? window.ToppreiseSuite.isCardFilteredOut(card) : null
+        };
+    }""")
+    assert cv_check == {"cv": "auto", "filteredOut": False}
+
+    # Click header ▶ -> fetches %2bo~24, replaces DOM with only 803 (short page -> exhausted)
+    page.click('#tp-cf-next-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="803"]')
-    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 3
-    assert page.locator('#tp-cf-load-more-btn').is_disabled() is True
-    assert page.locator('#tp-cf-load-more-bottom-btn').is_disabled() is True
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 1
+    assert page.locator('#tp-cf-page-ind').text_content() == 'Seite 2'
+    assert page.locator('#tp-cf-prev-btn').is_disabled() is False
+    assert page.locator('#tp-cf-next-btn').is_disabled() is True
+    assert page.locator('#tp-cf-next-bottom-btn').is_disabled() is True
     assert 'Alle Seiten erreicht' in (page.locator('#tp-cf-load-more-info').text_content() or '')
     urls = page.evaluate("() => window.__tpPagingUrls")
     assert len(urls) == 2 and '%2bo~24' in urls[1] and 'p=1' not in urls[1]
+
+    # Click header ◀ -> instant session cache hit (still only 2 total fetches), restores 801 + 802
+    page.click('#tp-cf-prev-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="801"]')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 2
+    assert page.locator('#tp-cf-page-ind').text_content() == 'Seite 1'
+    assert page.locator('#tp-cf-prev-btn').is_disabled() is True
+    assert page.locator('#tp-cf-next-btn').is_disabled() is False
+    assert page.evaluate("() => window.__tpPagingUrls.length") == 2
 
 
 def test_category_grouping_toggle_collapse_and_restore(page: Page):

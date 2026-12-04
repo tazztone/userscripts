@@ -8,8 +8,8 @@
 import { DEFAULT_FEED_PROFILE, normalizeFeedProfile } from '../domain/custom-feed.js';
 import {
   refreshCustomFeed,
-  loadMoreCustomFeed,
-  hasMoreCustomFeedPages,
+  loadCustomFeedPage,
+  hasNextCustomFeedPage,
   cancelCustomFeedFetch,
   isCustomFeedFetching,
   loadCustomFeedSnapshot,
@@ -207,7 +207,11 @@ function ensureHeaderSkeleton(header) {
     </div>
     <div class="tp-cf-actions">
       <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
-      <button type="button" class="tp-cf-btn" id="tp-cf-load-more-btn"></button>
+      <div class="tp-cf-pager" id="tp-cf-header-pager" hidden>
+        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">◀</button>
+        <span class="tp-cf-page-ind" id="tp-cf-page-ind"></span>
+        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-btn" aria-label="Nächste Feed-Seite" title="Nächste Seite">▶</button>
+      </div>
     </div>
   `;
 
@@ -276,14 +280,15 @@ function ensureHeaderSkeleton(header) {
       triggerCustomFeedRefresh();
     }
   });
-  header.querySelector('#tp-cf-load-more-btn')?.addEventListener('click', () => {
-    if (isCustomFeedFetching()) {
-      cancelCustomFeedFetch();
-      renderCustomFeedHeader();
-      showToast('Feed-Aktualisierung abgebrochen');
-    } else {
-      triggerCustomFeedLoadMore();
-    }
+  header.querySelector('#tp-cf-prev-btn')?.addEventListener('click', () => {
+    if (isCustomFeedFetching()) return;
+    const cur = Number(currentSnapshot?.feedPage) || 0;
+    if (cur > 0) triggerCustomFeedPage(cur - 1);
+  });
+  header.querySelector('#tp-cf-next-btn')?.addEventListener('click', () => {
+    if (isCustomFeedFetching()) return;
+    const cur = Number(currentSnapshot?.feedPage) || 0;
+    triggerCustomFeedPage(cur + 1);
   });
 }
 
@@ -305,33 +310,45 @@ function renderLoadMoreBar(progress = null) {
         <span id="tp-cf-load-more-info"></span>
         <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
       </div>
-      <button type="button" class="tp-cf-btn" id="tp-cf-load-more-bottom-btn"></button>
+      <div class="tp-cf-pager">
+        <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
+        <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
+        <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+      </div>
     `;
-    bar.querySelector('#tp-cf-load-more-bottom-btn')?.addEventListener('click', () => {
+    bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
+      if (isCustomFeedFetching()) return;
+      const cur = Number(currentSnapshot?.feedPage) || 0;
+      if (cur > 0) triggerCustomFeedPage(cur - 1);
+    });
+    bar.querySelector('#tp-cf-next-bottom-btn')?.addEventListener('click', () => {
       if (isCustomFeedFetching()) {
         cancelCustomFeedFetch();
         renderCustomFeedHeader();
         showToast('Feed-Aktualisierung abgebrochen');
       } else {
-        triggerCustomFeedLoadMore();
+        const cur = Number(currentSnapshot?.feedPage) || 0;
+        triggerCustomFeedPage(cur + 1);
       }
     });
     listWrap.appendChild(bar);
   }
   const active = getActiveFeedProfile();
   const fetching = isCustomFeedFetching();
-  const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
+  const pageIdx = Number(currentSnapshot?.feedPage) || 0;
+  const pageNum = pageIdx + 1;
+  const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
   const totalHits = Number(currentSnapshot?.totalHits) || 0;
   const infoEl = bar.querySelector('#tp-cf-load-more-info');
   if (infoEl) {
     if (totalHits > 0) {
-      infoEl.textContent = hasMore
-        ? `${items.length} von ${totalHits.toLocaleString('de-CH')} Treffern geladen`
-        : `${items.length} Deals geladen · Alle Seiten erreicht`;
+      infoEl.textContent = hasNext
+        ? `Seite ${pageNum} · ${items.length} Deals (von ${totalHits.toLocaleString('de-CH')} Treffern)`
+        : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
     } else {
-      infoEl.textContent = hasMore
-        ? `${items.length} Deals geladen`
-        : `${items.length} Deals geladen · Alle Seiten erreicht`;
+      infoEl.textContent = hasNext
+        ? `Seite ${pageNum} · ${items.length} Deals`
+        : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
     }
   }
   const cursors = currentSnapshot?.cursorByRating || {};
@@ -345,16 +362,25 @@ function renderLoadMoreBar(progress = null) {
       ippEl.hidden = true;
     }
   }
-  const bottomBtn = bar.querySelector('#tp-cf-load-more-bottom-btn');
-  if (bottomBtn) {
-    const pages = active.pagesPerSource;
+  const prevBottomBtn = bar.querySelector('#tp-cf-prev-bottom-btn');
+  if (prevBottomBtn) {
+    prevBottomBtn.disabled = fetching || pageIdx <= 0;
+    prevBottomBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
+  }
+  const pageBottomInd = bar.querySelector('#tp-cf-page-bottom-ind');
+  if (pageBottomInd) {
+    const indText = `Seite ${pageNum}`;
+    if (pageBottomInd.textContent !== indText) pageBottomInd.textContent = indText;
+  }
+  const nextBottomBtn = bar.querySelector('#tp-cf-next-bottom-btn');
+  if (nextBottomBtn) {
     const label = fetching
       ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : `+ ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} laden`;
-    if (bottomBtn.textContent !== label) bottomBtn.textContent = label;
-    bottomBtn.disabled = !fetching && !hasMore;
-    bottomBtn.title = hasMore
-      ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
+      : 'Weiter ▶';
+    if (nextBottomBtn.textContent !== label) nextBottomBtn.textContent = label;
+    nextBottomBtn.disabled = !fetching && !hasNext;
+    nextBottomBtn.title = hasNext
+      ? `Nächste Feed-Seite (${pageNum + 1}) laden`
       : 'Alle verfügbaren Seiten geladen';
   }
 }
@@ -449,20 +475,32 @@ export function renderCustomFeedHeader(progress = null) {
       ? 'Laufenden Feed-Abruf abbrechen'
       : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
   }
-  const loadMoreBtnEl = header.querySelector('#tp-cf-load-more-btn');
-  if (loadMoreBtnEl) {
-    const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
-    const pages = active.pagesPerSource;
-    const moreLabel = fetching
-      ? (progress ? `⏳ (${progress.step}/${progress.totalSteps})` : '⏳…')
-      : `+${pages} ${pages === 1 ? 'Seite' : 'Seiten'}`;
-    if (loadMoreBtnEl.textContent !== moreLabel) loadMoreBtnEl.textContent = moreLabel;
-    loadMoreBtnEl.disabled = !fetching && !hasMore;
-    loadMoreBtnEl.title = !currentSnapshot?.items?.length
-      ? 'Zuerst Feed laden'
-      : hasMore
-        ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
-        : 'Alle verfügbaren Seiten geladen';
+  const headerPager = header.querySelector('#tp-cf-header-pager');
+  const hasItems = Boolean(currentSnapshot?.items?.length);
+  if (headerPager) {
+    headerPager.hidden = !hasItems;
+    if (hasItems) {
+      const pageIdx = Number(currentSnapshot?.feedPage) || 0;
+      const pageNum = pageIdx + 1;
+      const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
+      const prevBtn = header.querySelector('#tp-cf-prev-btn');
+      const indEl = header.querySelector('#tp-cf-page-ind');
+      const nextBtn = header.querySelector('#tp-cf-next-btn');
+      if (indEl) {
+        const indText = `Seite ${pageNum}`;
+        if (indEl.textContent !== indText) indEl.textContent = indText;
+      }
+      if (prevBtn) {
+        prevBtn.disabled = fetching || pageIdx <= 0;
+        prevBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
+      }
+      if (nextBtn) {
+        const nextLabel = fetching ? '⏳' : '▶';
+        if (nextBtn.textContent !== nextLabel) nextBtn.textContent = nextLabel;
+        nextBtn.disabled = fetching || !hasNext;
+        nextBtn.title = hasNext ? `Weiter zu Seite ${pageNum + 1}` : 'Alle verfügbaren Seiten geladen';
+      }
+    }
   }
   renderLoadMoreBar(progress);
 }
@@ -491,14 +529,19 @@ export function renderSnapshotIntoFeedList(snapshot) {
     const wrappedHtml = `<div id="tp-snap-root">${items.map((it, idx) => (it?.html ? `<div data-tp-snap-idx="${idx}">${it.html}</div>` : '')).join('')}</div>`;
     const parsed = parser.parseFromString(wrappedHtml, 'text/html');
     const wrappers = parsed.getElementById('tp-snap-root')?.children || [];
+    const alreadySanitized = snapshot?.sanitized === true;
     for (const wrap of Array.from(wrappers)) {
       const idx = parseInt(wrap.getAttribute('data-tp-snap-idx') || '-1', 10);
       const item = items[idx];
       const card = wrap.firstElementChild;
       if (!item || !card) continue;
-      const adopted = typeof document.importNode === 'function' ? document.importNode(card, true) : card;
-      if (sanitizeImportedNode(adopted) === null) continue;
-      hydrateImportedImages(adopted);
+      const adopted = typeof document.adoptNode === 'function'
+        ? document.adoptNode(card)
+        : (typeof document.importNode === 'function' ? document.importNode(card, true) : card);
+      if (!alreadySanitized) {
+        if (sanitizeImportedNode(adopted) === null) continue;
+        hydrateImportedImages(adopted);
+      }
       adopted.dataset.tpFeedSources = (item.sources || []).join(',');
       if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
       frag.appendChild(adopted);
@@ -559,7 +602,7 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
   }
 }
 
-export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, customFetch } = {}) {
+export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, onEnd, customFetch, scrollTop = true } = {}) {
   if (isCustomFeedFetching()) {
     showToast('Feed wird bereits aktualisiert');
     return null;
@@ -568,16 +611,18 @@ export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, cu
     return triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch });
   }
   const active = getActiveFeedProfile();
-  if (!hasMoreCustomFeedPages(currentSnapshot, active)) {
+  const currentPageIdx = Number(currentSnapshot?.feedPage) || 0;
+  const pageIdx = Math.max(0, Math.floor(Number(targetPage) || 0));
+  if (pageIdx === currentPageIdx) return null;
+  if (pageIdx > currentPageIdx && !hasNextCustomFeedPage(currentSnapshot, active)) {
     showToast('Alle verfügbaren Seiten bereits geladen');
     return null;
   }
   onStart?.();
   renderCustomFeedHeader();
-  showToast(`⏳ Lade nächste ${active.pagesPerSource} ${active.pagesPerSource === 1 ? 'Seite' : 'Seiten'}…`);
 
   try {
-    const res = await loadMoreCustomFeed(active, currentSnapshot, {
+    const res = await loadCustomFeedPage(active, pageIdx, currentSnapshot, {
       customFetch,
       onProgress: prog => {
         renderCustomFeedHeader(prog);
@@ -586,15 +631,21 @@ export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, cu
     });
     if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
     renderSnapshotIntoFeedList(res.snapshot);
-    const added = res.addedCount || 0;
-    const msg = added > 0
-      ? `✨ +${added} neue Deals (${res.snapshot.items.length} gesamt)`
-      : `✓ Keine weiteren Deals (${res.snapshot.items.length} gesamt)`;
-    showToast(msg);
+    if (scrollTop && typeof document !== 'undefined') {
+      const hdr = document.getElementById(FEED_HEADER_ID);
+      if (hdr?.getBoundingClientRect && hdr.getBoundingClientRect().top < 0) {
+        hdr.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      }
+    }
+    if (res.empty) {
+      showToast('Alle verfügbaren Seiten erreicht');
+    } else if (!res.fromCache) {
+      showToast(`✨ Seite ${pageIdx + 1} · ${res.snapshot.items.length} Deals`);
+    }
     return res;
   } catch (err) {
     if (!err?.cancelled) {
-      showToast(`Nachladen fehlgeschlagen (${err?.message || 'Fehler'})`);
+      showToast(`Seitenwechsel fehlgeschlagen (${err?.message || 'Fehler'})`);
     }
     return null;
   } finally {

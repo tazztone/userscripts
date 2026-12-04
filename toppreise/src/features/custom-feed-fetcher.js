@@ -31,9 +31,41 @@ import { logActivity } from '../state/activity-log.js';
 
 const SNAPSHOT_LS_PREFIX = 'tp_custom_feed_snap_v1_';
 const FETCH_PACING_MS = 300;
+const MAX_CACHED_PAGES_PER_PROFILE = 12;
 
 let activeFetchController = null;
 let fetchingFlag = false;
+const sessionPageCache = new Map();
+
+function setCachedFeedPage(profileId, feedPage, snapshot) {
+  if (!profileId || !snapshot) return;
+  const idx = Math.max(0, Math.floor(Number(feedPage) || 0));
+  let map = sessionPageCache.get(profileId);
+  if (!map) {
+    map = new Map();
+    sessionPageCache.set(profileId, map);
+  }
+  if (map.has(idx)) map.delete(idx);
+  map.set(idx, snapshot);
+  while (map.size > MAX_CACHED_PAGES_PER_PROFILE) {
+    const oldestKey = map.keys().next().value;
+    map.delete(oldestKey);
+  }
+}
+
+export function getCachedFeedPage(profileId, feedPage) {
+  if (!profileId) return null;
+  const idx = Math.max(0, Math.floor(Number(feedPage) || 0));
+  return sessionPageCache.get(profileId)?.get(idx) || null;
+}
+
+export function clearCustomFeedPageCache(profileId = null) {
+  if (!profileId) {
+    sessionPageCache.clear();
+  } else {
+    sessionPageCache.delete(profileId);
+  }
+}
 
 export function isCustomFeedFetching() {
   return fetchingFlag;
@@ -120,12 +152,19 @@ export async function loadCustomFeedSnapshot(profileId) {
   if (!profileId) return null;
   if (isIdbAvailable()) {
     const row = await idbGet(IDB_STORES.FEED_SNAPSHOTS, profileId);
-    if (row) return row;
+    if (row) {
+      setCachedFeedPage(profileId, Number(row.feedPage) || 0, row);
+      return row;
+    }
   }
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(SNAPSHOT_LS_PREFIX + profileId);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed) setCachedFeedPage(profileId, Number(parsed.feedPage) || 0, parsed);
+        return parsed;
+      }
     }
   } catch {}
   return null;
@@ -133,6 +172,7 @@ export async function loadCustomFeedSnapshot(profileId) {
 
 export async function deleteCustomFeedSnapshot(profileId) {
   if (!profileId) return;
+  clearCustomFeedPageCache(profileId);
   if (isIdbAvailable()) {
     await idbDelete(IDB_STORES.FEED_SNAPSHOTS, profileId);
   }
@@ -193,6 +233,14 @@ export function hasMoreCustomFeedPages(snapshot, profile) {
   const cursors = snapshot.cursorByRating;
   if (!cursors || typeof cursors !== 'object') return true;
   return norm.ratings.some(r => !cursors[r]?.exhausted);
+}
+
+export function hasNextCustomFeedPage(snapshot, profile) {
+  if (!snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return false;
+  const norm = normalizeFeedProfile(profile);
+  const nextPageIdx = (Number(snapshot.feedPage) || 0) + 1;
+  if (getCachedFeedPage(norm.id, nextPageIdx)) return true;
+  return hasMoreCustomFeedPages(snapshot, norm);
 }
 
 async function executeFeedFetchSteps({
@@ -378,14 +426,20 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
       priceBasis
     );
     const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+    const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || pageSize;
 
     const snapshot = {
       profileId: profile.id,
+      feedPage: 0,
       updatedAt: Date.now(),
       items: merged,
       totalHits,
-      cursorByRating
+      pageSize: effectivePageSize,
+      cursorByRating,
+      sanitized: true
     };
+    clearCustomFeedPageCache(profile.id);
+    setCachedFeedPage(profile.id, 0, snapshot);
     await saveCustomFeedSnapshot(snapshot);
     logActivity('info', 'custom-feed', `Feed aktualisiert: ${merged.length} Deals (${sightingsSummary.freshCount} neu, ${sightingsSummary.droppedCount} gefallen)`);
     return { snapshot, sightingsSummary };
@@ -395,12 +449,31 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
   }
 }
 
-export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+export async function loadCustomFeedPage(rawProfile, targetPage, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
   if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
-  if (!existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
-    return refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
-  }
   const profile = normalizeFeedProfile(rawProfile);
+  const pageIdx = Math.max(0, Math.floor(Number(targetPage) || 0));
+
+  const cached = getCachedFeedPage(profile.id, pageIdx);
+  if (cached) {
+    await saveCustomFeedSnapshot(cached);
+    return {
+      snapshot: cached,
+      sightingsSummary: { freshCount: 0, droppedCount: 0 },
+      fromCache: true,
+      exhausted: !hasMoreCustomFeedPages(cached, profile)
+    };
+  }
+
+  if (pageIdx === 0 || !existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
+    const res = await refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
+    return {
+      ...res,
+      fromCache: false,
+      exhausted: !hasMoreCustomFeedPages(res.snapshot, profile)
+    };
+  }
+
   if (!getCachedCategoryTree()) {
     try { await loadNativeCategoryTree(); } catch {}
   }
@@ -410,6 +483,8 @@ export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgr
   const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
   const fallbackPageSize = detectDomPageSize();
 
+  const currentPageIdx = Number(existingSnapshot.feedPage) || 0;
+  const isForwardStep = pageIdx === currentPageIdx + 1;
   const prevCursors = existingSnapshot.cursorByRating || {};
   const ratingState = new Map();
   const startPageByRating = {};
@@ -418,27 +493,43 @@ export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgr
 
   for (const rating of profile.ratings) {
     const prev = prevCursors[rating];
-    const hasOffsetCursor = prev && Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
-    const st = hasOffsetCursor
-      ? {
-          nextPage: Number(prev.nextPage) || 1,
-          nextOffset: Number(prev.nextOffset),
-          pageSize: Number(prev.pageSize),
-          page0Count: Number(prev.page0Count) || 0,
-          hits: Number(prev.hits) || 0,
-          fetchedRaw: Number(prev.fetchedRaw) || 0,
-          exhausted: Boolean(prev.exhausted)
-        }
-      : {
-          // Legacy snapshot (pre-o~offset): start at real page 1 instead of skipping unfetched pages.
-          nextPage: 1,
-          nextOffset: fallbackPageSize,
-          pageSize: fallbackPageSize,
-          page0Count: Number(prev?.page0Count) || 0,
-          hits: Number(prev?.hits) || 0,
-          fetchedRaw: Number(prev?.fetchedRaw) || 0,
-          exhausted: Boolean(prev?.exhausted)
-        };
+    let st;
+    if (isForwardStep) {
+      const hasOffsetCursor = prev && Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
+      st = hasOffsetCursor
+        ? {
+            nextPage: Number(prev.nextPage) || 1,
+            nextOffset: Number(prev.nextOffset),
+            pageSize: Number(prev.pageSize),
+            page0Count: Number(prev.page0Count) || 0,
+            hits: Number(prev.hits) || 0,
+            fetchedRaw: Number(prev.fetchedRaw) || 0,
+            exhausted: Boolean(prev.exhausted)
+          }
+        : {
+            // Legacy snapshot (pre-o~offset): start at real page 1 instead of skipping unfetched pages.
+            nextPage: 1,
+            nextOffset: fallbackPageSize,
+            pageSize: fallbackPageSize,
+            page0Count: Number(prev?.page0Count) || 0,
+            hits: Number(prev?.hits) || 0,
+            fetchedRaw: Number(prev?.fetchedRaw) || 0,
+            exhausted: Boolean(prev?.exhausted)
+          };
+    } else {
+      const startPage = pageIdx * profile.pagesPerSource;
+      const ps = Number(prev?.pageSize) || Number(existingSnapshot?.pageSize) || fallbackPageSize;
+      const startOffset = startPage * ps;
+      st = {
+        nextPage: startPage,
+        nextOffset: startOffset,
+        pageSize: ps,
+        page0Count: Number(prev?.page0Count) || 0,
+        hits: Number(prev?.hits) || 0,
+        fetchedRaw: startOffset,
+        exhausted: false
+      };
+    }
     ratingState.set(rating, st);
     startPageByRating[rating] = st.nextPage;
     startOffsetByRating[rating] = st.nextOffset;
@@ -449,16 +540,18 @@ export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgr
     return {
       snapshot: existingSnapshot,
       sightingsSummary: { freshCount: 0, droppedCount: 0 },
-      addedCount: 0,
-      exhausted: true
+      fromCache: false,
+      exhausted: true,
+      empty: true
     };
   }
 
+  const effectiveFallbackPageSize = Object.values(prevCursors).find(c => c?.pageSize > 0)?.pageSize || Number(existingSnapshot?.pageSize) || fallbackPageSize;
   const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
     allRootIds: rootCatalog.map(c => c.id),
     ignoredIds: ignoredSnap?.ids || [],
     categoryIndex
-  }, baseOrigin, { startPageByRating, startOffsetByRating, skipRatings, pageSize: fallbackPageSize });
+  }, baseOrigin, { startPageByRating, startOffsetByRating, skipRatings, pageSize: effectiveFallbackPageSize });
 
   fetchingFlag = true;
   activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -478,28 +571,63 @@ export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgr
       signal
     });
 
-    const merged = mergeFetchedCards([{ rating: '', items: existingSnapshot.items }, ...newBatches]);
-    const addedCount = Math.max(0, merged.length - existingSnapshot.items.length);
-    const newlyFetchedItems = mergeFetchedCards(newBatches);
+    let pageItems = mergeFetchedCards(newBatches);
+    const earlierPages = sessionPageCache.get(profile.id);
+    if (earlierPages && earlierPages.size > 0) {
+      const seenEarlier = new Set();
+      for (const [k, snap] of earlierPages.entries()) {
+        if (k < pageIdx && Array.isArray(snap?.items)) {
+          for (const it of snap.items) {
+            if (it?.pid) seenEarlier.add(String(it.pid));
+          }
+        }
+      }
+      if (seenEarlier.size > 0) {
+        pageItems = pageItems.filter(it => !seenEarlier.has(String(it.pid)));
+      }
+    }
+
+    const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+    const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || effectiveFallbackPageSize;
+
+    if (pageItems.length === 0 && !profile.ratings.some(r => !cursorByRating[r]?.exhausted)) {
+      const updatedExisting = {
+        ...existingSnapshot,
+        cursorByRating
+      };
+      setCachedFeedPage(profile.id, currentPageIdx, updatedExisting);
+      await saveCustomFeedSnapshot(updatedExisting);
+      return {
+        snapshot: updatedExisting,
+        sightingsSummary: { freshCount: 0, droppedCount: 0 },
+        fromCache: false,
+        exhausted: true,
+        empty: true
+      };
+    }
+
     const priceBasis = isShippingPriceActive() ? 's' : 'p';
     const sightingsSummary = recordFeedSightings(
-      newlyFetchedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+      pageItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
       Date.now(),
       priceBasis
     );
-    const { cursorByRating, totalHits } = serializeCursorState(ratingState);
 
     const snapshot = {
       profileId: profile.id,
+      feedPage: pageIdx,
       updatedAt: Date.now(),
-      items: merged,
+      items: pageItems,
       totalHits: totalHits || existingSnapshot.totalHits || 0,
-      cursorByRating
+      pageSize: effectivePageSize,
+      cursorByRating,
+      sanitized: true
     };
+    setCachedFeedPage(profile.id, pageIdx, snapshot);
     await saveCustomFeedSnapshot(snapshot);
     const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
-    logActivity('info', 'custom-feed', `Weitere Seiten geladen: +${addedCount} neue Deals (${merged.length} gesamt)`);
-    return { snapshot, sightingsSummary, addedCount, exhausted };
+    logActivity('info', 'custom-feed', `Feed-Seite ${pageIdx + 1} geladen: ${pageItems.length} Deals`);
+    return { snapshot, sightingsSummary, fromCache: false, exhausted };
   } finally {
     fetchingFlag = false;
     activeFetchController = null;

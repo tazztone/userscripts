@@ -64,6 +64,15 @@ export function getCardSortableUnit(card) {
 let nextInitialOrder = 0;
 let minInitialOrder = 0;
 
+function nextSiblingElement(parent, node) {
+  if (node && 'nextElementSibling' in node) {
+    return node.parentElement === parent ? node.nextElementSibling : undefined;
+  }
+  const children = parent.children;
+  const idx = children.indexOf ? children.indexOf(node) : Array.prototype.indexOf.call(children, node);
+  return idx !== -1 ? (children[idx + 1] || null) : undefined;
+}
+
 function reconcileSectionSlots(primaryRow, sliceChildren, targetItems, sectionEndAnchor) {
   const targetSet = new Set(targetItems);
   const desired = [];
@@ -87,9 +96,7 @@ function reconcileSectionSlots(primaryRow, sliceChildren, targetItems, sectionEn
       anchor = node;
       continue;
     }
-    const children = primaryRow.children;
-    const idx = children.indexOf ? children.indexOf(node) : Array.prototype.indexOf.call(children, node);
-    const nextEl = idx !== -1 ? (children[idx + 1] || null) : undefined;
+    const nextEl = nextSiblingElement(primaryRow, node);
     if (nextEl !== anchor) {
       primaryRow.insertBefore(node, anchor);
     }
@@ -475,9 +482,7 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
             anchor = node;
             continue;
           }
-          const children = primaryRow.children;
-          const idx = children.indexOf ? children.indexOf(node) : Array.prototype.indexOf.call(children, node);
-          const nextEl = idx !== -1 ? (children[idx + 1] || null) : undefined;
+          const nextEl = nextSiblingElement(primaryRow, node);
           if (nextEl !== anchor) {
             primaryRow.insertBefore(node, anchor);
           }

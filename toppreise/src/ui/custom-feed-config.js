@@ -126,7 +126,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
               <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
             </div>
             <div class="tp-cfc-field">
-              <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–10)</label>
+              <label for="tp-cfc-pages" title="Anzahl abgerufener Toppreise-Seiten pro Quelle und Feed-Seite (mit ◀/▶ blätterbar)">Seiten pro Quelle (1–10)</label>
               <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="10" step="1" value="${prof.pagesPerSource}">
             </div>
           </div>

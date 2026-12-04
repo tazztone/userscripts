@@ -487,4 +487,26 @@ export const STYLES_CUSTOM_FEED = `
   .tp-cf-load-more-ipp[hidden] {
     display: none !important;
   }
+  .tp-cf-pager {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+  }
+  .tp-cf-pager[hidden] {
+    display: none !important;
+  }
+  .tp-cf-pager-btn {
+    padding: 0 8px !important;
+    min-width: 28px !important;
+  }
+  .tp-cf-page-ind {
+    font: 600 11.5px/1 var(--tp-font, system-ui, sans-serif) !important;
+    color: var(--tp-txt-dim, #334155) !important;
+    padding: 0 4px !important;
+    white-space: nowrap !important;
+  }
+  #tp-custom-feed-list .Plugin_Product {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 185px;
+  }
 `;

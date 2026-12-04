@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.610
+// @version      2.18.611
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3988,6 +3988,28 @@ const STYLES_CUSTOM_FEED = `
   }
   .tp-cf-load-more-ipp[hidden] {
     display: none !important;
+  }
+  .tp-cf-pager {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+  }
+  .tp-cf-pager[hidden] {
+    display: none !important;
+  }
+  .tp-cf-pager-btn {
+    padding: 0 8px !important;
+    min-width: 28px !important;
+  }
+  .tp-cf-page-ind {
+    font: 600 11.5px/1 var(--tp-font, system-ui, sans-serif) !important;
+    color: var(--tp-txt-dim, #334155) !important;
+    padding: 0 4px !important;
+    white-space: nowrap !important;
+  }
+  #tp-custom-feed-list .Plugin_Product {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 185px;
   }
 `;
 
@@ -14412,6 +14434,15 @@ const SHADOW_MODAL_STYLES = `
   let nextInitialOrder = 0;
   let minInitialOrder = 0;
 
+  function nextSiblingElement(parent, node) {
+    if (node && 'nextElementSibling' in node) {
+      return node.parentElement === parent ? node.nextElementSibling : undefined;
+    }
+    const children = parent.children;
+    const idx = children.indexOf ? children.indexOf(node) : Array.prototype.indexOf.call(children, node);
+    return idx !== -1 ? (children[idx + 1] || null) : undefined;
+  }
+
   function reconcileSectionSlots(primaryRow, sliceChildren, targetItems, sectionEndAnchor) {
     const targetSet = new Set(targetItems);
     const desired = [];
@@ -14435,9 +14466,7 @@ const SHADOW_MODAL_STYLES = `
         anchor = node;
         continue;
       }
-      const children = primaryRow.children;
-      const idx = children.indexOf ? children.indexOf(node) : Array.prototype.indexOf.call(children, node);
-      const nextEl = idx !== -1 ? (children[idx + 1] || null) : undefined;
+      const nextEl = nextSiblingElement(primaryRow, node);
       if (nextEl !== anchor) {
         primaryRow.insertBefore(node, anchor);
       }
@@ -14823,9 +14852,7 @@ const SHADOW_MODAL_STYLES = `
               anchor = node;
               continue;
             }
-            const children = primaryRow.children;
-            const idx = children.indexOf ? children.indexOf(node) : Array.prototype.indexOf.call(children, node);
-            const nextEl = idx !== -1 ? (children[idx + 1] || null) : undefined;
+            const nextEl = nextSiblingElement(primaryRow, node);
             if (nextEl !== anchor) {
               primaryRow.insertBefore(node, anchor);
             }
@@ -15258,9 +15285,41 @@ const SHADOW_MODAL_STYLES = `
 
   const SNAPSHOT_LS_PREFIX = 'tp_custom_feed_snap_v1_';
   const FETCH_PACING_MS = 300;
+  const MAX_CACHED_PAGES_PER_PROFILE = 12;
 
   let activeFetchController = null;
   let fetchingFlag = false;
+  const sessionPageCache = new Map();
+
+  function setCachedFeedPage(profileId, feedPage, snapshot) {
+    if (!profileId || !snapshot) return;
+    const idx = Math.max(0, Math.floor(Number(feedPage) || 0));
+    let map = sessionPageCache.get(profileId);
+    if (!map) {
+      map = new Map();
+      sessionPageCache.set(profileId, map);
+    }
+    if (map.has(idx)) map.delete(idx);
+    map.set(idx, snapshot);
+    while (map.size > MAX_CACHED_PAGES_PER_PROFILE) {
+      const oldestKey = map.keys().next().value;
+      map.delete(oldestKey);
+    }
+  }
+
+  function getCachedFeedPage(profileId, feedPage) {
+    if (!profileId) return null;
+    const idx = Math.max(0, Math.floor(Number(feedPage) || 0));
+    return sessionPageCache.get(profileId)?.get(idx) || null;
+  }
+
+  function clearCustomFeedPageCache(profileId = null) {
+    if (!profileId) {
+      sessionPageCache.clear();
+    } else {
+      sessionPageCache.delete(profileId);
+    }
+  }
 
   function isCustomFeedFetching() {
     return fetchingFlag;
@@ -15347,12 +15406,19 @@ const SHADOW_MODAL_STYLES = `
     if (!profileId) return null;
     if (isIdbAvailable()) {
       const row = await idbGet(IDB_STORES.FEED_SNAPSHOTS, profileId);
-      if (row) return row;
+      if (row) {
+        setCachedFeedPage(profileId, Number(row.feedPage) || 0, row);
+        return row;
+      }
     }
     try {
       if (typeof localStorage !== 'undefined') {
         const raw = localStorage.getItem(SNAPSHOT_LS_PREFIX + profileId);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed) setCachedFeedPage(profileId, Number(parsed.feedPage) || 0, parsed);
+          return parsed;
+        }
       }
     } catch {}
     return null;
@@ -15360,6 +15426,7 @@ const SHADOW_MODAL_STYLES = `
 
   async function deleteCustomFeedSnapshot(profileId) {
     if (!profileId) return;
+    clearCustomFeedPageCache(profileId);
     if (isIdbAvailable()) {
       await idbDelete(IDB_STORES.FEED_SNAPSHOTS, profileId);
     }
@@ -15420,6 +15487,14 @@ const SHADOW_MODAL_STYLES = `
     const cursors = snapshot.cursorByRating;
     if (!cursors || typeof cursors !== 'object') return true;
     return norm.ratings.some(r => !cursors[r]?.exhausted);
+  }
+
+  function hasNextCustomFeedPage(snapshot, profile) {
+    if (!snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return false;
+    const norm = normalizeFeedProfile(profile);
+    const nextPageIdx = (Number(snapshot.feedPage) || 0) + 1;
+    if (getCachedFeedPage(norm.id, nextPageIdx)) return true;
+    return hasMoreCustomFeedPages(snapshot, norm);
   }
 
   async function executeFeedFetchSteps({
@@ -15605,14 +15680,20 @@ const SHADOW_MODAL_STYLES = `
         priceBasis
       );
       const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+      const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || pageSize;
 
       const snapshot = {
         profileId: profile.id,
+        feedPage: 0,
         updatedAt: Date.now(),
         items: merged,
         totalHits,
-        cursorByRating
+        pageSize: effectivePageSize,
+        cursorByRating,
+        sanitized: true
       };
+      clearCustomFeedPageCache(profile.id);
+      setCachedFeedPage(profile.id, 0, snapshot);
       await saveCustomFeedSnapshot(snapshot);
       logActivity('info', 'custom-feed', `Feed aktualisiert: ${merged.length} Deals (${sightingsSummary.freshCount} neu, ${sightingsSummary.droppedCount} gefallen)`);
       return { snapshot, sightingsSummary };
@@ -15622,12 +15703,31 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
-  async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+  async function loadCustomFeedPage(rawProfile, targetPage, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
     if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
-    if (!existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
-      return refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
-    }
     const profile = normalizeFeedProfile(rawProfile);
+    const pageIdx = Math.max(0, Math.floor(Number(targetPage) || 0));
+
+    const cached = getCachedFeedPage(profile.id, pageIdx);
+    if (cached) {
+      await saveCustomFeedSnapshot(cached);
+      return {
+        snapshot: cached,
+        sightingsSummary: { freshCount: 0, droppedCount: 0 },
+        fromCache: true,
+        exhausted: !hasMoreCustomFeedPages(cached, profile)
+      };
+    }
+
+    if (pageIdx === 0 || !existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
+      const res = await refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
+      return {
+        ...res,
+        fromCache: false,
+        exhausted: !hasMoreCustomFeedPages(res.snapshot, profile)
+      };
+    }
+
     if (!getCachedCategoryTree()) {
       try { await loadNativeCategoryTree(); } catch {}
     }
@@ -15637,6 +15737,8 @@ const SHADOW_MODAL_STYLES = `
     const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
     const fallbackPageSize = detectDomPageSize();
 
+    const currentPageIdx = Number(existingSnapshot.feedPage) || 0;
+    const isForwardStep = pageIdx === currentPageIdx + 1;
     const prevCursors = existingSnapshot.cursorByRating || {};
     const ratingState = new Map();
     const startPageByRating = {};
@@ -15645,27 +15747,43 @@ const SHADOW_MODAL_STYLES = `
 
     for (const rating of profile.ratings) {
       const prev = prevCursors[rating];
-      const hasOffsetCursor = prev && Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
-      const st = hasOffsetCursor
-        ? {
-            nextPage: Number(prev.nextPage) || 1,
-            nextOffset: Number(prev.nextOffset),
-            pageSize: Number(prev.pageSize),
-            page0Count: Number(prev.page0Count) || 0,
-            hits: Number(prev.hits) || 0,
-            fetchedRaw: Number(prev.fetchedRaw) || 0,
-            exhausted: Boolean(prev.exhausted)
-          }
-        : {
-            // Legacy snapshot (pre-o~offset): start at real page 1 instead of skipping unfetched pages.
-            nextPage: 1,
-            nextOffset: fallbackPageSize,
-            pageSize: fallbackPageSize,
-            page0Count: Number(prev?.page0Count) || 0,
-            hits: Number(prev?.hits) || 0,
-            fetchedRaw: Number(prev?.fetchedRaw) || 0,
-            exhausted: Boolean(prev?.exhausted)
-          };
+      let st;
+      if (isForwardStep) {
+        const hasOffsetCursor = prev && Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
+        st = hasOffsetCursor
+          ? {
+              nextPage: Number(prev.nextPage) || 1,
+              nextOffset: Number(prev.nextOffset),
+              pageSize: Number(prev.pageSize),
+              page0Count: Number(prev.page0Count) || 0,
+              hits: Number(prev.hits) || 0,
+              fetchedRaw: Number(prev.fetchedRaw) || 0,
+              exhausted: Boolean(prev.exhausted)
+            }
+          : {
+              // Legacy snapshot (pre-o~offset): start at real page 1 instead of skipping unfetched pages.
+              nextPage: 1,
+              nextOffset: fallbackPageSize,
+              pageSize: fallbackPageSize,
+              page0Count: Number(prev?.page0Count) || 0,
+              hits: Number(prev?.hits) || 0,
+              fetchedRaw: Number(prev?.fetchedRaw) || 0,
+              exhausted: Boolean(prev?.exhausted)
+            };
+      } else {
+        const startPage = pageIdx * profile.pagesPerSource;
+        const ps = Number(prev?.pageSize) || Number(existingSnapshot?.pageSize) || fallbackPageSize;
+        const startOffset = startPage * ps;
+        st = {
+          nextPage: startPage,
+          nextOffset: startOffset,
+          pageSize: ps,
+          page0Count: Number(prev?.page0Count) || 0,
+          hits: Number(prev?.hits) || 0,
+          fetchedRaw: startOffset,
+          exhausted: false
+        };
+      }
       ratingState.set(rating, st);
       startPageByRating[rating] = st.nextPage;
       startOffsetByRating[rating] = st.nextOffset;
@@ -15676,16 +15794,18 @@ const SHADOW_MODAL_STYLES = `
       return {
         snapshot: existingSnapshot,
         sightingsSummary: { freshCount: 0, droppedCount: 0 },
-        addedCount: 0,
-        exhausted: true
+        fromCache: false,
+        exhausted: true,
+        empty: true
       };
     }
 
+    const effectiveFallbackPageSize = Object.values(prevCursors).find(c => c?.pageSize > 0)?.pageSize || Number(existingSnapshot?.pageSize) || fallbackPageSize;
     const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
       allRootIds: rootCatalog.map(c => c.id),
       ignoredIds: ignoredSnap?.ids || [],
       categoryIndex
-    }, baseOrigin, { startPageByRating, startOffsetByRating, skipRatings, pageSize: fallbackPageSize });
+    }, baseOrigin, { startPageByRating, startOffsetByRating, skipRatings, pageSize: effectiveFallbackPageSize });
 
     fetchingFlag = true;
     activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -15705,28 +15825,63 @@ const SHADOW_MODAL_STYLES = `
         signal
       });
 
-      const merged = mergeFetchedCards([{ rating: '', items: existingSnapshot.items }, ...newBatches]);
-      const addedCount = Math.max(0, merged.length - existingSnapshot.items.length);
-      const newlyFetchedItems = mergeFetchedCards(newBatches);
+      let pageItems = mergeFetchedCards(newBatches);
+      const earlierPages = sessionPageCache.get(profile.id);
+      if (earlierPages && earlierPages.size > 0) {
+        const seenEarlier = new Set();
+        for (const [k, snap] of earlierPages.entries()) {
+          if (k < pageIdx && Array.isArray(snap?.items)) {
+            for (const it of snap.items) {
+              if (it?.pid) seenEarlier.add(String(it.pid));
+            }
+          }
+        }
+        if (seenEarlier.size > 0) {
+          pageItems = pageItems.filter(it => !seenEarlier.has(String(it.pid)));
+        }
+      }
+
+      const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+      const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || effectiveFallbackPageSize;
+
+      if (pageItems.length === 0 && !profile.ratings.some(r => !cursorByRating[r]?.exhausted)) {
+        const updatedExisting = {
+          ...existingSnapshot,
+          cursorByRating
+        };
+        setCachedFeedPage(profile.id, currentPageIdx, updatedExisting);
+        await saveCustomFeedSnapshot(updatedExisting);
+        return {
+          snapshot: updatedExisting,
+          sightingsSummary: { freshCount: 0, droppedCount: 0 },
+          fromCache: false,
+          exhausted: true,
+          empty: true
+        };
+      }
+
       const priceBasis = isShippingPriceActive() ? 's' : 'p';
       const sightingsSummary = recordFeedSightings(
-        newlyFetchedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+        pageItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
         Date.now(),
         priceBasis
       );
-      const { cursorByRating, totalHits } = serializeCursorState(ratingState);
 
       const snapshot = {
         profileId: profile.id,
+        feedPage: pageIdx,
         updatedAt: Date.now(),
-        items: merged,
+        items: pageItems,
         totalHits: totalHits || existingSnapshot.totalHits || 0,
-        cursorByRating
+        pageSize: effectivePageSize,
+        cursorByRating,
+        sanitized: true
       };
+      setCachedFeedPage(profile.id, pageIdx, snapshot);
       await saveCustomFeedSnapshot(snapshot);
       const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
-      logActivity('info', 'custom-feed', `Weitere Seiten geladen: +${addedCount} neue Deals (${merged.length} gesamt)`);
-      return { snapshot, sightingsSummary, addedCount, exhausted };
+      logActivity('info', 'custom-feed', `Feed-Seite ${pageIdx + 1} geladen: ${pageItems.length} Deals`);
+      return { snapshot, sightingsSummary, fromCache: false, exhausted };
     } finally {
       fetchingFlag = false;
       activeFetchController = null;
@@ -24985,7 +25140,7 @@ const SHADOW_MODAL_STYLES = `
                 <select id="tp-cfc-sort" class="tp-cfc-select">${sortOpts}</select>
               </div>
               <div class="tp-cfc-field">
-                <label for="tp-cfc-pages" title="Anzahl abgerufener Seiten pro gewählter Deal-Quelle (mehr Seiten = mehr Deals, mehr Requests)">Seiten pro Quelle (1–10)</label>
+                <label for="tp-cfc-pages" title="Anzahl abgerufener Toppreise-Seiten pro Quelle und Feed-Seite (mit ◀/▶ blätterbar)">Seiten pro Quelle (1–10)</label>
                 <input id="tp-cfc-pages" class="tp-cfc-input" type="number" min="1" max="10" step="1" value="${prof.pagesPerSource}">
               </div>
             </div>
@@ -25397,7 +25552,11 @@ const SHADOW_MODAL_STYLES = `
       </div>
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
-        <button type="button" class="tp-cf-btn" id="tp-cf-load-more-btn"></button>
+        <div class="tp-cf-pager" id="tp-cf-header-pager" hidden>
+          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">◀</button>
+          <span class="tp-cf-page-ind" id="tp-cf-page-ind"></span>
+          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-btn" aria-label="Nächste Feed-Seite" title="Nächste Seite">▶</button>
+        </div>
       </div>
     `;
 
@@ -25466,14 +25625,15 @@ const SHADOW_MODAL_STYLES = `
         triggerCustomFeedRefresh();
       }
     });
-    header.querySelector('#tp-cf-load-more-btn')?.addEventListener('click', () => {
-      if (isCustomFeedFetching()) {
-        cancelCustomFeedFetch();
-        renderCustomFeedHeader();
-        showToast('Feed-Aktualisierung abgebrochen');
-      } else {
-        triggerCustomFeedLoadMore();
-      }
+    header.querySelector('#tp-cf-prev-btn')?.addEventListener('click', () => {
+      if (isCustomFeedFetching()) return;
+      const cur = Number(currentSnapshot?.feedPage) || 0;
+      if (cur > 0) triggerCustomFeedPage(cur - 1);
+    });
+    header.querySelector('#tp-cf-next-btn')?.addEventListener('click', () => {
+      if (isCustomFeedFetching()) return;
+      const cur = Number(currentSnapshot?.feedPage) || 0;
+      triggerCustomFeedPage(cur + 1);
     });
   }
 
@@ -25495,33 +25655,45 @@ const SHADOW_MODAL_STYLES = `
           <span id="tp-cf-load-more-info"></span>
           <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
         </div>
-        <button type="button" class="tp-cf-btn" id="tp-cf-load-more-bottom-btn"></button>
+        <div class="tp-cf-pager">
+          <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
+          <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
+          <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+        </div>
       `;
-      bar.querySelector('#tp-cf-load-more-bottom-btn')?.addEventListener('click', () => {
+      bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
+        if (isCustomFeedFetching()) return;
+        const cur = Number(currentSnapshot?.feedPage) || 0;
+        if (cur > 0) triggerCustomFeedPage(cur - 1);
+      });
+      bar.querySelector('#tp-cf-next-bottom-btn')?.addEventListener('click', () => {
         if (isCustomFeedFetching()) {
           cancelCustomFeedFetch();
           renderCustomFeedHeader();
           showToast('Feed-Aktualisierung abgebrochen');
         } else {
-          triggerCustomFeedLoadMore();
+          const cur = Number(currentSnapshot?.feedPage) || 0;
+          triggerCustomFeedPage(cur + 1);
         }
       });
       listWrap.appendChild(bar);
     }
     const active = getActiveFeedProfile();
     const fetching = isCustomFeedFetching();
-    const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
+    const pageIdx = Number(currentSnapshot?.feedPage) || 0;
+    const pageNum = pageIdx + 1;
+    const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
     const totalHits = Number(currentSnapshot?.totalHits) || 0;
     const infoEl = bar.querySelector('#tp-cf-load-more-info');
     if (infoEl) {
       if (totalHits > 0) {
-        infoEl.textContent = hasMore
-          ? `${items.length} von ${totalHits.toLocaleString('de-CH')} Treffern geladen`
-          : `${items.length} Deals geladen · Alle Seiten erreicht`;
+        infoEl.textContent = hasNext
+          ? `Seite ${pageNum} · ${items.length} Deals (von ${totalHits.toLocaleString('de-CH')} Treffern)`
+          : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
       } else {
-        infoEl.textContent = hasMore
-          ? `${items.length} Deals geladen`
-          : `${items.length} Deals geladen · Alle Seiten erreicht`;
+        infoEl.textContent = hasNext
+          ? `Seite ${pageNum} · ${items.length} Deals`
+          : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
       }
     }
     const cursors = currentSnapshot?.cursorByRating || {};
@@ -25535,16 +25707,25 @@ const SHADOW_MODAL_STYLES = `
         ippEl.hidden = true;
       }
     }
-    const bottomBtn = bar.querySelector('#tp-cf-load-more-bottom-btn');
-    if (bottomBtn) {
-      const pages = active.pagesPerSource;
+    const prevBottomBtn = bar.querySelector('#tp-cf-prev-bottom-btn');
+    if (prevBottomBtn) {
+      prevBottomBtn.disabled = fetching || pageIdx <= 0;
+      prevBottomBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
+    }
+    const pageBottomInd = bar.querySelector('#tp-cf-page-bottom-ind');
+    if (pageBottomInd) {
+      const indText = `Seite ${pageNum}`;
+      if (pageBottomInd.textContent !== indText) pageBottomInd.textContent = indText;
+    }
+    const nextBottomBtn = bar.querySelector('#tp-cf-next-bottom-btn');
+    if (nextBottomBtn) {
       const label = fetching
         ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-        : `+ ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} laden`;
-      if (bottomBtn.textContent !== label) bottomBtn.textContent = label;
-      bottomBtn.disabled = !fetching && !hasMore;
-      bottomBtn.title = hasMore
-        ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
+        : 'Weiter ▶';
+      if (nextBottomBtn.textContent !== label) nextBottomBtn.textContent = label;
+      nextBottomBtn.disabled = !fetching && !hasNext;
+      nextBottomBtn.title = hasNext
+        ? `Nächste Feed-Seite (${pageNum + 1}) laden`
         : 'Alle verfügbaren Seiten geladen';
     }
   }
@@ -25639,20 +25820,32 @@ const SHADOW_MODAL_STYLES = `
         ? 'Laufenden Feed-Abruf abbrechen'
         : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
     }
-    const loadMoreBtnEl = header.querySelector('#tp-cf-load-more-btn');
-    if (loadMoreBtnEl) {
-      const hasMore = hasMoreCustomFeedPages(currentSnapshot, active);
-      const pages = active.pagesPerSource;
-      const moreLabel = fetching
-        ? (progress ? `⏳ (${progress.step}/${progress.totalSteps})` : '⏳…')
-        : `+${pages} ${pages === 1 ? 'Seite' : 'Seiten'}`;
-      if (loadMoreBtnEl.textContent !== moreLabel) loadMoreBtnEl.textContent = moreLabel;
-      loadMoreBtnEl.disabled = !fetching && !hasMore;
-      loadMoreBtnEl.title = !currentSnapshot?.items?.length
-        ? 'Zuerst Feed laden'
-        : hasMore
-          ? `Nächste ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} pro Quelle nachladen`
-          : 'Alle verfügbaren Seiten geladen';
+    const headerPager = header.querySelector('#tp-cf-header-pager');
+    const hasItems = Boolean(currentSnapshot?.items?.length);
+    if (headerPager) {
+      headerPager.hidden = !hasItems;
+      if (hasItems) {
+        const pageIdx = Number(currentSnapshot?.feedPage) || 0;
+        const pageNum = pageIdx + 1;
+        const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
+        const prevBtn = header.querySelector('#tp-cf-prev-btn');
+        const indEl = header.querySelector('#tp-cf-page-ind');
+        const nextBtn = header.querySelector('#tp-cf-next-btn');
+        if (indEl) {
+          const indText = `Seite ${pageNum}`;
+          if (indEl.textContent !== indText) indEl.textContent = indText;
+        }
+        if (prevBtn) {
+          prevBtn.disabled = fetching || pageIdx <= 0;
+          prevBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
+        }
+        if (nextBtn) {
+          const nextLabel = fetching ? '⏳' : '▶';
+          if (nextBtn.textContent !== nextLabel) nextBtn.textContent = nextLabel;
+          nextBtn.disabled = fetching || !hasNext;
+          nextBtn.title = hasNext ? `Weiter zu Seite ${pageNum + 1}` : 'Alle verfügbaren Seiten geladen';
+        }
+      }
     }
     renderLoadMoreBar(progress);
   }
@@ -25681,14 +25874,19 @@ const SHADOW_MODAL_STYLES = `
       const wrappedHtml = `<div id="tp-snap-root">${items.map((it, idx) => (it?.html ? `<div data-tp-snap-idx="${idx}">${it.html}</div>` : '')).join('')}</div>`;
       const parsed = parser.parseFromString(wrappedHtml, 'text/html');
       const wrappers = parsed.getElementById('tp-snap-root')?.children || [];
+      const alreadySanitized = snapshot?.sanitized === true;
       for (const wrap of Array.from(wrappers)) {
         const idx = parseInt(wrap.getAttribute('data-tp-snap-idx') || '-1', 10);
         const item = items[idx];
         const card = wrap.firstElementChild;
         if (!item || !card) continue;
-        const adopted = typeof document.importNode === 'function' ? document.importNode(card, true) : card;
-        if (sanitizeImportedNode(adopted) === null) continue;
-        hydrateImportedImages(adopted);
+        const adopted = typeof document.adoptNode === 'function'
+          ? document.adoptNode(card)
+          : (typeof document.importNode === 'function' ? document.importNode(card, true) : card);
+        if (!alreadySanitized) {
+          if (sanitizeImportedNode(adopted) === null) continue;
+          hydrateImportedImages(adopted);
+        }
         adopted.dataset.tpFeedSources = (item.sources || []).join(',');
         if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
         frag.appendChild(adopted);
@@ -25749,7 +25947,7 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
-  async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, customFetch } = {}) {
+  async function triggerCustomFeedPage(targetPage, { onStart, onProgress, onEnd, customFetch, scrollTop = true } = {}) {
     if (isCustomFeedFetching()) {
       showToast('Feed wird bereits aktualisiert');
       return null;
@@ -25758,16 +25956,18 @@ const SHADOW_MODAL_STYLES = `
       return triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch });
     }
     const active = getActiveFeedProfile();
-    if (!hasMoreCustomFeedPages(currentSnapshot, active)) {
+    const currentPageIdx = Number(currentSnapshot?.feedPage) || 0;
+    const pageIdx = Math.max(0, Math.floor(Number(targetPage) || 0));
+    if (pageIdx === currentPageIdx) return null;
+    if (pageIdx > currentPageIdx && !hasNextCustomFeedPage(currentSnapshot, active)) {
       showToast('Alle verfügbaren Seiten bereits geladen');
       return null;
     }
     onStart?.();
     renderCustomFeedHeader();
-    showToast(`⏳ Lade nächste ${active.pagesPerSource} ${active.pagesPerSource === 1 ? 'Seite' : 'Seiten'}…`);
 
     try {
-      const res = await loadMoreCustomFeed(active, currentSnapshot, {
+      const res = await loadCustomFeedPage(active, pageIdx, currentSnapshot, {
         customFetch,
         onProgress: prog => {
           renderCustomFeedHeader(prog);
@@ -25776,15 +25976,21 @@ const SHADOW_MODAL_STYLES = `
       });
       if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
       renderSnapshotIntoFeedList(res.snapshot);
-      const added = res.addedCount || 0;
-      const msg = added > 0
-        ? `✨ +${added} neue Deals (${res.snapshot.items.length} gesamt)`
-        : `✓ Keine weiteren Deals (${res.snapshot.items.length} gesamt)`;
-      showToast(msg);
+      if (scrollTop && typeof document !== 'undefined') {
+        const hdr = document.getElementById(FEED_HEADER_ID);
+        if (hdr?.getBoundingClientRect && hdr.getBoundingClientRect().top < 0) {
+          hdr.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }
+      }
+      if (res.empty) {
+        showToast('Alle verfügbaren Seiten erreicht');
+      } else if (!res.fromCache) {
+        showToast(`✨ Seite ${pageIdx + 1} · ${res.snapshot.items.length} Deals`);
+      }
       return res;
     } catch (err) {
       if (!err?.cancelled) {
-        showToast(`Nachladen fehlgeschlagen (${err?.message || 'Fehler'})`);
+        showToast(`Seitenwechsel fehlgeschlagen (${err?.message || 'Fehler'})`);
       }
       return null;
     } finally {
@@ -26763,7 +26969,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.610';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.611';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
