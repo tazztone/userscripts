@@ -59,7 +59,7 @@ function placeBar(bar, placement) {
   }
 }
 
-export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: false, filteredCount: 0, dimmed: 0 }, pageHasOffers = false, isDealFeed = false, isSortPage = isDealFeed) {
+export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: false, filteredCount: 0, dimmed: 0 }, pageHasOffers = false, isDealFeed = false, isSortPage = isDealFeed, showCatGroupBtn = false) {
   const placement = getSuiteBarPlacement();
   if (!placement?.container) return;
 
@@ -166,6 +166,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
           💎 <span class="tp-glossary-term" title="Tiefstpreis-Sortierung: Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz aus Rekord-Marge & Ø-Rabatt).">Tiefstpreis-Sortierung</span> <span id="tp-bar-bestpreise-count" style="display: ${bestpreiseDeals > 0 ? 'inline-flex' : 'none'};">${bestpreiseDeals > 0 ? bestpreiseDeals : ''}</span>
         </button>
         <button class="tp-bar-btn ${CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'tp-bestpreise-active' : ''}" id="tp-bar-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren (neueste zuerst)" style="display: ${isCustomFeedPage() ? 'flex' : 'none'};">🕒 Entdeckt</button>
+        <button class="tp-bar-btn ${CONFIG.CATEGORY_GROUP_ACTIVE === true ? 'tp-bestpreise-active' : ''}" id="tp-bar-cat-group-btn" aria-pressed="${CONFIG.CATEGORY_GROUP_ACTIVE === true}" title="Angebote nach Hauptkategorie gruppieren (behält aktive Sortierung innerhalb jeder Kategorie)" style="display: ${showCatGroupBtn ? 'flex' : 'none'};">📂 Kategorien</button>
         <div class="tp-calc-wrap" id="tp-bar-calc-wrap">
           <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">50/50 · 1J · 5 Pkt</span> ▾</button>
           <div class="tp-calc-popover" id="tp-bar-calc-popover" role="group" aria-label="Berechnungsparameter">
@@ -203,6 +204,14 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
           updateConfig('SORT_BY_OFFERS', 'none');
           showToast('Chronologische Sortierung aus');
         }
+      };
+    }
+    const catGroupBtn = bar.querySelector('#tp-bar-cat-group-btn');
+    if (catGroupBtn) {
+      catGroupBtn.onclick = () => {
+        const next = CONFIG.CATEGORY_GROUP_ACTIVE !== true;
+        updateConfig('CATEGORY_GROUP_ACTIVE', next);
+        showToast(next ? '📂 Nach Kategorien gruppiert' : 'Kategorie-Gruppierung aus');
       };
     }
 
@@ -254,7 +263,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
   }
 
   bar.style.display = 'flex';
-  bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
+  bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || CONFIG.CATEGORY_GROUP_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
 
   syncFilterRow(bar, counts, { isDealFeed, pageHasOffers });
 
@@ -276,6 +285,13 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
     chronoBtnSync.classList.toggle('tp-bestpreise-active', chronoActive);
     chronoBtnSync.setAttribute('aria-pressed', String(chronoActive));
     chronoBtnSync.style.setProperty('display', showChrono ? 'flex' : 'none', 'important');
+  }
+  const catGroupBtnSync = document.getElementById('tp-bar-cat-group-btn');
+  if (catGroupBtnSync) {
+    const catActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
+    catGroupBtnSync.classList.toggle('tp-bestpreise-active', catActive);
+    catGroupBtnSync.setAttribute('aria-pressed', String(catActive));
+    catGroupBtnSync.style.setProperty('display', (showCatGroupBtn || catActive) ? 'flex' : 'none', 'important');
   }
 
   syncCalcControls();

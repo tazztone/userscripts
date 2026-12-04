@@ -19,6 +19,7 @@ import { openTabUrl } from '../../utils/common.js';
 import { isShippingPriceActive, isCustomFeedPage, isNeueToppreisePage, scheduleProcessListings, triggerProcessListings } from '../../page/adapter.js';
 import { scanState } from '../../state/store.js';
 import { getSighting, classifySighting, formatRelativeAge } from '../../state/sightings.js';
+import { resolveCardCategory } from '../../features/category-tree-model.js';
 import { startBatchCheck } from '../floating-cta.js';
 import { setTextIfChanged, setTitleIfChanged } from './dom-helpers.js';
 import { renderHeat, renderFilterVerdict } from './deal-badge.js';
@@ -349,17 +350,23 @@ function renderSightingBadge(ctx) {
   const { card, pid, cardPrice, stats } = ctx;
   if (!card || !pid) return;
   const existing = card.querySelector('.tp-sighting-badge-wrap');
-  if (!isCustomFeedPage()) {
+  const isCustomFeed = isCustomFeedPage();
+  const midColRow = getInlineListFooterHost(card);
+  const showSubcat = isCustomFeed || (CONFIG.CATEGORY_GROUP_ACTIVE === true && !!midColRow);
+  if (!isCustomFeed && !showSubcat) {
     existing?.remove();
+    cleanupEmptyMetaFooter(card);
     return;
   }
-  const rec = getSighting(pid);
-  const isDouble = card.dataset?.tpFeedDoubleHit === '1';
+  const rec = isCustomFeed ? getSighting(pid) : null;
+  const isDouble = isCustomFeed && card.dataset?.tpFeedDoubleHit === '1';
   const verified = hasUsablePriceStats(stats);
   const showDouble = isDouble && !verified;
-  const verifiedAt = rec?.verifiedAt || (verified ? (stats?.time || 0) : 0);
-  if (!rec && !showDouble && !verifiedAt) {
+  const verifiedAt = isCustomFeed ? (rec?.verifiedAt || (verified ? (stats?.time || 0) : 0)) : 0;
+  const subcatTitle = showSubcat ? (resolveCardCategory(card).subcatTitle || '') : '';
+  if (!rec && !showDouble && !verifiedAt && !subcatTitle) {
     existing?.remove();
+    cleanupEmptyMetaFooter(card);
     return;
   }
   const st = rec ? classifySighting(pid, cardPrice) : 'untracked';
@@ -378,13 +385,16 @@ function renderSightingBadge(ctx) {
     const age = formatRelativeAge(verifiedAt);
     parts.push(`<span class="tp-sighting-badge tp-sighting-verified" title="Zuletzt preisgeprüft">✓ Geprüft${age ? ' ' + age : ''}</span>`);
   }
+  if (subcatTitle) {
+    const escSub = subcatTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    parts.push(`<span class="tp-sighting-badge tp-cat-subcat-pill">${escSub}</span>`);
+  }
   const html = parts.join('');
   if (!html) {
     existing?.remove();
     cleanupEmptyMetaFooter(card);
     return;
   }
-  const midColRow = getInlineListFooterHost(card);
   const inlineFooter = ensureInlineMetaFooter(card, midColRow);
   let wrap = existing;
   if (!wrap) {

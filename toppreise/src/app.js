@@ -30,6 +30,7 @@ import {
   isProductDetailPage,
   clearCardCache,
   triggerProcessListings,
+  scheduleProcessListings,
   getPageProfileType,
   extractNativePriceRating
 } from './page/adapter.js';
@@ -79,6 +80,7 @@ import { scanState } from './state/store.js';
 import { processPriceAlarmModal, formatAlarmToast, closeFetchedAlarmDialogs, refreshAlarmBellDecor } from './features/price-alarm.js';
 import { processProductDetailPage } from './features/product-detail.js';
 import { enhanceCategorySidebar, disconnectCategoryObservers } from './features/category-tree.js';
+import { getCachedCategoryTree, loadNativeCategoryTree, resolveCardCategory } from './features/category-tree-model.js';
 import {
   ensureNavbarFeedLink,
   mountCustomFeedView,
@@ -93,7 +95,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.608
+// @version      2.18.609
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -124,7 +126,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.608';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.609';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -162,6 +164,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 
   let isModifyingDOM = false;
   let mainObserver = null;
+  let catTreeLazyTried = false;
 
   function withDomMutationLock(fn) {
     if (isModifyingDOM) return;
@@ -258,9 +261,21 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       // --- Sort (deferred mid-scan: final passes sort once with flag cleared) ---
       if (!scanState.isBatchChecking) applySorting(cards, pageHasOffers, cardDataList);
 
+      // --- Category grouping visibility & lazy tree hydrate ---
+      const distinctRootCats = new Set();
+      for (const cd of cardDataList) {
+        const cat = resolveCardCategory(cd.card);
+        if (cat.rootId) distinctRootCats.add(cat.rootId);
+      }
+      if (!catTreeLazyTried && !getCachedCategoryTree() && (isSearchPage() || CONFIG.CATEGORY_GROUP_ACTIVE === true)) {
+        catTreeLazyTried = true;
+        loadNativeCategoryTree().then(tree => { if (tree) scheduleProcessListings(); }).catch(() => {});
+      }
+      const showCatGroupBtn = isCustomFeed || isNeueFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true;
+
       // --- Empty state, filter bar & floating verify CTA ---
       renderEmptyState(cards, counts);
-      renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage);
+      renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage, showCatGroupBtn);
       renderFloatingCTA(counts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
@@ -322,7 +337,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
   let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap';
+  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-subcat-pill';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {

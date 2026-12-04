@@ -14,6 +14,34 @@ import {
 import { getDisplayDelta } from '../domain/deal-score.js';
 import { hasUsablePriceStats } from '../scanner/cache.js';
 import { getSighting } from '../state/sightings.js';
+import { resolveCardCategory } from '../features/category-tree-model.js';
+import { triggerProcessListings } from './adapter.js';
+
+const collapsedCatGroups = new Set();
+
+export function toggleCategoryGroupCollapsed(rootId) {
+  if (!rootId) return false;
+  if (collapsedCatGroups.has(rootId)) {
+    collapsedCatGroups.delete(rootId);
+    return false;
+  }
+  collapsedCatGroups.add(rootId);
+  return true;
+}
+
+export function resetCollapsedCategoryGroups() {
+  collapsedCatGroups.clear();
+}
+
+function clearCategoryGroupingDom(root = (typeof document !== 'undefined' ? document : null)) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  for (const hdr of root.querySelectorAll('.tp-cat-group-header')) hdr.remove();
+  for (const el of root.querySelectorAll('.tp-cat-collapsed')) el.classList.remove('tp-cat-collapsed');
+  for (const sep of root.querySelectorAll('[data-tp-cat-hidden="1"]')) {
+    sep.style?.removeProperty?.('display');
+    if (sep.dataset) delete sep.dataset.tpCatHidden;
+  }
+}
 
 // Original placement (no synthetic ids on host parents): item → {parent, placeholder}.
 // The placeholder comment marks the exact pre-sort position; restore inserts
@@ -76,11 +104,19 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
                              CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
                              CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                              (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
-  const isSortEngineActive = isCustomSortActive;
+  const isCategoryGroupActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
+  const isSortEngineActive = isCustomSortActive || isCategoryGroupActive;
+
+  if (!isCategoryGroupActive) {
+    clearCategoryGroupingDom();
+  }
 
   if (isSortEngineActive) {
     // Ordering needs 2+ visible cards; restore below must run regardless.
-    if (list.length <= 1) return;
+    if (list.length <= 1) {
+      if (isCategoryGroupActive) clearCategoryGroupingDom();
+      return;
+    }
   } else {
     // Restore must run even with zero visible cards: getProductCards filters
     // hidden rows, so staging can hide every sorted card at disable time.
@@ -199,6 +235,25 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
       }));
       scored.sort((a, b) => (CONFIG.SORT_BY_OFFERS === 'desc' ? (b.count - a.count) : (a.count - b.count)) || (a.initialOrder - b.initialOrder));
       sortedEntries = scored;
+    } else if (isCategoryGroupActive) {
+      const scored = list.map(c => {
+        const cd = cdFor(c);
+        const sortBasisOk = cd.basisMatches ?? basisMatchesFor(cd.stats, cd.cardPriceBasis);
+        const vStats = cd.verifiedStats ?? (sortBasisOk ? cd.stats : null);
+        const usable = hasUsablePriceStats(vStats);
+        const displayDelta = cd.displayDelta ?? (vStats ? getDisplayDelta(cd.cardPrice, vStats) : null);
+        const isDeal = !!cd.dealScore || (usable && (displayDelta?.kind === 'at-low' || displayDelta?.kind === 'new-low'));
+        const tier = isDeal ? 2 : (usable ? 0 : 1);
+        return {
+          card: c,
+          item: getCardSortableUnit(c),
+          tier,
+          badgePct: getCardEffectiveDiscount(cd),
+          initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
+        };
+      });
+      scored.sort((a, b) => a.initialOrder - b.initialOrder);
+      sortedEntries = scored;
     }
 
     // Deduplicate by item so grouped collection items appearing for multiple child cards are only moved once
@@ -213,9 +268,125 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
     sortedEntries = uniqueEntries;
 
     const fillUpSeparator = primaryRow.querySelector?.('.fillUpSeparator') || null;
-    const hasSectionSplit = !!fillUpSeparator && uniqueEntries.some(e => e.item?.dataset.tpSection === '2');
+    const hasSectionSplit = !isCategoryGroupActive && !!fillUpSeparator && uniqueEntries.some(e => e.item?.dataset.tpSection === '2');
 
-    if (hasSectionSplit) {
+    if (isCategoryGroupActive) {
+      if (fillUpSeparator) {
+        fillUpSeparator.style.setProperty('display', 'none', 'important');
+        if (fillUpSeparator.dataset) fillUpSeparator.dataset.tpCatHidden = '1';
+      }
+      const groupsMap = new Map();
+      for (const entry of sortedEntries) {
+        const cat = resolveCardCategory(entry.card);
+        const rootId = cat.rootId || '__other__';
+        let grp = groupsMap.get(rootId);
+        if (!grp) {
+          grp = {
+            rootId,
+            rootTitle: cat.rootTitle || 'Sonstige',
+            entries: [],
+            visibleCount: 0,
+            bestTier: -1,
+            bestBadgePct: -Infinity
+          };
+          groupsMap.set(rootId, grp);
+        }
+        grp.entries.push(entry);
+        const isFiltered = entry.card?.classList?.contains?.('tp-filtered') || entry.item?.classList?.contains?.('tp-filtered');
+        if (!isFiltered) {
+          grp.visibleCount++;
+          const t = Number.isFinite(entry.tier) ? entry.tier : 1;
+          const pct = Number.isFinite(entry.badgePct) ? entry.badgePct : getCardEffectiveDiscount(cdFor(entry.card));
+          if (t > grp.bestTier || (t === grp.bestTier && pct > grp.bestBadgePct)) {
+            grp.bestTier = t;
+            grp.bestBadgePct = pct;
+          }
+        }
+      }
+
+      const activeGroups = Array.from(groupsMap.values())
+        .filter(g => g.visibleCount > 0)
+        .sort((a, b) =>
+          (b.bestTier - a.bestTier) ||
+          (b.bestBadgePct - a.bestBadgePct) ||
+          a.rootTitle.localeCompare(b.rootTitle, 'de')
+        );
+
+      const existingHeaders = new Map();
+      if (typeof primaryRow.querySelectorAll === 'function') {
+        for (const h of primaryRow.querySelectorAll('.tp-cat-group-header')) {
+          const rid = h.getAttribute?.('data-tp-cat-root') || h.dataset?.tpCatRoot;
+          if (rid) existingHeaders.set(rid, h);
+        }
+      }
+
+      const activeRootIds = new Set(activeGroups.map(g => g.rootId));
+      for (const [rid, h] of existingHeaders.entries()) {
+        if (!activeRootIds.has(rid)) h.remove();
+      }
+
+      const trailingAnchor = primaryRow.querySelector?.('.Plugin_ProductOfferSeparator, .Plugin_Offer') || null;
+      const orderedNodes = [];
+      let orderCursor = -10000;
+
+      for (const grp of activeGroups) {
+        const isCollapsed = collapsedCatGroups.has(grp.rootId);
+        let hdr = existingHeaders.get(grp.rootId);
+        if (!hdr && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          hdr = document.createElement('button');
+          hdr.type = 'button';
+          hdr.className = 'tp-cat-group-header';
+          hdr.setAttribute?.('data-tp-cat-root', grp.rootId);
+          hdr.addEventListener?.('click', () => {
+            toggleCategoryGroupCollapsed(grp.rootId);
+            triggerProcessListings();
+          });
+        }
+        if (hdr) {
+          const chev = isCollapsed ? '▸' : '▾';
+          const topPctStr = grp.bestBadgePct > 0 ? ` · top -${Math.round(grp.bestBadgePct)}%` : '';
+          const nextText = `${chev} ${grp.rootTitle} (${grp.visibleCount})${topPctStr}`;
+          if (hdr.textContent !== nextText) hdr.textContent = nextText;
+          hdr.setAttribute?.('aria-expanded', String(!isCollapsed));
+          hdr.classList?.toggle?.('tp-cat-group-collapsed', isCollapsed);
+          if (hdr.parentElement !== primaryRow) {
+            primaryRow.insertBefore(hdr, trailingAnchor);
+          }
+          const hdrOrder = String(orderCursor++);
+          if (hdr.style && hdr.style.order !== hdrOrder) {
+            hdr.style.setProperty('order', hdrOrder, 'important');
+          }
+          orderedNodes.push(hdr);
+        }
+
+        for (const entry of grp.entries) {
+          const item = entry.item;
+          if (!item) continue;
+          if (item.parentElement !== primaryRow) {
+            primaryRow.insertBefore(item, trailingAnchor);
+          }
+          item.classList?.toggle?.('tp-cat-collapsed', isCollapsed);
+          const itemOrder = String(orderCursor++);
+          if (item.style && item.style.order !== itemOrder) {
+            item.style.setProperty('order', itemOrder, 'important');
+          }
+          orderedNodes.push(item);
+        }
+      }
+
+      // Ensure filtered-only group cards stay uncollapsed
+      for (const grp of groupsMap.values()) {
+        if (grp.visibleCount > 0) continue;
+        for (const entry of grp.entries) {
+          entry.item?.classList?.remove?.('tp-cat-collapsed');
+        }
+      }
+
+      if (orderedNodes.length > 0) {
+        const currentChildren = Array.from(primaryRow.children);
+        reconcileSectionSlots(primaryRow, currentChildren, orderedNodes, null);
+      }
+    } else if (hasSectionSplit) {
       // Per-section sorting: Section 1 ("gefragte Produkte") above separator, Section 2 below separator
       const section1Entries = uniqueEntries.filter(e => (e.item?.dataset.tpSection || '1') === '1');
       const section2Entries = uniqueEntries.filter(e => e.item?.dataset.tpSection === '2');

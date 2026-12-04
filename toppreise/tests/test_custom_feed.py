@@ -607,3 +607,79 @@ def test_custom_feed_load_more_pagination_appends_and_exhausts(page: Page):
     assert len(urls) == 2 and 'p=1' in urls[1]
 
 
+def test_category_grouping_toggle_collapse_and_restore(page: Page):
+    """📂 Kategorien groups cards by Root Category ordered by hottest deal, keeps 💎 sort
+    orthogonally active, supports collapsing groups via .tp-cat-collapsed, renders
+    subcategory pills, and restores flat list cleanly when toggled off."""
+    page.evaluate("""() => {
+        document.body.setAttribute('data-current_url', '/produktsuche');
+        document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+        if (!document.querySelector('.f_browsingListContainer')) {
+            const wrap = document.createElement('div');
+            wrap.className = 'f_browsingListContainer';
+            const nativeList = document.createElement('div');
+            nativeList.className = 'Plugin_MixedBrowsingList';
+            wrap.appendChild(nativeList);
+            document.body.appendChild(wrap);
+        }
+        localStorage.setItem('c_cm_data_de', JSON.stringify([
+            { id: 'c1316', parentID: 'root', title: 'Foto & Video', url: '/produktsuche/Foto-Video-c1316',
+              children: [{ id: 'c2901', parentID: 'c1316', title: 'Drohnen', url: '/produktsuche/Drohnen-c2901' }] },
+            { id: 'c653', parentID: 'root', title: 'HiFi & Audio', url: '/produktsuche/HiFi-Audio-c653',
+              children: [{ id: 'c3308', parentID: 'c653', title: 'Kopfhörer', url: '/produktsuche/Kopfhoerer-c3308' }] }
+        ]));
+        location.hash = '#tp-feed';
+        window.ToppreiseSuite.handleRouteTransition();
+    }""")
+    page.wait_for_selector('#tp-custom-feed-list .tp-cf-empty')
+    page.evaluate("""() => {
+        const row = document.querySelector('#tp-custom-feed-list .row');
+        row.innerHTML = `
+          <div class="Plugin_Product mixedBrowsingList container" data-entity-id="9101" data-link="/preisvergleich/Kopfhoerer/Beats-p9101">
+            <div class="product-name"><a href="/preisvergleich/Kopfhoerer/Beats-p9101">Beats</a></div>
+            <div class="priceContainer shippingPrice"><span class="currency">CHF </span><div class="Plugin_Price">200.00</div></div>
+          </div>
+          <div class="Plugin_Product mixedBrowsingList container" data-entity-id="9102" data-link="/preisvergleich/Drohnen/Antigravity-p9102">
+            <div class="product-name"><a href="/preisvergleich/Drohnen/Antigravity-p9102">Antigravity</a></div>
+            <div class="priceContainer shippingPrice"><span class="currency">CHF </span><div class="Plugin_Price">300.00</div></div>
+          </div>
+        `;
+        // 9102 (Foto & Video) has stronger discount (-50%) than 9101 (HiFi & Audio, -20%)
+        window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey('9101', true), {
+            tiefstpreis: 200, hoechstpreis: 260, medianPrice: 250, pointsCount: 10,
+            isShippingPrice: true, time: Date.now(), timeSeries: [[Date.now() - 86400000, 250], [Date.now(), 200]]
+        });
+        window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey('9102', true), {
+            tiefstpreis: 300, hoechstpreis: 650, medianPrice: 600, pointsCount: 10,
+            isShippingPrice: true, time: Date.now(), timeSeries: [[Date.now() - 86400000, 600], [Date.now(), 300]]
+        });
+        window.ToppreiseSuite.updateConfig('BESTPREISE_MODE_ACTIVE', true);
+        window.ToppreiseSuite.processListings();
+    }""")
+
+    page.wait_for_selector('#tp-bar-cat-group-btn')
+    assert page.locator('#tp-bar-cat-group-btn').is_visible() is True
+    # Subcategory pills are rendered on Mein Feed cards
+    assert page.locator('#tp-custom-feed-list .tp-cat-subcat-pill').count() == 2
+
+    # Toggle 📂 Kategorien ON (💎 stays active orthogonally)
+    page.click('#tp-bar-cat-group-btn')
+    page.wait_for_selector('.tp-cat-group-header')
+    assert page.locator('#tp-bar-bestpreise-btn').evaluate("el => el.classList.contains('tp-bestpreise-active')") is True
+    headers = page.locator('.tp-cat-group-header').all_text_contents()
+    assert len(headers) == 2
+    assert 'Foto & Video (1)' in headers[0]
+    assert 'HiFi & Audio (1)' in headers[1]
+
+    # Collapse first group -> its card gets .tp-cat-collapsed (not .tp-filtered)
+    page.locator('.tp-cat-group-header').nth(0).click()
+    assert page.locator('.Plugin_Product[data-entity-id="9102"].tp-cat-collapsed').count() == 1
+    assert page.locator('.Plugin_Product[data-entity-id="9102"].tp-filtered').count() == 0
+
+    # Toggle 📂 Kategorien OFF -> headers removed & cards uncollapsed
+    page.click('#tp-bar-cat-group-btn')
+    assert page.locator('.tp-cat-group-header').count() == 0
+    assert page.locator('.tp-cat-collapsed').count() == 0
+
+
+

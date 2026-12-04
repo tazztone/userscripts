@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.608
+// @version      2.18.609
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -325,6 +325,47 @@ const STYLES_CARDS = `
     width: auto !important;
     max-width: calc(100% - 34px) !important;
     min-width: 0 !important;
+  }
+  /* ─── CATEGORY GROUPING HEADERS & COLLAPSE ─── */
+  .tp-cat-group-header {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    margin: 12px 0 6px 0 !important;
+    padding: 7px 12px !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.14)) !important;
+    background: rgba(15, 23, 42, 0.045) !important;
+    color: var(--tp-txt, #0f172a) !important;
+    font: 700 12.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    text-align: left !important;
+    cursor: pointer !important;
+    transition: background 0.15s ease, border-color 0.15s ease !important;
+  }
+  .tp-cat-group-header:hover {
+    background: rgba(15, 23, 42, 0.08) !important;
+    border-color: rgba(15, 23, 42, 0.24) !important;
+  }
+  .tp-cat-group-header:focus-visible {
+    outline: 2px solid var(--tp-focus, #3b82f6) !important;
+    outline-offset: 2px !important;
+  }
+  .tp-cat-group-header.tp-cat-group-collapsed {
+    opacity: 0.78 !important;
+  }
+  .tp-cat-collapsed {
+    display: none !important;
+  }
+  .tp-cat-subcat-pill {
+    padding: 0 6px !important;
+    border-radius: 999px !important;
+    background: rgba(148, 163, 184, 0.14) !important;
+    border: 1px solid rgba(148, 163, 184, 0.28) !important;
+    color: var(--tp-mut, #64748b) !important;
+    font-weight: 500 !important;
   }
 `;
 
@@ -1477,7 +1518,8 @@ const STYLES_CHROME = `
     min-width: 0 !important;
   }
   .tp-group-view, .tp-group-deals {
-    flex: 0 0 auto !important;
+    flex: 0 1 auto !important;
+    max-width: 100% !important;
   }
   .tp-group-deals {
     margin-left: auto !important;
@@ -6913,6 +6955,7 @@ const SHADOW_MODAL_STYLES = `
     CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
     CUSTOM_FEED_PROFILES: { type: 'json_array', default: [] },
     CUSTOM_FEED_ACTIVE_ID: { type: 'string', default: 'default' },
+    CATEGORY_GROUP_ACTIVE: { type: 'bool', default: false },
     BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
     BESTPREISE_HIDE_UNCHECKED: { type: 'bool', default: false },
     BESTPREISE_INCLUDE_VORTIEF: { type: 'bool', default: true },
@@ -6994,6 +7037,7 @@ const SHADOW_MODAL_STYLES = `
     'BESTPREISE_MODE_ACTIVE',
     'BESTPREISE_HIDE_UNCHECKED',
     'BESTPREISE_INCLUDE_VORTIEF',
+    'CATEGORY_GROUP_ACTIVE',
     'SORT_BY_OFFERS'
   ]));
 
@@ -7019,7 +7063,7 @@ const SHADOW_MODAL_STYLES = `
     },
     deals: {
       label: 'Sortieren',
-      keys: ['BESTPREISE_MODE_ACTIVE', 'SORT_BY_OFFERS', 'BESTPREISE_HIDE_UNCHECKED', 'BESTPREISE_INCLUDE_VORTIEF']
+      keys: ['BESTPREISE_MODE_ACTIVE', 'CATEGORY_GROUP_ACTIVE', 'SORT_BY_OFFERS', 'BESTPREISE_HIDE_UNCHECKED', 'BESTPREISE_INCLUDE_VORTIEF']
     },
     filter: {
       label: 'Filter',
@@ -8022,6 +8066,14 @@ const SHADOW_MODAL_STYLES = `
             }
             case 'BESTPREISE_INCLUDE_VORTIEF': {
               paintCycleButtons(bar, 'VORTIEF_MODE');
+              break;
+            }
+            case 'CATEGORY_GROUP_ACTIVE': {
+              const catBtn = bar.querySelector('#tp-bar-cat-group-btn');
+              if (catBtn) {
+                catBtn.classList.toggle('tp-bestpreise-active', val === true);
+                catBtn.setAttribute('aria-pressed', String(val === true));
+              }
               break;
             }
             case 'OUTLIER_REJECTION_ENABLED': {
@@ -10506,26 +10558,47 @@ const SHADOW_MODAL_STYLES = `
       for (const item of categories) visit(item, String(item.parentID || '').trim());
     }
 
-    // Build breadcrumbs for search
+    // Build breadcrumbs, rootId/rootTitle, and bySlug index
+    const bySlug = new Map();
+    const slugFromNodeUrl = url => {
+      if (!url || typeof url !== 'string') return '';
+      const clean = url.split(/[?#]/)[0];
+      const parts = clean.split('/').filter(Boolean);
+      if (!parts.length) return '';
+      return parts[parts.length - 1].replace(/-c\d+$/i, '').toLowerCase();
+    };
+
     for (const node of allNodes) {
       const parts = [node.title];
       const visited = new Set([node.id]);
       let curr = node;
+      let rootNode = node;
       let depth = 0;
       while (curr && curr.parentID && curr.parentID !== 'root' && curr.parentID !== 'start' && depth++ < 32) {
         const p = byId.get(curr.parentID);
         if (p && p.title && !visited.has(p.id)) {
           visited.add(p.id);
           parts.unshift(p.title);
+          rootNode = p;
           curr = p;
         } else {
           break;
         }
       }
       node.breadcrumb = parts.join(' › ');
+      node.depth = parts.length;
+      node.rootId = rootNode.id;
+      node.rootTitle = rootNode.title || node.title;
+      const slug = slugFromNodeUrl(node.url);
+      if (slug) {
+        const prev = bySlug.get(slug);
+        if (!prev || node.depth >= (prev.depth || 0)) {
+          bySlug.set(slug, node);
+        }
+      }
     }
 
-    return { byId, childrenOf, allNodes };
+    return { byId, childrenOf, allNodes, bySlug };
   }
 
   function findCategoryNode(tree, rawId) {
@@ -10669,8 +10742,66 @@ const SHADOW_MODAL_STYLES = `
   let treeIndex = null;
   let treeLoadingPromise = null;
 
-  function getCachedCategoryTree() {
-    return treeIndex && treeIndex.byId && treeIndex.byId.size > 0 ? treeIndex : null;
+  function getCachedCategoryTree(doc = null) {
+    if (treeIndex && treeIndex.byId && treeIndex.byId.size > 0) return treeIndex;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const activeDoc = getDoc(doc);
+        const lang = activeDoc?.querySelector?.('.Plugin_CategoryMenu')?.getAttribute?.('data-lang') || 'de';
+        const langs = lang === 'de' ? ['de'] : [lang, 'de'];
+        for (const l of langs) {
+          const raw = localStorage.getItem(`c_cm_data_${l}`);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            treeIndex = indexCategoryData(parsed);
+            return treeIndex;
+          }
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function extractCategorySlugFromUrl(href) {
+    if (!href || typeof href !== 'string') return '';
+    const m = href.match(/\/(?:preisvergleich|price-comparison|comparaison-prix)\/([^/?#]+)\//i);
+    return m ? m[1] : '';
+  }
+
+  function resolveCardCategory(urlOrCard, tree = getCachedCategoryTree()) {
+    let href = '';
+    if (typeof urlOrCard === 'string') {
+      href = urlOrCard;
+    } else if (urlOrCard) {
+      href =
+        urlOrCard.getAttribute?.('data-link') ||
+        urlOrCard.dataset?.link ||
+        urlOrCard.querySelector?.('a[href*="/preisvergleich/"], a[href*="/price-comparison/"], a[href*="/comparaison-prix/"]')?.getAttribute?.('href') ||
+        '';
+    }
+    const slug = extractCategorySlugFromUrl(href);
+    if (!slug) {
+      return { rootId: '__other__', rootTitle: 'Sonstige', subcatId: '', subcatTitle: '', slug: '' };
+    }
+    const node = tree?.bySlug?.get(slug.toLowerCase()) || null;
+    if (node) {
+      return {
+        rootId: node.rootId || node.id,
+        rootTitle: node.rootTitle || node.title,
+        subcatId: node.id,
+        subcatTitle: node.title,
+        slug
+      };
+    }
+    const humanized = slug.replace(/-/g, ' ');
+    return {
+      rootId: `slug:${slug.toLowerCase()}`,
+      rootTitle: humanized,
+      subcatId: '',
+      subcatTitle: humanized,
+      slug
+    };
   }
 
   function getAncestorsWithIgnored(tree, ignoredIds) {
@@ -14213,6 +14344,32 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+  const collapsedCatGroups = new Set();
+
+  function toggleCategoryGroupCollapsed(rootId) {
+    if (!rootId) return false;
+    if (collapsedCatGroups.has(rootId)) {
+      collapsedCatGroups.delete(rootId);
+      return false;
+    }
+    collapsedCatGroups.add(rootId);
+    return true;
+  }
+
+  function resetCollapsedCategoryGroups() {
+    collapsedCatGroups.clear();
+  }
+
+  function clearCategoryGroupingDom(root = (typeof document !== 'undefined' ? document : null)) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    for (const hdr of root.querySelectorAll('.tp-cat-group-header')) hdr.remove();
+    for (const el of root.querySelectorAll('.tp-cat-collapsed')) el.classList.remove('tp-cat-collapsed');
+    for (const sep of root.querySelectorAll('[data-tp-cat-hidden="1"]')) {
+      sep.style?.removeProperty?.('display');
+      if (sep.dataset) delete sep.dataset.tpCatHidden;
+    }
+  }
+
   // Original placement (no synthetic ids on host parents): item → {parent, placeholder}.
   // The placeholder comment marks the exact pre-sort position; restore inserts
   // before it when still connected, else appends, then re-sorts by tpInitialOrder.
@@ -14274,11 +14431,19 @@ const SHADOW_MODAL_STYLES = `
                                CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
                                CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                                (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
-    const isSortEngineActive = isCustomSortActive;
+    const isCategoryGroupActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
+    const isSortEngineActive = isCustomSortActive || isCategoryGroupActive;
+
+    if (!isCategoryGroupActive) {
+      clearCategoryGroupingDom();
+    }
 
     if (isSortEngineActive) {
       // Ordering needs 2+ visible cards; restore below must run regardless.
-      if (list.length <= 1) return;
+      if (list.length <= 1) {
+        if (isCategoryGroupActive) clearCategoryGroupingDom();
+        return;
+      }
     } else {
       // Restore must run even with zero visible cards: getProductCards filters
       // hidden rows, so staging can hide every sorted card at disable time.
@@ -14397,6 +14562,25 @@ const SHADOW_MODAL_STYLES = `
         }));
         scored.sort((a, b) => (CONFIG.SORT_BY_OFFERS === 'desc' ? (b.count - a.count) : (a.count - b.count)) || (a.initialOrder - b.initialOrder));
         sortedEntries = scored;
+      } else if (isCategoryGroupActive) {
+        const scored = list.map(c => {
+          const cd = cdFor(c);
+          const sortBasisOk = cd.basisMatches ?? basisMatchesFor(cd.stats, cd.cardPriceBasis);
+          const vStats = cd.verifiedStats ?? (sortBasisOk ? cd.stats : null);
+          const usable = hasUsablePriceStats(vStats);
+          const displayDelta = cd.displayDelta ?? (vStats ? getDisplayDelta(cd.cardPrice, vStats) : null);
+          const isDeal = !!cd.dealScore || (usable && (displayDelta?.kind === 'at-low' || displayDelta?.kind === 'new-low'));
+          const tier = isDeal ? 2 : (usable ? 0 : 1);
+          return {
+            card: c,
+            item: getCardSortableUnit(c),
+            tier,
+            badgePct: getCardEffectiveDiscount(cd),
+            initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
+          };
+        });
+        scored.sort((a, b) => a.initialOrder - b.initialOrder);
+        sortedEntries = scored;
       }
 
       // Deduplicate by item so grouped collection items appearing for multiple child cards are only moved once
@@ -14411,9 +14595,125 @@ const SHADOW_MODAL_STYLES = `
       sortedEntries = uniqueEntries;
 
       const fillUpSeparator = primaryRow.querySelector?.('.fillUpSeparator') || null;
-      const hasSectionSplit = !!fillUpSeparator && uniqueEntries.some(e => e.item?.dataset.tpSection === '2');
+      const hasSectionSplit = !isCategoryGroupActive && !!fillUpSeparator && uniqueEntries.some(e => e.item?.dataset.tpSection === '2');
 
-      if (hasSectionSplit) {
+      if (isCategoryGroupActive) {
+        if (fillUpSeparator) {
+          fillUpSeparator.style.setProperty('display', 'none', 'important');
+          if (fillUpSeparator.dataset) fillUpSeparator.dataset.tpCatHidden = '1';
+        }
+        const groupsMap = new Map();
+        for (const entry of sortedEntries) {
+          const cat = resolveCardCategory(entry.card);
+          const rootId = cat.rootId || '__other__';
+          let grp = groupsMap.get(rootId);
+          if (!grp) {
+            grp = {
+              rootId,
+              rootTitle: cat.rootTitle || 'Sonstige',
+              entries: [],
+              visibleCount: 0,
+              bestTier: -1,
+              bestBadgePct: -Infinity
+            };
+            groupsMap.set(rootId, grp);
+          }
+          grp.entries.push(entry);
+          const isFiltered = entry.card?.classList?.contains?.('tp-filtered') || entry.item?.classList?.contains?.('tp-filtered');
+          if (!isFiltered) {
+            grp.visibleCount++;
+            const t = Number.isFinite(entry.tier) ? entry.tier : 1;
+            const pct = Number.isFinite(entry.badgePct) ? entry.badgePct : getCardEffectiveDiscount(cdFor(entry.card));
+            if (t > grp.bestTier || (t === grp.bestTier && pct > grp.bestBadgePct)) {
+              grp.bestTier = t;
+              grp.bestBadgePct = pct;
+            }
+          }
+        }
+
+        const activeGroups = Array.from(groupsMap.values())
+          .filter(g => g.visibleCount > 0)
+          .sort((a, b) =>
+            (b.bestTier - a.bestTier) ||
+            (b.bestBadgePct - a.bestBadgePct) ||
+            a.rootTitle.localeCompare(b.rootTitle, 'de')
+          );
+
+        const existingHeaders = new Map();
+        if (typeof primaryRow.querySelectorAll === 'function') {
+          for (const h of primaryRow.querySelectorAll('.tp-cat-group-header')) {
+            const rid = h.getAttribute?.('data-tp-cat-root') || h.dataset?.tpCatRoot;
+            if (rid) existingHeaders.set(rid, h);
+          }
+        }
+
+        const activeRootIds = new Set(activeGroups.map(g => g.rootId));
+        for (const [rid, h] of existingHeaders.entries()) {
+          if (!activeRootIds.has(rid)) h.remove();
+        }
+
+        const trailingAnchor = primaryRow.querySelector?.('.Plugin_ProductOfferSeparator, .Plugin_Offer') || null;
+        const orderedNodes = [];
+        let orderCursor = -10000;
+
+        for (const grp of activeGroups) {
+          const isCollapsed = collapsedCatGroups.has(grp.rootId);
+          let hdr = existingHeaders.get(grp.rootId);
+          if (!hdr && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+            hdr = document.createElement('button');
+            hdr.type = 'button';
+            hdr.className = 'tp-cat-group-header';
+            hdr.setAttribute?.('data-tp-cat-root', grp.rootId);
+            hdr.addEventListener?.('click', () => {
+              toggleCategoryGroupCollapsed(grp.rootId);
+              triggerProcessListings();
+            });
+          }
+          if (hdr) {
+            const chev = isCollapsed ? '▸' : '▾';
+            const topPctStr = grp.bestBadgePct > 0 ? ` · top -${Math.round(grp.bestBadgePct)}%` : '';
+            const nextText = `${chev} ${grp.rootTitle} (${grp.visibleCount})${topPctStr}`;
+            if (hdr.textContent !== nextText) hdr.textContent = nextText;
+            hdr.setAttribute?.('aria-expanded', String(!isCollapsed));
+            hdr.classList?.toggle?.('tp-cat-group-collapsed', isCollapsed);
+            if (hdr.parentElement !== primaryRow) {
+              primaryRow.insertBefore(hdr, trailingAnchor);
+            }
+            const hdrOrder = String(orderCursor++);
+            if (hdr.style && hdr.style.order !== hdrOrder) {
+              hdr.style.setProperty('order', hdrOrder, 'important');
+            }
+            orderedNodes.push(hdr);
+          }
+
+          for (const entry of grp.entries) {
+            const item = entry.item;
+            if (!item) continue;
+            if (item.parentElement !== primaryRow) {
+              primaryRow.insertBefore(item, trailingAnchor);
+            }
+            item.classList?.toggle?.('tp-cat-collapsed', isCollapsed);
+            const itemOrder = String(orderCursor++);
+            if (item.style && item.style.order !== itemOrder) {
+              item.style.setProperty('order', itemOrder, 'important');
+            }
+            orderedNodes.push(item);
+          }
+        }
+
+        // Ensure filtered-only group cards stay uncollapsed
+        for (const grp of groupsMap.values()) {
+          if (grp.visibleCount > 0) continue;
+          for (const entry of grp.entries) {
+            entry.item?.classList?.remove?.('tp-cat-collapsed');
+          }
+        }
+
+        if (orderedNodes.length > 0) {
+          const currentChildren = Array.from(primaryRow.children);
+          reconcileSectionSlots(primaryRow, currentChildren, orderedNodes, null);
+        }
+      } else if (hasSectionSplit) {
         // Per-section sorting: Section 1 ("gefragte Produkte") above separator, Section 2 below separator
         const section1Entries = uniqueEntries.filter(e => (e.item?.dataset.tpSection || '1') === '1');
         const section2Entries = uniqueEntries.filter(e => e.item?.dataset.tpSection === '2');
@@ -18006,6 +18306,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   function getInlineListFooterHost(card) {
     if (!card || typeof card.querySelector !== 'function') return null;
     if (
@@ -18323,17 +18624,23 @@ const SHADOW_MODAL_STYLES = `
     const { card, pid, cardPrice, stats } = ctx;
     if (!card || !pid) return;
     const existing = card.querySelector('.tp-sighting-badge-wrap');
-    if (!isCustomFeedPage()) {
+    const isCustomFeed = isCustomFeedPage();
+    const midColRow = getInlineListFooterHost(card);
+    const showSubcat = isCustomFeed || (CONFIG.CATEGORY_GROUP_ACTIVE === true && !!midColRow);
+    if (!isCustomFeed && !showSubcat) {
       existing?.remove();
+      cleanupEmptyMetaFooter(card);
       return;
     }
-    const rec = getSighting(pid);
-    const isDouble = card.dataset?.tpFeedDoubleHit === '1';
+    const rec = isCustomFeed ? getSighting(pid) : null;
+    const isDouble = isCustomFeed && card.dataset?.tpFeedDoubleHit === '1';
     const verified = hasUsablePriceStats(stats);
     const showDouble = isDouble && !verified;
-    const verifiedAt = rec?.verifiedAt || (verified ? (stats?.time || 0) : 0);
-    if (!rec && !showDouble && !verifiedAt) {
+    const verifiedAt = isCustomFeed ? (rec?.verifiedAt || (verified ? (stats?.time || 0) : 0)) : 0;
+    const subcatTitle = showSubcat ? (resolveCardCategory(card).subcatTitle || '') : '';
+    if (!rec && !showDouble && !verifiedAt && !subcatTitle) {
       existing?.remove();
+      cleanupEmptyMetaFooter(card);
       return;
     }
     const st = rec ? classifySighting(pid, cardPrice) : 'untracked';
@@ -18352,13 +18659,16 @@ const SHADOW_MODAL_STYLES = `
       const age = formatRelativeAge(verifiedAt);
       parts.push(`<span class="tp-sighting-badge tp-sighting-verified" title="Zuletzt preisgeprüft">✓ Geprüft${age ? ' ' + age : ''}</span>`);
     }
+    if (subcatTitle) {
+      const escSub = subcatTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      parts.push(`<span class="tp-sighting-badge tp-cat-subcat-pill">${escSub}</span>`);
+    }
     const html = parts.join('');
     if (!html) {
       existing?.remove();
       cleanupEmptyMetaFooter(card);
       return;
     }
-    const midColRow = getInlineListFooterHost(card);
     const inlineFooter = ensureInlineMetaFooter(card, midColRow);
     let wrap = existing;
     if (!wrap) {
@@ -22181,7 +22491,7 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
-  function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: false, filteredCount: 0, dimmed: 0 }, pageHasOffers = false, isDealFeed = false, isSortPage = isDealFeed) {
+  function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: false, filteredCount: 0, dimmed: 0 }, pageHasOffers = false, isDealFeed = false, isSortPage = isDealFeed, showCatGroupBtn = false) {
     const placement = getSuiteBarPlacement();
     if (!placement?.container) return;
 
@@ -22288,6 +22598,7 @@ const SHADOW_MODAL_STYLES = `
             💎 <span class="tp-glossary-term" title="Tiefstpreis-Sortierung: Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz aus Rekord-Marge & Ø-Rabatt).">Tiefstpreis-Sortierung</span> <span id="tp-bar-bestpreise-count" style="display: ${bestpreiseDeals > 0 ? 'inline-flex' : 'none'};">${bestpreiseDeals > 0 ? bestpreiseDeals : ''}</span>
           </button>
           <button class="tp-bar-btn ${CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'tp-bestpreise-active' : ''}" id="tp-bar-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren (neueste zuerst)" style="display: ${isCustomFeedPage() ? 'flex' : 'none'};">🕒 Entdeckt</button>
+          <button class="tp-bar-btn ${CONFIG.CATEGORY_GROUP_ACTIVE === true ? 'tp-bestpreise-active' : ''}" id="tp-bar-cat-group-btn" aria-pressed="${CONFIG.CATEGORY_GROUP_ACTIVE === true}" title="Angebote nach Hauptkategorie gruppieren (behält aktive Sortierung innerhalb jeder Kategorie)" style="display: ${showCatGroupBtn ? 'flex' : 'none'};">📂 Kategorien</button>
           <div class="tp-calc-wrap" id="tp-bar-calc-wrap">
             <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">50/50 · 1J · 5 Pkt</span> ▾</button>
             <div class="tp-calc-popover" id="tp-bar-calc-popover" role="group" aria-label="Berechnungsparameter">
@@ -22325,6 +22636,14 @@ const SHADOW_MODAL_STYLES = `
             updateConfig('SORT_BY_OFFERS', 'none');
             showToast('Chronologische Sortierung aus');
           }
+        };
+      }
+      const catGroupBtn = bar.querySelector('#tp-bar-cat-group-btn');
+      if (catGroupBtn) {
+        catGroupBtn.onclick = () => {
+          const next = CONFIG.CATEGORY_GROUP_ACTIVE !== true;
+          updateConfig('CATEGORY_GROUP_ACTIVE', next);
+          showToast(next ? '📂 Nach Kategorien gruppiert' : 'Kategorie-Gruppierung aus');
         };
       }
 
@@ -22376,7 +22695,7 @@ const SHADOW_MODAL_STYLES = `
     }
 
     bar.style.display = 'flex';
-    bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
+    bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || CONFIG.CATEGORY_GROUP_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
 
     syncFilterRow(bar, counts, { isDealFeed, pageHasOffers });
 
@@ -22398,6 +22717,13 @@ const SHADOW_MODAL_STYLES = `
       chronoBtnSync.classList.toggle('tp-bestpreise-active', chronoActive);
       chronoBtnSync.setAttribute('aria-pressed', String(chronoActive));
       chronoBtnSync.style.setProperty('display', showChrono ? 'flex' : 'none', 'important');
+    }
+    const catGroupBtnSync = document.getElementById('tp-bar-cat-group-btn');
+    if (catGroupBtnSync) {
+      const catActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
+      catGroupBtnSync.classList.toggle('tp-bestpreise-active', catActive);
+      catGroupBtnSync.setAttribute('aria-pressed', String(catActive));
+      catGroupBtnSync.style.setProperty('display', (showCatGroupBtn || catActive) ? 'flex' : 'none', 'important');
     }
 
     syncCalcControls();
@@ -26334,7 +26660,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.608';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.609';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -26372,6 +26698,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
 
   let isModifyingDOM = false;
   let mainObserver = null;
+  let catTreeLazyTried = false;
 
   function withDomMutationLock(fn) {
     if (isModifyingDOM) return;
@@ -26468,9 +26795,21 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       // --- Sort (deferred mid-scan: final passes sort once with flag cleared) ---
       if (!scanState.isBatchChecking) applySorting(cards, pageHasOffers, cardDataList);
 
+      // --- Category grouping visibility & lazy tree hydrate ---
+      const distinctRootCats = new Set();
+      for (const cd of cardDataList) {
+        const cat = resolveCardCategory(cd.card);
+        if (cat.rootId) distinctRootCats.add(cat.rootId);
+      }
+      if (!catTreeLazyTried && !getCachedCategoryTree() && (isSearchPage() || CONFIG.CATEGORY_GROUP_ACTIVE === true)) {
+        catTreeLazyTried = true;
+        loadNativeCategoryTree().then(tree => { if (tree) scheduleProcessListings(); }).catch(() => {});
+      }
+      const showCatGroupBtn = isCustomFeed || isNeueFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true;
+
       // --- Empty state, filter bar & floating verify CTA ---
       renderEmptyState(cards, counts);
-      renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage);
+      renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage, showCatGroupBtn);
       renderFloatingCTA(counts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
@@ -26532,7 +26871,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
   let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
   let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap';
+  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-subcat-pill';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {

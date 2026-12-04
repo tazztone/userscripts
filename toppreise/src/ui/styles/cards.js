@@ -249,4 +249,45 @@ export const STYLES_CARDS = `
     max-width: calc(100% - 34px) !important;
     min-width: 0 !important;
   }
+  /* ─── CATEGORY GROUPING HEADERS & COLLAPSE ─── */
+  .tp-cat-group-header {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    margin: 12px 0 6px 0 !important;
+    padding: 7px 12px !important;
+    border-radius: var(--tp-r-md, 8px) !important;
+    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.14)) !important;
+    background: rgba(15, 23, 42, 0.045) !important;
+    color: var(--tp-txt, #0f172a) !important;
+    font: 700 12.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    text-align: left !important;
+    cursor: pointer !important;
+    transition: background 0.15s ease, border-color 0.15s ease !important;
+  }
+  .tp-cat-group-header:hover {
+    background: rgba(15, 23, 42, 0.08) !important;
+    border-color: rgba(15, 23, 42, 0.24) !important;
+  }
+  .tp-cat-group-header:focus-visible {
+    outline: 2px solid var(--tp-focus, #3b82f6) !important;
+    outline-offset: 2px !important;
+  }
+  .tp-cat-group-header.tp-cat-group-collapsed {
+    opacity: 0.78 !important;
+  }
+  .tp-cat-collapsed {
+    display: none !important;
+  }
+  .tp-cat-subcat-pill {
+    padding: 0 6px !important;
+    border-radius: 999px !important;
+    background: rgba(148, 163, 184, 0.14) !important;
+    border: 1px solid rgba(148, 163, 184, 0.28) !important;
+    color: var(--tp-mut, #64748b) !important;
+    font-weight: 500 !important;
+  }
 `;

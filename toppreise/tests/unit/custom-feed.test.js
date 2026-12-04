@@ -13,7 +13,7 @@ import {
   mergeFetchedCards
 } from '../../src/domain/custom-feed.js';
 import { refreshCustomFeed, loadMoreCustomFeed, hasMoreCustomFeedPages, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
-import { indexCategoryData } from '../../src/features/category-tree-model.js';
+import { indexCategoryData, extractCategorySlugFromUrl, resolveCardCategory } from '../../src/features/category-tree-model.js';
 import { clearSightings, classifySighting } from '../../src/state/sightings.js';
 
 test('buildProduktsucheUrl: encodes sfh with literal %2b (never double-encoded %252b)', () => {
@@ -378,4 +378,44 @@ test('loadMoreCustomFeed appends next pages, deduplicates, prunes lazyDialog tem
     globalThis.DOMParser = prevDOMParser;
     clearSightings();
   }
+});
+
+test('category-tree-model: bySlug, rootId/rootTitle, DE/EN/FR slugs and humanized fallback', () => {
+  const tree = indexCategoryData([
+    {
+      id: 'c1316',
+      parentID: 'root',
+      title: 'Foto & Video',
+      url: '/produktsuche/Foto-Video-c1316',
+      children: [
+        { id: 'c2901', parentID: 'c1316', title: 'Drohnen', url: '/produktsuche/Drohnen-c2901' }
+      ]
+    },
+    {
+      id: 'c653',
+      parentID: 'root',
+      title: 'HiFi & Audio',
+      url: '/produktsuche/HiFi-Audio-c653',
+      children: [
+        { id: 'c3308', parentID: 'c653', title: 'Over-/On-Ear Kopfhörer', url: '/produktsuche/Over-On-Ear-Kopfhoerer-c3308' }
+      ]
+    }
+  ]);
+
+  assert.equal(extractCategorySlugFromUrl('/preisvergleich/Drohnen/ANTIGRAVITY-p1'), 'Drohnen');
+  assert.equal(extractCategorySlugFromUrl('/price-comparison/Over-On-Ear-Kopfhoerer/Beats-p2'), 'Over-On-Ear-Kopfhoerer');
+  assert.equal(extractCategorySlugFromUrl('/comparaison-prix/Drohnen/DJI-p3'), 'Drohnen');
+
+  const hit = resolveCardCategory('/preisvergleich/Drohnen/ANTIGRAVITY-p1', tree);
+  assert.equal(hit.rootId, 'c1316');
+  assert.equal(hit.rootTitle, 'Foto & Video');
+  assert.equal(hit.subcatTitle, 'Drohnen');
+
+  const fallback = resolveCardCategory('/preisvergleich/Unknown-Gadgets/Foo-p9', tree);
+  assert.equal(fallback.rootTitle, 'Unknown Gadgets');
+  assert.equal(fallback.subcatTitle, 'Unknown Gadgets');
+
+  const none = resolveCardCategory('/other/page', tree);
+  assert.equal(none.rootId, '__other__');
+  assert.equal(none.rootTitle, 'Sonstige');
 });

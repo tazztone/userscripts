@@ -405,6 +405,14 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
             paintCycleButtons(bar, 'VORTIEF_MODE');
             break;
           }
+          case 'CATEGORY_GROUP_ACTIVE': {
+            const catBtn = bar.querySelector('#tp-bar-cat-group-btn');
+            if (catBtn) {
+              catBtn.classList.toggle('tp-bestpreise-active', val === true);
+              catBtn.setAttribute('aria-pressed', String(val === true));
+            }
+            break;
+          }
           case 'OUTLIER_REJECTION_ENABLED': {
             syncMiniToggle(bar.querySelector('#tp-bar-outlier-toggle'), val !== false, 'Ausreisser-Filter');
             const dim = val === false;

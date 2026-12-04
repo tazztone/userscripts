@@ -49,6 +49,7 @@ export const SETTING_SCHEMA = {
   CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
   CUSTOM_FEED_PROFILES: { type: 'json_array', default: [] },
   CUSTOM_FEED_ACTIVE_ID: { type: 'string', default: 'default' },
+  CATEGORY_GROUP_ACTIVE: { type: 'bool', default: false },
   BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
   BESTPREISE_HIDE_UNCHECKED: { type: 'bool', default: false },
   BESTPREISE_INCLUDE_VORTIEF: { type: 'bool', default: true },
@@ -130,6 +131,7 @@ export const PAGE_SCOPED_KEYS = Object.freeze(new Set([
   'BESTPREISE_MODE_ACTIVE',
   'BESTPREISE_HIDE_UNCHECKED',
   'BESTPREISE_INCLUDE_VORTIEF',
+  'CATEGORY_GROUP_ACTIVE',
   'SORT_BY_OFFERS'
 ]));
 
@@ -155,7 +157,7 @@ export const RESET_GROUPS = Object.freeze({
   },
   deals: {
     label: 'Sortieren',
-    keys: ['BESTPREISE_MODE_ACTIVE', 'SORT_BY_OFFERS', 'BESTPREISE_HIDE_UNCHECKED', 'BESTPREISE_INCLUDE_VORTIEF']
+    keys: ['BESTPREISE_MODE_ACTIVE', 'CATEGORY_GROUP_ACTIVE', 'SORT_BY_OFFERS', 'BESTPREISE_HIDE_UNCHECKED', 'BESTPREISE_INCLUDE_VORTIEF']
   },
   filter: {
     label: 'Filter',

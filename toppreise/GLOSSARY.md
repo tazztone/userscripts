@@ -116,4 +116,8 @@ Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: markiert neu e
 **Top-Treffer**:
 Produkt im eigenen Feed, das gleichzeitig sowohl unter `sehr niedrig` (`pr~2`) als auch unter `bisher tiefster` (`pr~4`) erscheint (`💎 Top-Treffer`).
 
+**Kategorie-Gruppierung**:
+Orthogonaler Toolbar-Schalter (`📂 Kategorien`) auf `Mein Feed`, `/neue-toppreise` und mehrkategorischen `/produktsuche`-Seiten: gruppiert Angebote unter einklappbaren Hauptkategorie-Headern (sortiert nach bestem Deal je Gruppe) unter Beibehaltung der aktiven Sortierung (`💎` / `🕒`) innerhalb jeder Gruppe und zeigt die Unterkategorie als kompakte Pill auf der Karte.
+
+
 

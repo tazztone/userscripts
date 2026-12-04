@@ -379,7 +379,8 @@ export const STYLES_CHROME = `
     min-width: 0 !important;
   }
   .tp-group-view, .tp-group-deals {
-    flex: 0 0 auto !important;
+    flex: 0 1 auto !important;
+    max-width: 100% !important;
   }
   .tp-group-deals {
     margin-left: auto !important;

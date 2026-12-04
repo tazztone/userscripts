@@ -169,26 +169,47 @@ export function indexCategoryData(categories) {
     for (const item of categories) visit(item, String(item.parentID || '').trim());
   }
 
-  // Build breadcrumbs for search
+  // Build breadcrumbs, rootId/rootTitle, and bySlug index
+  const bySlug = new Map();
+  const slugFromNodeUrl = url => {
+    if (!url || typeof url !== 'string') return '';
+    const clean = url.split(/[?#]/)[0];
+    const parts = clean.split('/').filter(Boolean);
+    if (!parts.length) return '';
+    return parts[parts.length - 1].replace(/-c\d+$/i, '').toLowerCase();
+  };
+
   for (const node of allNodes) {
     const parts = [node.title];
     const visited = new Set([node.id]);
     let curr = node;
+    let rootNode = node;
     let depth = 0;
     while (curr && curr.parentID && curr.parentID !== 'root' && curr.parentID !== 'start' && depth++ < 32) {
       const p = byId.get(curr.parentID);
       if (p && p.title && !visited.has(p.id)) {
         visited.add(p.id);
         parts.unshift(p.title);
+        rootNode = p;
         curr = p;
       } else {
         break;
       }
     }
     node.breadcrumb = parts.join(' › ');
+    node.depth = parts.length;
+    node.rootId = rootNode.id;
+    node.rootTitle = rootNode.title || node.title;
+    const slug = slugFromNodeUrl(node.url);
+    if (slug) {
+      const prev = bySlug.get(slug);
+      if (!prev || node.depth >= (prev.depth || 0)) {
+        bySlug.set(slug, node);
+      }
+    }
   }
 
-  return { byId, childrenOf, allNodes };
+  return { byId, childrenOf, allNodes, bySlug };
 }
 
 function findCategoryNode(tree, rawId) {
@@ -332,8 +353,66 @@ export function getDoc(doc = null) {
 let treeIndex = null;
 let treeLoadingPromise = null;
 
-export function getCachedCategoryTree() {
-  return treeIndex && treeIndex.byId && treeIndex.byId.size > 0 ? treeIndex : null;
+export function getCachedCategoryTree(doc = null) {
+  if (treeIndex && treeIndex.byId && treeIndex.byId.size > 0) return treeIndex;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const activeDoc = getDoc(doc);
+      const lang = activeDoc?.querySelector?.('.Plugin_CategoryMenu')?.getAttribute?.('data-lang') || 'de';
+      const langs = lang === 'de' ? ['de'] : [lang, 'de'];
+      for (const l of langs) {
+        const raw = localStorage.getItem(`c_cm_data_${l}`);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          treeIndex = indexCategoryData(parsed);
+          return treeIndex;
+        }
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export function extractCategorySlugFromUrl(href) {
+  if (!href || typeof href !== 'string') return '';
+  const m = href.match(/\/(?:preisvergleich|price-comparison|comparaison-prix)\/([^/?#]+)\//i);
+  return m ? m[1] : '';
+}
+
+export function resolveCardCategory(urlOrCard, tree = getCachedCategoryTree()) {
+  let href = '';
+  if (typeof urlOrCard === 'string') {
+    href = urlOrCard;
+  } else if (urlOrCard) {
+    href =
+      urlOrCard.getAttribute?.('data-link') ||
+      urlOrCard.dataset?.link ||
+      urlOrCard.querySelector?.('a[href*="/preisvergleich/"], a[href*="/price-comparison/"], a[href*="/comparaison-prix/"]')?.getAttribute?.('href') ||
+      '';
+  }
+  const slug = extractCategorySlugFromUrl(href);
+  if (!slug) {
+    return { rootId: '__other__', rootTitle: 'Sonstige', subcatId: '', subcatTitle: '', slug: '' };
+  }
+  const node = tree?.bySlug?.get(slug.toLowerCase()) || null;
+  if (node) {
+    return {
+      rootId: node.rootId || node.id,
+      rootTitle: node.rootTitle || node.title,
+      subcatId: node.id,
+      subcatTitle: node.title,
+      slug
+    };
+  }
+  const humanized = slug.replace(/-/g, ' ');
+  return {
+    rootId: `slug:${slug.toLowerCase()}`,
+    rootTitle: humanized,
+    subcatId: '',
+    subcatTitle: humanized,
+    slug
+  };
 }
 
 export function getAncestorsWithIgnored(tree, ignoredIds) {
