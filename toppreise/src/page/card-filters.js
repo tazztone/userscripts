@@ -7,7 +7,6 @@
 import { CONFIG } from '../state/config.js';
 import { extractCanonicalPrice, parsePrice, computeSavingsChf } from '../domain/price.js';
 import { hasUsablePriceStats, lruSet } from '../scanner/cache.js';
-import { classifySighting } from '../state/sightings.js';
 import { isShippingPriceActive } from './adapter.js';
 import {
   getCardDealerRows,
@@ -92,9 +91,8 @@ export function applyCardFilters(cd, termsList, minOffers, pageHasOffers) {
   const minS = CONFIG.FILTER_SAVINGS_MIN || 0;
   const savings = cd.savingsChf ?? computeSavingsChf(cd.cardPrice, getCardEffectiveDiscount(cd));
   const isBelowMinSavings = CONFIG.FILTER_SAVINGS_ENABLED && isVerified && minS > 0 && savings < minS;
-  const isSeen = CONFIG.FILTER_SEEN_ENABLED ? classifySighting(cd.pid, cd.cardPrice) === 'seen' : false;
   const isDealerLoser = false;
-  return { isNeg, isLowOffers, isBelowMinDiscount, isOutOfPriceRange, isBelowMinSavings, isVortiefExcluded, isUnchecked, isSeen, isDealerLoser };
+  return { isNeg, isLowOffers, isBelowMinDiscount, isOutOfPriceRange, isBelowMinSavings, isVortiefExcluded, isUnchecked, isDealerLoser };
 }
 
 export function dealerLoserFor(card, activeStores) {
@@ -134,7 +132,6 @@ export const FILTER_CAUSE_DEFS = [
   { flag: 'isBelowMinSavings', modeKey: 'FILTER_SAVINGS_MODE', enableKey: 'FILTER_SAVINGS_ENABLED', scanExempt: true },
   { flag: 'isUnchecked', modeKey: 'HIDE_UNCHECKED_MODE', enableKey: 'BESTPREISE_HIDE_UNCHECKED', scanExempt: true },
   { flag: 'isVortiefExcluded', modeKey: 'VORTIEF_MODE', enableKey: 'BESTPREISE_INCLUDE_VORTIEF', scanExempt: false, resetVal: true },
-  { flag: 'isSeen', modeKey: 'FILTER_SEEN_MODE', enableKey: 'FILTER_SEEN_ENABLED', scanExempt: false },
 ];
 
 export function isCardFilteredOut(card, filters = null, opts = null) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { isCustomFeedPage, getPageProfileType, getPageProfileLabel } from '../../src/page/adapter.js';
 import { getFeedProfiles, getActiveFeedProfile, markPendingCustomFeed, isPendingCustomFeedFresh, clearPendingCustomFeed, computeVisibleFeedCounts, markIntentionalCustomFeedExit, consumeIntentionalCustomFeedExit } from '../../src/ui/custom-feed-view.js';
-import { recordFeedSightings, markSightingsSeen, clearSightings } from '../../src/state/sightings.js';
+import { recordFeedSightings, setSessionStartedAt, clearSightings } from '../../src/state/sightings.js';
 import { hydrateImportedImages } from '../../src/page/sanitize.js';
 
 test('adapter: detects /produktsuche#tp-feed as custom-feed profile', () => {
@@ -94,14 +94,16 @@ test('hydrateImportedImages: promotes safe data-src/data-srcset, preserves data-
 test('computeVisibleFeedCounts: counts only visible cards, tracks filtered count and visiblePids', () => {
   clearSightings();
   const t0 = Date.now() - 10_000;
+  setSessionStartedAt(t0 + 500);
   recordFeedSightings([
-    { pid: '101', price: 100, sources: ['2'] },
-    { pid: '102', price: 200, sources: ['2'] },
-    { pid: '103', price: 300, sources: ['2'] },
-    { pid: '104', price: 400, sources: ['2'] }
+    { pid: '102', price: 200, sources: ['2'] }, // pre-session known
+    { pid: '103', price: 300, sources: ['2'] }
   ], t0, 's');
-  markSightingsSeen(['102'], t0 + 1000);
-  recordFeedSightings([{ pid: '103', price: 250, sources: ['2'] }], t0 + 2000, 's');
+  recordFeedSightings([
+    { pid: '101', price: 100, sources: ['2'] }, // fresh this session
+    { pid: '104', price: 400, sources: ['2'] }  // filtered out
+  ], t0 + 1000, 's');
+  recordFeedSightings([{ pid: '103', price: 250, sources: ['2'] }], t0 + 2000, 's'); // dropped this session
 
   const makeCard = (pid, filtered = false) => ({
     dataset: { entityId: pid },
@@ -112,7 +114,7 @@ test('computeVisibleFeedCounts: counts only visible cards, tracks filtered count
   });
   const cards = [
     makeCard('101', false), // fresh
-    makeCard('102', false), // seen
+    makeCard('102', false), // known
     makeCard('103', false), // dropped
     makeCard('104', true)   // filtered out
   ];
@@ -131,10 +133,10 @@ test('computeVisibleFeedCounts: counts only visible cards, tracks filtered count
   const counts = computeVisibleFeedCounts(listRoot, snap);
   assert.equal(counts.fresh, 1);
   assert.equal(counts.dropped, 1);
-  assert.equal(counts.seen, 1);
   assert.equal(counts.filtered, 1);
   assert.equal(counts.visible, 3);
   assert.deepEqual(counts.visiblePids, ['101', '102', '103']);
+  setSessionStartedAt(Date.now());
   clearSightings();
 });
 

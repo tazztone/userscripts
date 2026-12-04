@@ -192,21 +192,7 @@ export const STYLES_CUSTOM_FEED = `
     font-weight: 600 !important;
   }
 
-  /* ─── SECTION SEPARATOR & SIGHTING CARD BADGES ─── */
-  .tp-custom-feed-sep {
-    flex: 0 0 100% !important;
-    width: 100% !important;
-    margin: 14px 0 8px 0 !important;
-    padding: 8px 12px !important;
-    border-radius: var(--tp-r-md, 8px) !important;
-    background: rgba(15, 23, 42, 0.04) !important;
-    border: 1px dashed rgba(15, 23, 42, 0.18) !important;
-    color: var(--tp-mut, #64748b) !important;
-    font: 600 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-  }
+  /* ─── SIGHTING CARD BADGES ─── */
   .tp-sighting-badge-wrap {
     flex: 0 0 100% !important;
     width: 100% !important;
@@ -239,7 +225,7 @@ export const STYLES_CUSTOM_FEED = `
     border-radius: 999px !important;
     font-weight: 700 !important;
   }
-  .tp-sighting-seen {
+  .tp-sighting-verified {
     background: transparent !important;
     border: none !important;
     padding: 0 !important;
@@ -253,38 +239,6 @@ export const STYLES_CUSTOM_FEED = `
     padding: 1px 6px !important;
     border-radius: 999px !important;
     font-weight: 600 !important;
-  }
-  .tp-sighting-mark-btn {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    margin: 0 !important;
-    padding: 1px 6px !important;
-    border-radius: 999px !important;
-    border: 1px solid rgba(15, 23, 42, 0.18) !important;
-    background: rgba(15, 23, 42, 0.05) !important;
-    color: var(--tp-txt-dim, #334155) !important;
-    font: 700 10.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
-    cursor: pointer !important;
-    vertical-align: middle !important;
-    opacity: 0 !important;
-    transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
-  }
-  :is(.Plugin_Product, .mixedBrowsingList, .mixedBrowsingListProduct):is(:hover, :focus-within) .tp-sighting-mark-btn,
-  .tp-sighting-mark-btn:hover,
-  .tp-sighting-mark-btn:focus-visible {
-    opacity: 0.9 !important;
-  }
-  .tp-sighting-mark-btn:hover {
-    opacity: 1 !important;
-    background: rgba(16, 185, 129, 0.16) !important;
-    border-color: #047857 !important;
-    color: #047857 !important;
-  }
-  @media (hover: none), (pointer: coarse) {
-    .tp-sighting-mark-btn {
-      opacity: 0.55 !important;
-    }
   }
 
   /* ─── CONFIGURATOR DIALOG (LIGHT SUITE LOOK) ─── */

@@ -66,7 +66,6 @@ export const FILTER_CYCLE = Object.freeze({
   FILTER_SAVINGS_MODE: { enable: 'FILTER_SAVINGS_ENABLED', on: true },
   HIDE_UNCHECKED_MODE: { enable: 'BESTPREISE_HIDE_UNCHECKED', on: true },
   VORTIEF_MODE: { enable: 'BESTPREISE_INCLUDE_VORTIEF', on: false },
-  FILTER_SEEN_MODE: { enable: 'FILTER_SEEN_ENABLED', on: true },
 });
 export const cycleStateOf = modeKey => {
   const pair = FILTER_CYCLE[modeKey];
@@ -133,9 +132,7 @@ export function getActiveProfileType() {
 const defaultCustomFeedProfile = seed => ({
   ...seed,
   BESTPREISE_MODE_ACTIVE: true,
-  HEATMAP_ENABLED: true,
-  FILTER_SEEN_ENABLED: true,
-  FILTER_SEEN_MODE: 'dim'
+  HEATMAP_ENABLED: true
 });
 
 export function initPageProfiles(forceType = null) {

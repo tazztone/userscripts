@@ -18,7 +18,7 @@ import { getCardSortableUnit } from '../../page/sort.js';
 import { openTabUrl } from '../../utils/common.js';
 import { isShippingPriceActive, isCustomFeedPage, isNeueToppreisePage, scheduleProcessListings, triggerProcessListings } from '../../page/adapter.js';
 import { scanState } from '../../state/store.js';
-import { getSighting, classifySighting, markSightingsSeen, formatRelativeAge } from '../../state/sightings.js';
+import { getSighting, classifySighting, formatRelativeAge } from '../../state/sightings.js';
 import { startBatchCheck } from '../floating-cta.js';
 import { setTextIfChanged, setTitleIfChanged } from './dom-helpers.js';
 import { renderHeat, renderFilterVerdict } from './deal-badge.js';
@@ -311,27 +311,26 @@ function renderSightingBadge(ctx) {
   const isDouble = card.dataset?.tpFeedDoubleHit === '1';
   const verified = hasUsablePriceStats(stats);
   const showDouble = isDouble && !verified;
-  if (!rec && !showDouble) {
+  const verifiedAt = rec?.verifiedAt || (verified ? (stats?.time || 0) : 0);
+  if (!rec && !showDouble && !verifiedAt) {
     existing?.remove();
     return;
   }
   const st = rec ? classifySighting(pid, cardPrice) : 'untracked';
   const parts = [];
   if (st === 'new') {
-    const age = formatRelativeAge(rec.firstSeen);
-    parts.push(`<span class="tp-sighting-badge tp-sighting-new">● Neu${age ? ' · ' + age : ''}</span>`);
+    parts.push('<span class="tp-sighting-badge tp-sighting-new">● Neu</span>');
   } else if (st === 'dropped') {
     const prevStr = rec.prevPrice > 0 ? `CHF ${rec.prevPrice.toFixed(2)}` : '';
     const curStr = cardPrice > 0 ? `CHF ${cardPrice.toFixed(2)}` : '';
     parts.push(`<span class="tp-sighting-badge tp-sighting-dropped">📉 ${prevStr && curStr ? `${prevStr} → ${curStr}` : 'Weiter gefallen'}</span>`);
-  } else if (st === 'seen') {
-    parts.push(`<span class="tp-sighting-badge tp-sighting-seen">Gesehen</span>`);
   }
   if (showDouble) {
-    parts.push(`<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis (ungeprüft)">💎 Top-Treffer</span>`);
+    parts.push('<span class="tp-sighting-badge tp-sighting-double" title="Sehr niedrig + Bisher tiefster Preis (ungeprüft)">💎 Top-Treffer</span>');
   }
-  if (st === 'new' || st === 'dropped') {
-    parts.push(`<button type="button" class="tp-sighting-mark-btn" data-tp-mark-pid="${pid}" title="Als gesehen markieren" aria-label="Als gesehen markieren">✓</button>`);
+  if (verifiedAt > 0) {
+    const age = formatRelativeAge(verifiedAt);
+    parts.push(`<span class="tp-sighting-badge tp-sighting-verified" title="Zuletzt preisgeprüft">✓ Geprüft${age ? ' ' + age : ''}</span>`);
   }
   const html = parts.join('');
   if (!html) {
@@ -353,18 +352,6 @@ function renderSightingBadge(ctx) {
         card.insertBefore(wrap, card.firstChild);
       }
     }
-  }
-  if (!wrap.dataset.tpSightingBound) {
-    wrap.dataset.tpSightingBound = '1';
-    wrap.addEventListener('click', e => {
-      const btn = e.target?.closest?.('.tp-sighting-mark-btn');
-      const targetPid = btn?.getAttribute?.('data-tp-mark-pid');
-      if (!targetPid) return;
-      e.preventDefault();
-      e.stopPropagation();
-      markSightingsSeen([targetPid]);
-      triggerProcessListings();
-    });
   }
   if (wrap._tpLastHtml !== html) {
     wrap._tpLastHtml = html;

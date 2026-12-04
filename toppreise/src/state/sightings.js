@@ -1,6 +1,6 @@
 /**
- * Chronological Deal Sightings Ledger
- * Tracks firstSeen, lastSeen, price drops, and user-acknowledged seenAt per productId.
+ * Chronological Deal Sightings & Verification Ledger
+ * Tracks firstSeen, lastSeen, price drops, and price verification timestamps per productId.
  * Synchronous RAM Map backed asynchronously by IndexedDB (fallback: localStorage).
  */
 
@@ -16,6 +16,15 @@ export const sightingsMap = new Map();
 let sightingsHydrated = false;
 let sightingsChangeListener = null;
 let sightingsChannel = null;
+let sessionStartedAt = Date.now();
+
+export function getSessionStartedAt() {
+  return sessionStartedAt;
+}
+
+export function setSessionStartedAt(ts) {
+  sessionStartedAt = Number.isFinite(ts) && ts > 0 ? ts : Date.now();
+}
 
 function getSightingsChannel() {
   if (sightingsChannel) return sightingsChannel;
@@ -111,23 +120,27 @@ export function getSighting(pid) {
   return sightingsMap.get(String(pid)) || null;
 }
 
-export function classifySighting(pid, currentPrice = 0) {
+export function classifySighting(pid, currentPrice = 0, sessionStart = sessionStartedAt) {
   const rec = getSighting(pid);
   if (!rec) return 'untracked';
-  const latestEvent = Math.max(rec.firstSeen || 0, rec.lastDropAt || 0);
-  if (rec.seenAt > 0 && rec.seenAt >= latestEvent) return 'seen';
-  if (rec.lastDropAt > 0 && rec.prevPrice > 0 && (currentPrice <= 0 || currentPrice < rec.prevPrice - 0.005)) {
+  if (
+    rec.lastDropAt >= sessionStart &&
+    rec.prevPrice > 0 &&
+    (currentPrice <= 0 || currentPrice < rec.prevPrice - 0.005)
+  ) {
     return 'dropped';
   }
-  return 'new';
+  if ((rec.firstSeen || 0) >= sessionStart) {
+    return 'new';
+  }
+  return 'known';
 }
 
 export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') {
   let freshCount = 0;
   let droppedCount = 0;
-  let seenCount = 0;
   if (!Array.isArray(entries) || !entries.length) {
-    return { freshCount, droppedCount, seenCount };
+    return { freshCount, droppedCount };
   }
   const changed = [];
   for (const item of entries) {
@@ -145,8 +158,8 @@ export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') 
         firstPrice: price,
         lastPrice: price,
         minPrice: price,
-        seenAt: 0,
-        seenPrice: 0,
+        verifiedAt: 0,
+        verifiedPrice: 0,
         priceBasis: entryBasis,
         lastDropAt: 0,
         prevPrice: null,
@@ -159,14 +172,13 @@ export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') 
       const mergedSources = Array.from(new Set([...(prev.sources || []), ...incomingSources]));
       const next = { ...prev, lastSeen: now, sources: mergedSources };
       const basisMatches = !entryBasis || !prev.priceBasis || entryBasis === prev.priceBasis;
-      const refCandidates = [prev.seenPrice, prev.minPrice, prev.lastPrice].filter(v => Number(v) > 0);
+      const refCandidates = [prev.verifiedPrice, prev.minPrice, prev.lastPrice].filter(v => Number(v) > 0);
       const refPrice = refCandidates.length ? Math.min(...refCandidates) : 0;
       if (basisMatches && price > 0 && refPrice > 0 && price < refPrice - 0.005) {
-        next.prevPrice = prev.seenPrice > 0 ? prev.seenPrice : prev.lastPrice;
+        next.prevPrice = prev.verifiedPrice > 0 ? prev.verifiedPrice : prev.lastPrice;
         next.lastDropAt = now;
         next.lastPrice = price;
         next.minPrice = prev.minPrice > 0 ? Math.min(prev.minPrice, price) : price;
-        next.seenAt = 0;
         if (entryBasis) next.priceBasis = entryBasis;
         droppedCount++;
       } else {
@@ -177,9 +189,8 @@ export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') 
         }
         const evalPrice = basisMatches ? price : (prev.lastPrice || 0);
         const st = classifySighting(pid, evalPrice);
-        if (st === 'seen') seenCount++;
-        else if (st === 'dropped') droppedCount++;
-        else freshCount++;
+        if (st === 'dropped') droppedCount++;
+        else if (st === 'new') freshCount++;
       }
       sightingsMap.set(pid, next);
       changed.push(next);
@@ -193,37 +204,53 @@ export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') 
     }
     broadcastSightings({ type: 'upsert', records: changed });
   }
-  return { freshCount, droppedCount, seenCount };
+  return { freshCount, droppedCount };
 }
 
-export function markSightingsSeen(pids = null, now = Date.now()) {
-  const targetPids = Array.isArray(pids) ? pids.map(String) : Array.from(sightingsMap.keys());
-  let marked = 0;
-  const changed = [];
-  for (const pid of targetPids) {
-    const rec = sightingsMap.get(pid);
-    if (!rec) continue;
-    const latestEvent = Math.max(rec.firstSeen || 0, rec.lastDropAt || 0);
-    if (rec.seenAt >= latestEvent && rec.seenAt > 0) continue;
-    const next = {
-      ...rec,
-      seenAt: now,
-      seenPrice: rec.lastPrice > 0 ? rec.lastPrice : (rec.seenPrice || rec.minPrice || 0)
+export function recordPriceVerification(pid, price = 0, priceBasis = '', now = Date.now()) {
+  if (!pid) return null;
+  const pidStr = String(pid);
+  const numPrice = Number(price) > 0 ? Number(price) : 0;
+  const entryBasis = String(priceBasis || '');
+  const prev = sightingsMap.get(pidStr);
+  let next;
+  if (!prev) {
+    next = {
+      pid: pidStr,
+      firstSeen: now,
+      lastSeen: now,
+      firstPrice: numPrice,
+      lastPrice: numPrice,
+      minPrice: numPrice,
+      verifiedAt: now,
+      verifiedPrice: numPrice,
+      priceBasis: entryBasis,
+      lastDropAt: 0,
+      prevPrice: null,
+      sources: []
     };
-    sightingsMap.set(pid, next);
-    changed.push(next);
-    marked++;
-  }
-  if (changed.length) {
-    if (isIdbAvailable()) {
-      idbPutBatch(IDB_STORES.SIGHTINGS, changed);
-    } else {
-      writeLsSightings();
+  } else {
+    const basisMatches = !entryBasis || !prev.priceBasis || entryBasis === prev.priceBasis;
+    next = {
+      ...prev,
+      lastSeen: now,
+      verifiedAt: now,
+      verifiedPrice: numPrice > 0 ? numPrice : (prev.verifiedPrice || prev.lastPrice || 0)
+    };
+    if (basisMatches && numPrice > 0) {
+      next.lastPrice = numPrice;
+      if (!next.minPrice || numPrice < next.minPrice) next.minPrice = numPrice;
+      if (!prev.priceBasis && entryBasis) next.priceBasis = entryBasis;
     }
-    broadcastSightings({ type: 'upsert', records: changed });
-    try { sightingsChangeListener?.(); } catch {}
   }
-  return marked;
+  sightingsMap.set(pidStr, next);
+  if (isIdbAvailable()) {
+    idbPutBatch(IDB_STORES.SIGHTINGS, [next]);
+  } else {
+    writeLsSightings();
+  }
+  broadcastSightings({ type: 'upsert', records: [next] });
+  return next;
 }
 
 export function clearSightings() {

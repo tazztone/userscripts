@@ -47,8 +47,6 @@ export const SETTING_SCHEMA = {
   NEGATIVE_CACHE_HOURS: { type: 'float', default: 2, min: 0.25, max: 24 },
   CACHE_MEMORY_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
   CACHE_DISK_LIMIT: { type: 'int', default: 2000, min: 100, max: 5000 },
-  FILTER_SEEN_ENABLED: { type: 'bool', default: false },
-  FILTER_SEEN_MODE: { type: 'mode', default: 'dim' },
   CUSTOM_FEED_PROFILES: { type: 'json_array', default: [] },
   CUSTOM_FEED_ACTIVE_ID: { type: 'string', default: 'default' },
   BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
@@ -132,8 +130,6 @@ export const PAGE_SCOPED_KEYS = Object.freeze(new Set([
   'BESTPREISE_MODE_ACTIVE',
   'BESTPREISE_HIDE_UNCHECKED',
   'BESTPREISE_INCLUDE_VORTIEF',
-  'FILTER_SEEN_ENABLED',
-  'FILTER_SEEN_MODE',
   'SORT_BY_OFFERS'
 ]));
 
@@ -168,7 +164,7 @@ export const RESET_GROUPS = Object.freeze({
       'FILTERS_ENABLED', 'FILTER_NEG_ENABLED', 'FILTER_MIN_ENABLED', 'FILTER_DEAL_DISCOUNT_ENABLED',
       'FILTER_PRICE_ENABLED', 'FILTER_PRICE_MIN', 'FILTER_PRICE_MAX', 'FILTER_SAVINGS_ENABLED', 'FILTER_SAVINGS_MIN',
       'FILTER_NEG_MODE', 'FILTER_MIN_MODE', 'FILTER_DEAL_DISCOUNT_MODE', 'FILTER_PRICE_MODE', 'FILTER_SAVINGS_MODE',
-      'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE', 'DEALER_MODE', 'FILTER_SEEN_ENABLED', 'FILTER_SEEN_MODE',
+      'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE', 'DEALER_MODE',
       'NEGATIVE_TERMS', 'MIN_OFFERS', 'MIN_DEAL_DISCOUNT'
     ]
   },

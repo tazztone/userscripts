@@ -266,9 +266,9 @@ describe('applyCardFilters split', () => {
       withConfig('BESTPREISE_HIDE_UNCHECKED', false, () =>
         withConfig('BESTPREISE_INCLUDE_VORTIEF', true, fn))));
 
-  it('never removes verified markups and exposes the nine removal causes only', () => {
+  it('never removes verified markups and exposes the eight removal causes only', () => {
     const f = quietFlags(() => applyCardFilters(base({}), [], 0, false));
-    assert.deepEqual(Object.keys(f).sort(), ['isBelowMinDiscount', 'isBelowMinSavings', 'isDealerLoser', 'isLowOffers', 'isNeg', 'isOutOfPriceRange', 'isSeen', 'isUnchecked', 'isVortiefExcluded']);
+    assert.deepEqual(Object.keys(f).sort(), ['isBelowMinDiscount', 'isBelowMinSavings', 'isDealerLoser', 'isLowOffers', 'isNeg', 'isOutOfPriceRange', 'isUnchecked', 'isVortiefExcluded']);
   });
 
   it('excludes at-low fallback instead when Fallback-Tiefs are off', () => {
@@ -379,10 +379,10 @@ describe('isCardFilteredOut forScan', () => {
     });
   });
 
-  it('defines 9 standard filter causes with reset mapping', () => {
-    assert.equal(FILTER_CAUSE_DEFS.length, 9);
+  it('defines 8 standard filter causes with reset mapping', () => {
+    assert.equal(FILTER_CAUSE_DEFS.length, 8);
     const keys = FILTER_CAUSE_DEFS.map(d => d.flag);
-    assert.deepStrictEqual(keys, ['isNeg', 'isLowOffers', 'isDealerLoser', 'isBelowMinDiscount', 'isOutOfPriceRange', 'isBelowMinSavings', 'isUnchecked', 'isVortiefExcluded', 'isSeen']);
+    assert.deepStrictEqual(keys, ['isNeg', 'isLowOffers', 'isDealerLoser', 'isBelowMinDiscount', 'isOutOfPriceRange', 'isBelowMinSavings', 'isUnchecked', 'isVortiefExcluded']);
     const priceDef = FILTER_CAUSE_DEFS.find(d => d.flag === 'isOutOfPriceRange');
     assert.equal(priceDef.enableKey, 'FILTER_PRICE_ENABLED');
     const savingsDef = FILTER_CAUSE_DEFS.find(d => d.flag === 'isBelowMinSavings');

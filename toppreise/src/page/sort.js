@@ -13,8 +13,7 @@ import {
 } from './cards.js';
 import { getDisplayDelta } from '../domain/deal-score.js';
 import { hasUsablePriceStats } from '../scanner/cache.js';
-import { isCustomFeedPage } from './adapter.js';
-import { getSighting, classifySighting } from '../state/sightings.js';
+import { getSighting } from '../state/sightings.js';
 
 // Original placement (no synthetic ids on host parents): item → {parent, placeholder}.
 // The placeholder comment marks the exact pre-sort position; restore inserts
@@ -77,17 +76,11 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
                              CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
                              CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                              (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
-  const isCustomFeedSplit = isCustomFeedPage();
-  const isSortEngineActive = isCustomSortActive || isCustomFeedSplit;
+  const isSortEngineActive = isCustomSortActive;
 
   if (isSortEngineActive) {
     // Ordering needs 2+ visible cards; restore below must run regardless.
-    if (list.length <= 1) {
-      if (isCustomFeedSplit && typeof document?.getElementById === 'function') {
-        document.getElementById('tp-custom-feed-seen-sep')?.remove();
-      }
-      return;
-    }
+    if (list.length <= 1) return;
   } else {
     // Restore must run even with zero visible cards: getProductCards filters
     // hidden rows, so staging can hide every sorted card at disable time.
@@ -156,37 +149,6 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
     const byCard = cardDataList ? new Map(cardDataList.map(cd => [cd.card, cd])) : null;
     const cdFor = c => byCard?.get(c) || extractCardData(c);
 
-    // Custom feed two-section split: Section 1 = Neu/Gefallen, Section 2 = Gesehen.
-    const customFeedActive = isCustomFeedPage();
-    if (customFeedActive) {
-      let hasSec1 = false;
-      let hasSec2 = false;
-      for (const c of list) {
-        const cd = cdFor(c);
-        const st = classifySighting(cd.pid, cd.cardPrice);
-        const sec = st === 'seen' ? '2' : '1';
-        c.dataset.tpSection = sec;
-        const unit = getCardSortableUnit(c);
-        if (unit) unit.dataset.tpSection = sec;
-        if (!c.classList?.contains('tp-filtered')) {
-          if (sec === '2') hasSec2 = true;
-          else hasSec1 = true;
-        }
-      }
-      let sepEl = primaryRow.querySelector?.('#tp-custom-feed-seen-sep') || null;
-      if (hasSec1 && hasSec2 && typeof document !== 'undefined') {
-        if (!sepEl) {
-          sepEl = document.createElement('div');
-          sepEl.id = 'tp-custom-feed-seen-sep';
-          sepEl.className = 'fillUpSeparator tp-custom-feed-sep';
-          sepEl.textContent = '👁️ Bereits gesehen';
-          primaryRow.appendChild(sepEl);
-        }
-      } else if (sepEl) {
-        sepEl.remove();
-      }
-    }
-
     if (CONFIG.SORT_BY_OFFERS === 'discovered-desc') {
       const scored = list.map(c => {
         const cd = cdFor(c);
@@ -236,14 +198,6 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
         initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
       }));
       scored.sort((a, b) => (CONFIG.SORT_BY_OFFERS === 'desc' ? (b.count - a.count) : (a.count - b.count)) || (a.initialOrder - b.initialOrder));
-      sortedEntries = scored;
-    } else if (isCustomFeedSplit) {
-      const scored = list.map(c => ({
-        card: c,
-        item: getCardSortableUnit(c),
-        initialOrder: parseInt(c.dataset.tpInitialOrder || '0', 10)
-      }));
-      scored.sort((a, b) => a.initialOrder - b.initialOrder);
       sortedEntries = scored;
     }
 

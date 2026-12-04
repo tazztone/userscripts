@@ -13,7 +13,7 @@ import {
   loadCustomFeedSnapshot,
   deleteCustomFeedSnapshot
 } from '../features/custom-feed-fetcher.js';
-import { classifySighting, markSightingsSeen, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
+import { classifySighting, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import { loadNativeCategoryTree } from '../features/category-tree-model.js';
 import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcessListings } from '../page/adapter.js';
@@ -156,11 +156,10 @@ export function ensureNavbarFeedLink() {
 export function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot) {
   let fresh = 0;
   let dropped = 0;
-  let seen = 0;
   let filtered = 0;
   const visiblePids = [];
   if (!listRoot) {
-    return { fresh, dropped, seen, filtered, visible: 0, visiblePids };
+    return { fresh, dropped, filtered, visible: 0, visiblePids };
   }
   const priceByPid = new Map();
   for (const it of snapshot?.items || []) {
@@ -177,12 +176,11 @@ export function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot) {
     const pidStr = String(pid);
     const price = priceByPid.has(pidStr) ? priceByPid.get(pidStr) : (extractCanonicalPrice(card)?.price || 0);
     const st = classifySighting(pidStr, price);
-    if (st === 'seen') seen++;
-    else if (st === 'dropped') dropped++;
-    else fresh++;
+    if (st === 'dropped') dropped++;
+    else if (st === 'new') fresh++;
     visiblePids.push(pidStr);
   }
-  return { fresh, dropped, seen, filtered, visible: visiblePids.length, visiblePids };
+  return { fresh, dropped, filtered, visible: visiblePids.length, visiblePids };
 }
 
 function ensureHeaderSkeleton(header) {
@@ -198,8 +196,7 @@ function ensureHeaderSkeleton(header) {
       <span>·</span>
       <span id="tp-cf-stat-drop" class="tp-cf-stat-drop"></span>
       <span>·</span>
-      <button type="button" class="tp-cf-stat-seen tp-cf-stat-seen-link" id="tp-cf-jump-seen" title="Zu bereits gesehenen Deals scrollen" hidden></button>
-      <span id="tp-cf-stat-seen" class="tp-cf-stat-seen"></span>
+      <span id="tp-cf-stat-total" class="tp-cf-stat-seen"></span>
       <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" title="Durch aktive Filter in der Filterleiste ausgeblendete Deals" hidden></span>
       <span>·</span>
       <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Neuladen" hidden></button>
@@ -207,7 +204,6 @@ function ensureHeaderSkeleton(header) {
     </div>
     <div class="tp-cf-actions">
       <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
-      <button type="button" class="tp-cf-btn" id="tp-cf-mark-seen-btn" title="Alle sichtbaren Deals als gesehen markieren">✓ Sichtbare gesehen</button>
     </div>
   `;
 
@@ -219,9 +215,6 @@ function ensureHeaderSkeleton(header) {
     cancelBatchDealCheck();
     updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
     loadActiveProfileSnapshot();
-  });
-  header.querySelector('#tp-cf-jump-seen')?.addEventListener('click', () => {
-    document.getElementById('tp-custom-feed-seen-sep')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
   header.querySelector('#tp-cf-stale-refresh')?.addEventListener('click', () => {
     triggerCustomFeedRefresh();
@@ -279,16 +272,6 @@ function ensureHeaderSkeleton(header) {
       triggerCustomFeedRefresh();
     }
   });
-  header.querySelector('#tp-cf-mark-seen-btn')?.addEventListener('click', () => {
-    const { visiblePids } = computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot);
-    if (visiblePids.length === 0) {
-      showToast('Keine sichtbaren Deals zum Markieren');
-      return;
-    }
-    const n = markSightingsSeen(visiblePids);
-    triggerProcessListings();
-    showToast(n > 0 ? `✓ ${n} sichtbare Deals als gesehen markiert` : 'Alle sichtbaren Deals sind bereits gesehen');
-  });
 }
 
 export function renderCustomFeedHeader(progress = null) {
@@ -340,23 +323,8 @@ export function renderCustomFeedHeader(progress = null) {
   if (newEl) newEl.textContent = `${counts.fresh} Neu`;
   const dropEl = header.querySelector('#tp-cf-stat-drop');
   if (dropEl) dropEl.textContent = `${counts.dropped} Gefallen`;
-
-  const jumpSeenEl = header.querySelector('#tp-cf-jump-seen');
-  const seenSpanEl = header.querySelector('#tp-cf-stat-seen');
-  const hasUnseen = (counts.fresh + counts.dropped) > 0;
-  if (counts.seen > 0 && hasUnseen) {
-    if (jumpSeenEl) {
-      jumpSeenEl.textContent = `${counts.seen} Gesehen`;
-      jumpSeenEl.hidden = false;
-    }
-    if (seenSpanEl) seenSpanEl.hidden = true;
-  } else {
-    if (jumpSeenEl) jumpSeenEl.hidden = true;
-    if (seenSpanEl) {
-      seenSpanEl.textContent = `${counts.seen} Gesehen`;
-      seenSpanEl.hidden = false;
-    }
-  }
+  const totalEl = header.querySelector('#tp-cf-stat-total');
+  if (totalEl) totalEl.textContent = `${counts.visible} Deals`;
 
   const filteredEl = header.querySelector('#tp-cf-stat-filtered');
   if (filteredEl) {
@@ -395,13 +363,6 @@ export function renderCustomFeedHeader(progress = null) {
     refreshBtnEl.title = fetching
       ? 'Laufenden Feed-Abruf abbrechen'
       : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
-  }
-  const markSeenBtnEl = header.querySelector('#tp-cf-mark-seen-btn');
-  if (markSeenBtnEl) {
-    markSeenBtnEl.disabled = !hasUnseen;
-    markSeenBtnEl.title = hasUnseen
-      ? 'Alle sichtbaren Deals als gesehen markieren'
-      : 'Alle sichtbaren Deals sind bereits gesehen';
   }
 }
 

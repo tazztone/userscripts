@@ -4,7 +4,6 @@
  */
 
 import { CONFIG, updateConfig, updateConfigs, FILTER_CYCLE, cycleStateOf, paintCycleModeButton } from '../state/config.js';
-import { isCustomFeedPage } from '../page/adapter.js';
 import { showToast } from './toast.js';
 import { setTextIfChanged } from './badges.js';
 import { paintCycleButton, syncMiniToggle } from './mini-toggle.js';
@@ -17,7 +16,6 @@ const CYCLE_TOASTS = {
   FILTER_SAVINGS_MODE: { dim: '💰 Min-Ersparnis: Dimmen', hide: '💰 Min-Ersparnis: Verbergen', highlight: '💰 Min-Ersparnis: Hervorheben', off: '💰 Min-Ersparnis: Normal' },
   HIDE_UNCHECKED_MODE: { dim: '✓ Ungeprüfte: Dimmen', hide: '✓ Ungeprüfte: Verbergen', highlight: '✓ Ungeprüfte: Hervorheben', off: '✓ Ungeprüfte: Normal — alle werden angezeigt' },
   VORTIEF_MODE: { dim: 'Fallback-Tiefs werden gedimmt', hide: 'Fallback-Tiefs ausgeschlossen (Filtergrund)', highlight: 'Fallback-Tiefs werden hervorgehoben', off: 'Fallback-Tiefs eingeschlossen' },
-  FILTER_SEEN_MODE: { dim: '👁️ Gesehen: Dimmen', hide: '👁️ Gesehen: Verbergen', highlight: '👁️ Gesehen: Hervorheben', off: '👁️ Gesehen: Normal' },
 };
 function cycleFilter(modeKey) {
   const pair = FILTER_CYCLE[modeKey];
@@ -107,14 +105,12 @@ export function wireFilterPopover(bar) {
           FILTER_SAVINGS_MODE: 'dim',
           HIDE_UNCHECKED_MODE: 'dim',
           VORTIEF_MODE: 'dim',
-          FILTER_SEEN_MODE: 'dim',
           DEALER_MODE: 'dim',
           FILTER_NEG_ENABLED: false,
           FILTER_MIN_ENABLED: false,
           FILTER_DEAL_DISCOUNT_ENABLED: false,
           FILTER_PRICE_ENABLED: false,
           FILTER_SAVINGS_ENABLED: false,
-          FILTER_SEEN_ENABLED: false,
           BESTPREISE_HIDE_UNCHECKED: false,
           BESTPREISE_INCLUDE_VORTIEF: true,
           MIN_OFFERS: 0,
@@ -251,7 +247,7 @@ export function syncFilterRow(bar, counts, flags) {
     filterBtn.classList.toggle('tp-tool-dim', !isPaused && hiddenTotal === 0 && dimmedTotal === 0 && highlightedTotal === 0);
     const hlText = highlightedTotal > 0 ? ` + Hervorgehoben (${highlightedTotal})` : '';
     const prefix = isPaused ? 'Filter (pausiert)' : 'Filter';
-    filterBtn.title = `${prefix} – Verbergen (${hiddenTotal}) + Gedimmt (${dimmedTotal})${hlText} — Neg:${negHidden} Min:${minHidden} Preis:${priceHidden} Rabatt:${dealDiscHidden} Ersparnis:${savingsHidden} Händler:${dealerHidden} Fallback:${vortiefHidden} Ungeprüft:${uncheckedHiddenCount}${isCustomFeedPage() || seenHidden > 0 ? ` Gesehen:${seenHidden}` : ''}`;
+    filterBtn.title = `${prefix} – Verbergen (${hiddenTotal}) + Gedimmt (${dimmedTotal})${hlText} — Neg:${negHidden} Min:${minHidden} Preis:${priceHidden} Rabatt:${dealDiscHidden} Ersparnis:${savingsHidden} Händler:${dealerHidden} Fallback:${vortiefHidden} Ungeprüft:${uncheckedHiddenCount}`;
   }
   const setRowCount = (name, n, show) => {
     const badge = bar.querySelector(`[data-row-count="${name}"]`);
@@ -266,13 +262,8 @@ export function syncFilterRow(bar, counts, flags) {
   setRowCount('savings', savingsHidden, savingsHidden > 0);
   setRowCount('unchecked', uncheckedHiddenCount, uncheckedHiddenCount > 0);
   setRowCount('vortief', vortiefHidden, vortiefHidden > 0);
-  setRowCount('seen', seenHidden, seenHidden > 0);
   setRowCount('dealer', dealerHidden, dealerHidden > 0);
-  const seenRow = bar.querySelector('[data-filter-row="seen"]');
-  if (seenRow) {
-    seenRow.style.display = (isCustomFeedPage() || seenHidden > 0 || CONFIG.FILTER_SEEN_ENABLED) ? '' : 'none';
-  }
-  for (const key of ['FILTER_NEG_MODE', 'FILTER_MIN_MODE', 'FILTER_PRICE_MODE', 'FILTER_DEAL_DISCOUNT_MODE', 'FILTER_SAVINGS_MODE', 'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE', 'FILTER_SEEN_MODE']) {
+  for (const key of ['FILTER_NEG_MODE', 'FILTER_MIN_MODE', 'FILTER_PRICE_MODE', 'FILTER_DEAL_DISCOUNT_MODE', 'FILTER_SAVINGS_MODE', 'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE']) {
     bar.querySelectorAll(`[data-mode-key="${key}"]`).forEach(btn => paintCycleModeButton(btn, key));
   }
   {

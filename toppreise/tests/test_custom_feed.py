@@ -63,7 +63,7 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert page.locator('#tp-nav-custom-feed').is_visible()
     assert page.locator('#tp-nav-custom-feed').text_content() == '✨ Mein Feed · ✕'
     assert page.locator('#tp-cf-refresh-btn').text_content() == '🔄 Feed laden'
-    assert page.locator('#tp-cf-mark-seen-btn').text_content() == '✓ Sichtbare gesehen'
+    assert page.locator('#tp-cf-mark-seen-btn').count() == 0
     assert page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
     # Mock fetch for Round 1: pr~2 has 701 + 702, pr~4 has 702 (double hit) + 703
@@ -126,44 +126,19 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
         "lazy": False,
     }
 
-    # Mark all seen
-    page.click('#tp-cf-mark-seen-btn')
-    page.wait_for_selector('#tp-custom-feed-list .tp-sighting-seen')
-    assert page.locator('#tp-custom-feed-list .tp-sighting-seen').count() == 3
-
-    # Round 2: 701 unchanged (seen -> Section 2), 702 dropped (Section 1), 704 new (Section 1)
+    # Round 2: 701 unchanged (still Neu in same session), 702 dropped, 704 new; no seen separator
     page.evaluate("() => { window.__tpRound = 2; }")
     page.click('#tp-cf-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"]')
 
     assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"] .tp-sighting-new').count() == 1
     assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"] .tp-sighting-dropped').count() == 1
-    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="701"] .tp-sighting-seen').count() == 1
-    assert page.locator('#tp-custom-feed-seen-sep').count() == 1
-
-    # 2-section split must stay active even when both BESTPREISE_MODE_ACTIVE and SORT_BY_OFFERS are off
-    page.evaluate("""() => {
-        window.ToppreiseSuite.updateConfig('BESTPREISE_MODE_ACTIVE', false);
-        window.ToppreiseSuite.updateConfig('SORT_BY_OFFERS', 'none');
-        window.ToppreiseSuite.processListings();
-    }""")
-    assert page.locator('#tp-custom-feed-seen-sep').count() == 1
-    order_ids = page.evaluate("""() => {
-        const row = document.querySelector('#tp-custom-feed-list .row');
-        return Array.from(row.children).map(el => el.id === 'tp-custom-feed-seen-sep' ? 'SEP' : el.getAttribute('data-entity-id'));
-    }""")
-    assert order_ids.index('704') < order_ids.index('SEP')
-    assert order_ids.index('702') < order_ids.index('SEP')
-    assert order_ids.index('701') > order_ids.index('SEP')
-
-    # Per-card ✓ mark-seen button marks only card 704 seen, moves it below SEP, and updates header counters
-    page.click('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"] .tp-sighting-mark-btn')
-    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"] .tp-sighting-seen').count() == 1
-    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"] .tp-sighting-dropped').count() == 1
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="701"] .tp-sighting-new').count() == 1
+    assert page.locator('#tp-custom-feed-seen-sep').count() == 0
     header_text = page.locator('#tp-custom-feed-header .tp-cf-status').text_content() or ''
-    assert '0 Neu' in header_text
+    assert '2 Neu' in header_text
     assert '1 Gefallen' in header_text
-    assert '2 Gesehen' in header_text
+    assert '3 Deals' in header_text
 
     # Configurator: subcategory quick-search + dealer ID persist through save into URL
     page.evaluate("""() => {
@@ -249,7 +224,7 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_timeout(200)
     assert page.evaluate("() => window.__tpScannedPids.length") == 0
 
-    # Visible-only header counts + (N gefiltert) + visible-only ✓ Sichtbare gesehen
+    # Visible-only header counts + (N gefiltert)
     page.evaluate("""() => {
         window.ToppreiseSuite.updateConfig('FILTER_NEG_ENABLED', true);
         window.ToppreiseSuite.updateConfig('FILTER_NEG_MODE', 'hide');
@@ -258,19 +233,18 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert page.locator('#tp-cf-stat-filtered').is_visible() is True
     assert '(1 gefiltert)' in (page.locator('#tp-cf-stat-filtered').text_content() or '')
     assert '0 Gefallen' in (page.locator('#tp-cf-stat-drop').text_content() or '')
-    # Mark-seen button is disabled when 0 unseen visible cards remain; jump-seen is hidden without Section 1
-    assert page.locator('#tp-cf-mark-seen-btn').is_disabled() is True
-    assert page.locator('#tp-cf-jump-seen').is_visible() is False
-    # Clear filter: hidden dropped card 702 reappears still unseen (not marked by visible-only bulk action)
+    assert '2 Deals' in (page.locator('#tp-cf-stat-total').text_content() or '')
+    # Clear filter: hidden dropped card 702 reappears
     page.evaluate("""() => {
         window.ToppreiseSuite.updateConfig('FILTER_NEG_ENABLED', false);
         window.ToppreiseSuite.updateConfig('NEGATIVE_TERMS', '');
     }""")
     assert page.locator('#tp-cf-stat-filtered').is_visible() is False
     assert '1 Gefallen' in (page.locator('#tp-cf-stat-drop').text_content() or '')
-    assert page.locator('#tp-cf-mark-seen-btn').is_disabled() is False
+    assert '3 Deals' in (page.locator('#tp-cf-stat-total').text_content() or '')
 
-    # Empty floating CTA click on Custom Feed does NOT fetch /produktsuche and toasts already verified
+    # Empty floating CTA click on Custom Feed does NOT fetch /produktsuche and toasts already verified;
+    # verified cards display ✓ Geprüft timestamp badge
     page.evaluate("""() => {
         window.__tpSeenUrls = [];
         for (const pid of ['701', '702', '704']) {
@@ -282,6 +256,7 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
         window.ToppreiseSuite.processListings();
     }""")
     page.wait_for_selector('#tp-floating-check-cta.tp-empty')
+    assert page.locator('#tp-custom-feed-list .tp-sighting-verified').count() == 3
     page.click('#tp-floating-check-btn')
     assert page.evaluate("() => window.ToppreiseSuite.lastToast()") == 'Alle Deals bereits verifiziert'
     assert page.evaluate("() => window.__tpSeenUrls.length") == 0

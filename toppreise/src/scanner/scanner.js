@@ -9,6 +9,7 @@ import { analyzePriceTimeSeries, parsePriceStatsFromHtml, extractCanonicalPrice 
 import { getProductCards, getCardProductId, extractCardData, extractActiveStores, extractOfferCount, scanEligibility } from '../page/cards.js';
 import { dealerLoserFor, applyCardFilters, parseNegativeTerms, scanCandidateState } from '../page/card-filters.js';
 import { isShippingPriceActive, isNeueToppreisePage, triggerProcessListings } from '../page/adapter.js';
+import { recordPriceVerification } from '../state/sightings.js';
 import { CONFIG } from '../state/config.js';
 import { scanState } from '../state/store.js';
 import { setHtmlIfChanged } from '../ui/badges/dom-helpers.js';
@@ -141,6 +142,7 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
         if (analysis && analysis.tiefstpreis > 0) {
           analysis.isShippingPrice = useShipping;
           setCachedPriceStats(productId, analysis, false, undefined, useShipping, gen);
+          recordPriceVerification(productId, currentPrice, useShipping ? 's' : 'p');
           return analysis;
         }
       } else if (!pick.isShipping && useShipping) {
@@ -197,6 +199,7 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
       stats.isShippingPrice = false;
       if (!stats.medianPrice && prev && !prev.unavailable && prev.medianPrice) return prev;
       setCachedPriceStats(productId, stats, false, undefined, false, gen);
+      recordPriceVerification(productId, currentPrice, 'p');
       return stats;
     } else {
       if (!prev || !prev.medianPrice) setCachedPriceStats(productId, null, true, undefined, false, gen);
