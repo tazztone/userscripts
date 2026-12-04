@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.602
+// @version      2.18.603
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3446,7 +3446,9 @@ const STYLES_CUSTOM_FEED = `
   html.tp-custom-feed-active .Plugin_CategoryMainSelectionLeft,
   html.tp-custom-feed-active .Plugin_Breadcrumbs,
   html.tp-custom-feed-active .Plugin_SearchActions,
-  html.tp-custom-feed-active .Plugin_MatchingsCountBrowsing {
+  html.tp-custom-feed-active .Plugin_MatchingsCountBrowsing,
+  #tp-custom-feed-list .Plugin_AddToWishlistButtonTooltip,
+  #tp-custom-feed-list .Plugin_AddToProductComparisonButton {
     display: none !important;
   }
   html.tp-custom-feed-active .f_browsingListContainer {
@@ -22640,13 +22642,19 @@ const SHADOW_MODAL_STYLES = `
     if (!sanitizeImportedNode(dialogNode)) return false;
 
     let formEl = null;
+    const skipHostDialogApi = isCustomFeedPage();
     const dismissDialog = () => {
       activeAlarmDismissers.delete(dismissDialog);
-      if (dialogId && typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
+      if (dialogId && !skipHostDialogApi && typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
         try { window.AbstractDialog_hide(dialogId); } catch {}
       }
       dialogNode.style.display = 'none';
-      dialogNode.classList.remove('show');
+      dialogNode.classList.remove('show', 'in', 'dialog-open');
+      const modal = dialogNode.querySelector(SELECTORS.alarm.modal);
+      if (modal) {
+        modal.classList.remove('show', 'in');
+        modal.style.display = 'none';
+      }
       dialogNode.remove();
       document.removeEventListener('keydown', handleKeydown);
       if (formEl) {
@@ -22710,7 +22718,7 @@ const SHADOW_MODAL_STYLES = `
     }
 
     if (dialogId) {
-      if (typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
+      if (!skipHostDialogApi && typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
         try { window.AbstractDialog_hide(dialogId); } catch {}
       }
       document.getElementById(dialogId)?.remove();
@@ -22720,15 +22728,16 @@ const SHADOW_MODAL_STYLES = `
     document.addEventListener('keydown', handleKeydown);
     const showManualFallback = () => {
       dialogNode.style.display = 'block';
-      dialogNode.classList.add('show');
-      // Bootstrap-style modal wrappers stay display:none until shown.
+      dialogNode.classList.add('dialog-open', 'in', 'show');
+      // Toppreise uses Bootstrap 3 (.in for opacity:1); .show alone stays opacity:0.
       const modal = dialogNode.querySelector(SELECTORS.alarm.modal);
       if (modal) {
-        modal.classList.add('show');
+        modal.classList.add('in', 'show');
         modal.style.display = 'block';
+        if (!modal.style.backgroundColor) modal.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
       }
     };
-    if (dialogId && typeof window !== 'undefined' && typeof window.AbstractDialog_show === 'function') {
+    if (dialogId && !skipHostDialogApi && typeof window !== 'undefined' && typeof window.AbstractDialog_show === 'function') {
       try {
         window.AbstractDialog_show(dialogId);
       } catch {
@@ -22769,8 +22778,13 @@ const SHADOW_MODAL_STYLES = `
     if (inFlightAlarmPids.has(pidKey)) return;
     inFlightAlarmPids.add(pidKey);
     try {
-      // 1. Check if card or nearby DOM already has a native bell anchor
-      const localBell = card?.querySelector?.('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, a[href*="NewInfoMail"]');
+      // 1. Check if card or nearby DOM already has a native bell anchor.
+      // On Custom Feed imported cards, skip native bell click: snapshot CSRF tokens
+      // may be stale and host dialog JS can mutate location.hash / history.
+      const inCustomFeed = isCustomFeedPage() || Boolean(card?.closest?.('#tp-custom-feed-list'));
+      const localBell = !inCustomFeed
+        ? card?.querySelector?.('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, a[href*="NewInfoMail"]')
+        : null;
       if (localBell) {
         localBell.click();
         return;
@@ -25068,6 +25082,25 @@ const SHADOW_MODAL_STYLES = `
       listWrap.id = FEED_LIST_ID;
       listWrap.className = 'standardList list container';
       listWrap.innerHTML = '<div class="row"></div>';
+      // Capture-phase guard on imported cards: route native alarm bells through
+      // fetched dialog flow and block bare href="#" clicks from clobbering #tp-feed.
+      listWrap.addEventListener('click', e => {
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+        if (target.closest('.tp-alarm-cog, .tp-review-search-btn')) return;
+        const alarmLink = target.closest('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, .Plugin_NewInfoMailButton a[href*="NewInfoMail"], .Plugin_NewInfoMailButton a[href*="infomail"]');
+        if (alarmLink) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation?.();
+          const card = alarmLink.closest('.Plugin_Product, .mixedBrowsingListProduct');
+          const pid = getCardProductId(card) || alarmLink.closest('.Plugin_NewInfoMailButton')?.getAttribute('data-prod-id');
+          if (pid) openPriceAlarmForProduct(pid, card);
+          return;
+        }
+        const hashLink = target.closest('a[href="#"], a[href=""]');
+        if (hashLink) e.preventDefault();
+      }, true);
       const header = document.getElementById(FEED_HEADER_ID);
       if (header && header.parentElement === host) {
         header.insertAdjacentElement('afterend', listWrap);
@@ -25996,7 +26029,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.602';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.603';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

@@ -341,3 +341,115 @@ def test_neu_badge_clears_native_price_badges_ribbon(page: Page):
     )
     assert style["bottom"] == "7px"
     assert style["left"] == "38px"
+
+
+def test_custom_feed_alarm_bell_and_hash_links_keep_feed_mounted(page: Page):
+    """Clicking imported native Preisalarm bell or bare href="#" inside #tp-custom-feed-list
+    must open fetched alarm dialog with .in/.show without invoking host AbstractDialog_show
+    or closing Mein Feed (#tp-feed)."""
+    from pathlib import Path
+    fixtures_dir = Path(__file__).parent / "fixtures"
+    btn_html = (fixtures_dir / "mock_new_info_mail_button.html").read_text(encoding="utf-8")
+    form_html = (fixtures_dir / "mock_new_info_mail_form.html").read_text(encoding="utf-8")
+
+    card_797571 = _card_html(
+        "797571",
+        "Beats 360",
+        "199.95",
+        badges="",
+    ).replace(
+        "</div>\n        <div class=\"col\">",
+        "</div>\n        <div class=\"col\">",
+    )
+    # Inject native Plugin_NewInfoMailButton + Wishlist + Comparison widgets inside card
+    card_with_widgets = card_797571.replace(
+        '<div class="priceContainer shippingPrice">',
+        '<div class="Plugin_NewInfoMailButton hoverBox" data-prod-id="797571">'
+        '<a href="/neue-infomail?im_nimf_pid=797571&amp;im_nimf_cks=stale" '
+        'data-ajax-form-url="/plugins/infomails/NewInfoMailForm?im_nimf_pid=797571&amp;im_nimf_cks=stale" '
+        'class="f_showNewInfoMailFormDialog d-inline-block" title="Preisalarm">🔔</a>'
+        '</div>'
+        '<div class="Plugin_AddToWishlistButtonTooltip"><a href="#" class="f_item">Wishlist</a></div>'
+        '<div class="Plugin_AddToProductComparisonButton">Compare</div>'
+        '<div class="priceContainer shippingPrice">',
+    )
+
+    page.evaluate("""([cardHtml, btnHtml, formHtml]) => {
+        document.getElementById('mock-alarm-dialog')?.remove();
+        document.body.setAttribute('data-current_url', '/produktsuche');
+        document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+        if (!document.querySelector('.f_browsingListContainer')) {
+            const wrap = document.createElement('div');
+            wrap.className = 'f_browsingListContainer';
+            const nativeList = document.createElement('div');
+            nativeList.className = 'Plugin_MixedBrowsingList';
+            wrap.appendChild(nativeList);
+            document.body.appendChild(wrap);
+        }
+        window.__tpHostDialogCalls = 0;
+        window.AbstractDialog_show = () => {
+            window.__tpHostDialogCalls++;
+            location.hash = '#native-dialog';
+        };
+        window.AbstractDialog_hide = () => {
+            window.__tpHostDialogCalls++;
+            location.hash = '';
+        };
+        const origFetch = window.fetch;
+        window.fetch = async (url, opts) => {
+            if (typeof url === 'string' && url.includes('/produktsuche')) {
+                return { ok: true, status: 200, text: async () => `<span class="f_hits">1 Treffer</span>${cardHtml}` };
+            }
+            if (typeof url === 'string' && url.includes('/plugins/infomails/NewInfoMailButton')) {
+                return { ok: true, status: 200, text: async () => btnHtml };
+            }
+            if (typeof url === 'string' && url.includes('/plugins/infomails/NewInfoMailForm')) {
+                return { ok: true, status: 200, text: async () => formHtml };
+            }
+            return origFetch(url, opts);
+        };
+        window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+            id: 'default', name: 'Test Feed', ratings: ['2'], categoryMode: 'custom',
+            includeCatIds: ['c200'], pagesPerSource: 1
+        }]);
+        window.ToppreiseSuite.updateConfig('ALARM_ENABLED', true);
+        window.ToppreiseSuite.updateConfig('ALARM_AUTO_SUBMIT', false);
+        location.hash = '#tp-feed';
+        window.ToppreiseSuite.handleRouteTransition();
+    }""", [card_with_widgets, btn_html, form_html])
+
+    page.wait_for_selector('#tp-custom-feed-header')
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="797571"]')
+
+    # Wishlist & Comparison widgets are hidden in Mein Feed list
+    assert page.locator('#tp-custom-feed-list .Plugin_AddToWishlistButtonTooltip').is_visible() is False
+    assert page.locator('#tp-custom-feed-list .Plugin_AddToProductComparisonButton').is_visible() is False
+
+    # Bare href="#" link click inside #tp-custom-feed-list must not exit #tp-feed
+    page.evaluate("""() => {
+        const a = document.createElement('a');
+        a.href = '#';
+        a.id = 'tp-test-hash-link';
+        a.textContent = 'hash';
+        document.querySelector('#tp-custom-feed-list .Plugin_Product').appendChild(a);
+    }""")
+    page.click('#tp-test-hash-link')
+    assert '#tp-feed' in page.url
+    assert page.locator('#tp-custom-feed-header').count() == 1
+
+    # Clicking imported Preisalarm bell opens fetched dialog with .in + .show and keeps #tp-feed
+    page.click('#tp-custom-feed-list .Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog')
+    page.wait_for_selector('.AbstractDialog_NewInfoMailFormDialog .modal.in.show', state='visible')
+    assert '#tp-feed' in page.url
+    assert page.locator('#tp-custom-feed-header').count() == 1
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="797571"]').count() == 1
+    assert page.evaluate("() => window.__tpHostDialogCalls") == 0
+    assert page.locator('.AbstractDialog_NewInfoMailFormDialog input#f_NewInfoMailForm_priceFrom').input_value() == '600.00'
+
+    # Closing dialog via close button keeps #tp-feed intact and never calls AbstractDialog_hide
+    page.evaluate("() => document.querySelector('.AbstractDialog_NewInfoMailFormDialog .AbstractDialog_CloseButton').click()")
+    page.wait_for_selector('.AbstractDialog_NewInfoMailFormDialog', state='detached')
+    assert '#tp-feed' in page.url
+    assert page.locator('#tp-custom-feed-header').count() == 1
+    assert page.evaluate("() => window.__tpHostDialogCalls") == 0

@@ -16,7 +16,9 @@ export const STYLES_CUSTOM_FEED = `
   html.tp-custom-feed-active .Plugin_CategoryMainSelectionLeft,
   html.tp-custom-feed-active .Plugin_Breadcrumbs,
   html.tp-custom-feed-active .Plugin_SearchActions,
-  html.tp-custom-feed-active .Plugin_MatchingsCountBrowsing {
+  html.tp-custom-feed-active .Plugin_MatchingsCountBrowsing,
+  #tp-custom-feed-list .Plugin_AddToWishlistButtonTooltip,
+  #tp-custom-feed-list .Plugin_AddToProductComparisonButton {
     display: none !important;
   }
   html.tp-custom-feed-active .f_browsingListContainer {

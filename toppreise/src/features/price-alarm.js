@@ -10,7 +10,7 @@
 import { CONFIG, setAlarmConfigListener } from '../state/config.js';
 import { openSettingsAt } from '../ui/modal.js';
 import { parsePrice } from '../domain/price.js';
-import { isShippingPriceActive, getPageLang } from '../page/adapter.js';
+import { isShippingPriceActive, getPageLang, isCustomFeedPage } from '../page/adapter.js';
 import { SELECTORS } from '../page/selectors.js';
 import { showToast } from '../ui/toast.js';
 import { fetchWithTimeout } from '../state/net.js';
@@ -404,13 +404,19 @@ export async function openFetchedAlarmDialog(html, batchOpts = null) {
   if (!sanitizeImportedNode(dialogNode)) return false;
 
   let formEl = null;
+  const skipHostDialogApi = isCustomFeedPage();
   const dismissDialog = () => {
     activeAlarmDismissers.delete(dismissDialog);
-    if (dialogId && typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
+    if (dialogId && !skipHostDialogApi && typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
       try { window.AbstractDialog_hide(dialogId); } catch {}
     }
     dialogNode.style.display = 'none';
-    dialogNode.classList.remove('show');
+    dialogNode.classList.remove('show', 'in', 'dialog-open');
+    const modal = dialogNode.querySelector(SELECTORS.alarm.modal);
+    if (modal) {
+      modal.classList.remove('show', 'in');
+      modal.style.display = 'none';
+    }
     dialogNode.remove();
     document.removeEventListener('keydown', handleKeydown);
     if (formEl) {
@@ -474,7 +480,7 @@ export async function openFetchedAlarmDialog(html, batchOpts = null) {
   }
 
   if (dialogId) {
-    if (typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
+    if (!skipHostDialogApi && typeof window !== 'undefined' && typeof window.AbstractDialog_hide === 'function') {
       try { window.AbstractDialog_hide(dialogId); } catch {}
     }
     document.getElementById(dialogId)?.remove();
@@ -484,15 +490,16 @@ export async function openFetchedAlarmDialog(html, batchOpts = null) {
   document.addEventListener('keydown', handleKeydown);
   const showManualFallback = () => {
     dialogNode.style.display = 'block';
-    dialogNode.classList.add('show');
-    // Bootstrap-style modal wrappers stay display:none until shown.
+    dialogNode.classList.add('dialog-open', 'in', 'show');
+    // Toppreise uses Bootstrap 3 (.in for opacity:1); .show alone stays opacity:0.
     const modal = dialogNode.querySelector(SELECTORS.alarm.modal);
     if (modal) {
-      modal.classList.add('show');
+      modal.classList.add('in', 'show');
       modal.style.display = 'block';
+      if (!modal.style.backgroundColor) modal.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
     }
   };
-  if (dialogId && typeof window !== 'undefined' && typeof window.AbstractDialog_show === 'function') {
+  if (dialogId && !skipHostDialogApi && typeof window !== 'undefined' && typeof window.AbstractDialog_show === 'function') {
     try {
       window.AbstractDialog_show(dialogId);
     } catch {
@@ -533,8 +540,13 @@ export async function openPriceAlarmForProduct(pid, card = null) {
   if (inFlightAlarmPids.has(pidKey)) return;
   inFlightAlarmPids.add(pidKey);
   try {
-    // 1. Check if card or nearby DOM already has a native bell anchor
-    const localBell = card?.querySelector?.('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, a[href*="NewInfoMail"]');
+    // 1. Check if card or nearby DOM already has a native bell anchor.
+    // On Custom Feed imported cards, skip native bell click: snapshot CSRF tokens
+    // may be stale and host dialog JS can mutate location.hash / history.
+    const inCustomFeed = isCustomFeedPage() || Boolean(card?.closest?.('#tp-custom-feed-list'));
+    const localBell = !inCustomFeed
+      ? card?.querySelector?.('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, a[href*="NewInfoMail"]')
+      : null;
     if (localBell) {
       localBell.click();
       return;

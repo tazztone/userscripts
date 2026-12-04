@@ -20,6 +20,7 @@ import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcess
 import { getProductCards, getCardProductId } from '../page/cards.js';
 import { extractCanonicalPrice } from '../domain/price.js';
 import { cancelBatchDealCheck } from '../scanner/scanner.js';
+import { openPriceAlarmForProduct } from '../features/price-alarm.js';
 import { CONFIG, updateConfig } from '../state/config.js';
 import { showToast } from './toast.js';
 import { openCustomFeedConfig, closeCustomFeedConfig } from './custom-feed-config.js';
@@ -505,6 +506,25 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
     listWrap.id = FEED_LIST_ID;
     listWrap.className = 'standardList list container';
     listWrap.innerHTML = '<div class="row"></div>';
+    // Capture-phase guard on imported cards: route native alarm bells through
+    // fetched dialog flow and block bare href="#" clicks from clobbering #tp-feed.
+    listWrap.addEventListener('click', e => {
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+      if (target.closest('.tp-alarm-cog, .tp-review-search-btn')) return;
+      const alarmLink = target.closest('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, .Plugin_NewInfoMailButton a[href*="NewInfoMail"], .Plugin_NewInfoMailButton a[href*="infomail"]');
+      if (alarmLink) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation?.();
+        const card = alarmLink.closest('.Plugin_Product, .mixedBrowsingListProduct');
+        const pid = getCardProductId(card) || alarmLink.closest('.Plugin_NewInfoMailButton')?.getAttribute('data-prod-id');
+        if (pid) openPriceAlarmForProduct(pid, card);
+        return;
+      }
+      const hashLink = target.closest('a[href="#"], a[href=""]');
+      if (hashLink) e.preventDefault();
+    }, true);
     const header = document.getElementById(FEED_HEADER_ID);
     if (header && header.parentElement === host) {
       header.insertAdjacentElement('afterend', listWrap);

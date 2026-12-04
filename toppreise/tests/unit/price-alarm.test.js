@@ -605,4 +605,97 @@ describe('Price alarm fallback URL hardening', () => {
     assert.equal(res, root);
     assert.deepEqual(removed.sort(), ['NOSCRIPT', 'animate', 'foreignObject', 'set']);
   });
+
+  it('openFetchedAlarmDialog skips AbstractDialog_show and adds Bootstrap 3 .in class on Custom Feed', async () => {
+    const { openFetchedAlarmDialog, closeFetchedAlarmDialogs } = await import('../../src/features/price-alarm.js');
+    const prevDoc = globalThis.document;
+    const prevLoc = globalThis.location;
+    const prevFetch = globalThis.fetch;
+    const prevWin = globalThis.window;
+    const prevDOMParser = globalThis.DOMParser;
+
+    const makeClassList = () => {
+      const set = new Set();
+      return {
+        add: (...cls) => cls.forEach(c => set.add(c)),
+        remove: (...cls) => cls.forEach(c => set.delete(c)),
+        contains: c => set.has(c),
+        _set: set
+      };
+    };
+    const modalEl = { classList: makeClassList(), style: {}, addEventListener() {} };
+    const closeEl = { addEventListener() {} };
+    const contentEl = { replaceChildren() {} };
+    const dialogNode = {
+      nodeType: 1,
+      tagName: 'DIV',
+      id: 'AbstractDialog_NewInfoMailFormDialog_99',
+      attributes: [],
+      children: [],
+      classList: makeClassList(),
+      style: {},
+      getAttribute: k => (k === 'data-instance-hash' ? '99' : null),
+      querySelector: sel => {
+        if (sel === SELECTORS.alarm.content) return contentEl;
+        if (sel === SELECTORS.alarm.modal) return modalEl;
+        if (sel === SELECTORS.alarm.closeButton) return closeEl;
+        return null;
+      },
+      addEventListener() {},
+      remove() {}
+    };
+    const triggerEl = { getAttribute: () => '/plugins/infomails/NewInfoMailForm?im_nimf_pid=797571&im_nimf_cks=ok' };
+    let hostShowCalled = false;
+    let hostHideCalled = false;
+
+    globalThis.location = { href: 'https://www.toppreise.ch/produktsuche#tp-feed', hash: '#tp-feed' };
+    globalThis.window = {
+      AbstractDialog_show: () => { hostShowCalled = true; },
+      AbstractDialog_hide: () => { hostHideCalled = true; }
+    };
+    globalThis.document = {
+      body: { appendChild() {}, querySelector: () => null },
+      getElementById: () => null,
+      importNode: n => n,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {}
+    };
+    globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '<div></div>' });
+    globalThis.DOMParser = class {
+      parseFromString(html) {
+        if (html.includes('f_lazyDialog')) {
+          return {
+            querySelector: sel => {
+              if (sel === SELECTORS.alarm.lazyDialog) return { content: { firstElementChild: dialogNode } };
+              if (sel === SELECTORS.alarm.triggers[0]) return triggerEl;
+              return null;
+            }
+          };
+        }
+        return { body: { childNodes: [] } };
+      }
+    };
+
+    try {
+      const ok = await openFetchedAlarmDialog('<template class="f_lazyDialog"><div></div></template>');
+      assert.equal(ok, true);
+      assert.equal(hostShowCalled, false);
+      assert.equal(hostHideCalled, false);
+      assert.equal(dialogNode.classList.contains('in'), true);
+      assert.equal(modalEl.classList.contains('in'), true);
+      assert.equal(modalEl.classList.contains('show'), true);
+      assert.equal(modalEl.style.display, 'block');
+      closeFetchedAlarmDialogs();
+      assert.equal(hostHideCalled, false);
+    } finally {
+      closeFetchedAlarmDialogs();
+      if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+      if (prevLoc === undefined) delete globalThis.location; else globalThis.location = prevLoc;
+      if (prevFetch === undefined) delete globalThis.fetch; else globalThis.fetch = prevFetch;
+      if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+      if (prevDOMParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = prevDOMParser;
+    }
+  });
 });
