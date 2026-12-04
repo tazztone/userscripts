@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.606
+// @version      2.18.607
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -927,6 +927,36 @@ const STYLES_BADGES = `
   .Plugin_Product:has(> .tp-card-subline-row) {
     position: relative !important;
     padding-bottom: 34px !important;
+  }
+  /* In-flow middle-column meta footer on wide horizontal list cards:
+     reuses existing dead space below .product-features with 0px height bloat. */
+  .tp-card-meta-footer {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 4px 10px !important;
+    margin-top: auto !important;
+    padding-top: 2px !important;
+    min-width: 0 !important;
+  }
+  .tp-card-meta-footer > .tp-card-subline-row.tp-subline-inline {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    margin-left: auto !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+  }
+  .tp-card-subline-row.tp-subline-inline .tp-card-historical-price {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 3px !important;
   }
   .tp-sparkline-container {
     position: relative !important;
@@ -3631,6 +3661,11 @@ const STYLES_CUSTOM_FEED = `
     align-items: center !important;
     gap: 6px !important;
     margin: 0 0 3px 0 !important;
+  }
+  .tp-card-meta-footer > .tp-sighting-badge-wrap {
+    flex: 0 1 auto !important;
+    width: auto !important;
+    margin: 0 !important;
   }
   .tp-sighting-badge {
     display: inline-flex !important;
@@ -17775,6 +17810,45 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+  function getInlineListFooterHost(card) {
+    if (!card || typeof card.querySelector !== 'function') return null;
+    if (
+      card.classList?.contains('f_collection') ||
+      card.classList?.contains('medium-box') ||
+      card.classList?.contains('mixedBrowsingBox') ||
+      card.classList?.contains('mixedBrowsingExpert')
+    ) {
+      return null;
+    }
+    const nameBox = card.querySelector('.productNameBox');
+    if (!nameBox) return null;
+    const host =
+      nameBox.closest?.('.col-12.col-md > .row') ||
+      card.querySelector(':scope > .row > .col > .row > .col-12.col-md > .row') ||
+      null;
+    if (!host || host === card || host.classList?.contains('tp-card-subline-row')) return null;
+    return host;
+  }
+
+  function ensureInlineMetaFooter(card, midColRow) {
+    if (!midColRow) {
+      card?.querySelector?.('.tp-card-meta-footer')?.remove();
+      return null;
+    }
+    let footer = midColRow.querySelector(':scope > .tp-card-meta-footer');
+    if (!footer) {
+      footer = document.createElement('div');
+      footer.className = 'col-12 tp-card-meta-footer';
+      midColRow.appendChild(footer);
+    }
+    return footer;
+  }
+
+  function cleanupEmptyMetaFooter(card) {
+    const footer = card?.querySelector?.('.tp-card-meta-footer');
+    if (footer && footer.children.length === 0) footer.remove();
+  }
+
   // Mini price-trend sparkline + history strip (step 5).
   function renderSparklineRow(ctx) {
     const { card, pid: rawPid, cardPrice, cardPriceEl, stats } = ctx;
@@ -17851,14 +17925,20 @@ const SHADOW_MODAL_STYLES = `
       card.querySelector('.tp-sparkline-container')?.remove();
     }
     const histPriceEl = card.querySelector('.tp-card-historical-price');
+    const midColRow = getInlineListFooterHost(card);
     if (histPriceEl) {
+      const inlineFooter = ensureInlineMetaFooter(card, midColRow);
       let subRow = card.querySelector('.tp-card-subline-row');
       if (!subRow) {
         subRow = document.createElement('div');
         subRow.className = 'tp-card-subline-row';
-        card.appendChild(subRow);
-        subRow.appendChild(histPriceEl);
-      } else if (histPriceEl.parentElement !== subRow) {
+      }
+      subRow.classList.toggle('tp-subline-inline', !!inlineFooter);
+      const targetParent = inlineFooter || card;
+      if (subRow.parentElement !== targetParent) {
+        targetParent.appendChild(subRow);
+      }
+      if (histPriceEl.parentElement !== subRow) {
         subRow.insertBefore(histPriceEl, subRow.firstChild);
       }
       if (sparkContainer && sparkContainer.parentElement !== subRow) {
@@ -17866,6 +17946,7 @@ const SHADOW_MODAL_STYLES = `
       }
     } else {
       card.querySelector('.tp-card-subline-row')?.remove();
+      cleanupEmptyMetaFooter(card);
       if (sparkContainer) {
         const priceContainer = card.querySelector('.Plugin_PriceInformation, .price_information_product') ||
                                cardPriceEl?.closest('.priceContainer, .Plugin_PriceInformation, .price_information_product') ||
@@ -18078,12 +18159,21 @@ const SHADOW_MODAL_STYLES = `
     const html = parts.join('');
     if (!html) {
       existing?.remove();
+      cleanupEmptyMetaFooter(card);
       return;
     }
+    const midColRow = getInlineListFooterHost(card);
+    const inlineFooter = ensureInlineMetaFooter(card, midColRow);
     let wrap = existing;
     if (!wrap) {
       wrap = document.createElement('div');
       wrap.className = 'tp-sighting-badge-wrap';
+    }
+    if (inlineFooter) {
+      if (wrap.parentElement !== inlineFooter) {
+        inlineFooter.insertBefore(wrap, inlineFooter.firstChild);
+      }
+    } else if (!wrap.parentElement || wrap.parentElement.classList?.contains('tp-card-meta-footer')) {
       const prodNameEl = card.querySelector('.product-name');
       if (prodNameEl) {
         prodNameEl.insertBefore(wrap, prodNameEl.firstChild);
@@ -25905,7 +25995,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.606';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.607';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -26103,7 +26193,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
   let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
   let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,.tp-sighting-badge,.tp-sighting-badge-wrap';
+  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,.tp-sighting-badge,.tp-sighting-badge-wrap';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {

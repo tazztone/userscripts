@@ -32,6 +32,45 @@ import { renderAlarmBell } from './card-alarm.js';
 
 export { renderShareButton, ensureDealerInfo, renderDealerName, renderAlarmBell };
 
+function getInlineListFooterHost(card) {
+  if (!card || typeof card.querySelector !== 'function') return null;
+  if (
+    card.classList?.contains('f_collection') ||
+    card.classList?.contains('medium-box') ||
+    card.classList?.contains('mixedBrowsingBox') ||
+    card.classList?.contains('mixedBrowsingExpert')
+  ) {
+    return null;
+  }
+  const nameBox = card.querySelector('.productNameBox');
+  if (!nameBox) return null;
+  const host =
+    nameBox.closest?.('.col-12.col-md > .row') ||
+    card.querySelector(':scope > .row > .col > .row > .col-12.col-md > .row') ||
+    null;
+  if (!host || host === card || host.classList?.contains('tp-card-subline-row')) return null;
+  return host;
+}
+
+function ensureInlineMetaFooter(card, midColRow) {
+  if (!midColRow) {
+    card?.querySelector?.('.tp-card-meta-footer')?.remove();
+    return null;
+  }
+  let footer = midColRow.querySelector(':scope > .tp-card-meta-footer');
+  if (!footer) {
+    footer = document.createElement('div');
+    footer.className = 'col-12 tp-card-meta-footer';
+    midColRow.appendChild(footer);
+  }
+  return footer;
+}
+
+function cleanupEmptyMetaFooter(card) {
+  const footer = card?.querySelector?.('.tp-card-meta-footer');
+  if (footer && footer.children.length === 0) footer.remove();
+}
+
 // Mini price-trend sparkline + history strip (step 5).
 export function renderSparklineRow(ctx) {
   const { card, pid: rawPid, cardPrice, cardPriceEl, stats } = ctx;
@@ -108,14 +147,20 @@ export function renderSparklineRow(ctx) {
     card.querySelector('.tp-sparkline-container')?.remove();
   }
   const histPriceEl = card.querySelector('.tp-card-historical-price');
+  const midColRow = getInlineListFooterHost(card);
   if (histPriceEl) {
+    const inlineFooter = ensureInlineMetaFooter(card, midColRow);
     let subRow = card.querySelector('.tp-card-subline-row');
     if (!subRow) {
       subRow = document.createElement('div');
       subRow.className = 'tp-card-subline-row';
-      card.appendChild(subRow);
-      subRow.appendChild(histPriceEl);
-    } else if (histPriceEl.parentElement !== subRow) {
+    }
+    subRow.classList.toggle('tp-subline-inline', !!inlineFooter);
+    const targetParent = inlineFooter || card;
+    if (subRow.parentElement !== targetParent) {
+      targetParent.appendChild(subRow);
+    }
+    if (histPriceEl.parentElement !== subRow) {
       subRow.insertBefore(histPriceEl, subRow.firstChild);
     }
     if (sparkContainer && sparkContainer.parentElement !== subRow) {
@@ -123,6 +168,7 @@ export function renderSparklineRow(ctx) {
     }
   } else {
     card.querySelector('.tp-card-subline-row')?.remove();
+    cleanupEmptyMetaFooter(card);
     if (sparkContainer) {
       const priceContainer = card.querySelector('.Plugin_PriceInformation, .price_information_product') ||
                              cardPriceEl?.closest('.priceContainer, .Plugin_PriceInformation, .price_information_product') ||
@@ -335,12 +381,21 @@ function renderSightingBadge(ctx) {
   const html = parts.join('');
   if (!html) {
     existing?.remove();
+    cleanupEmptyMetaFooter(card);
     return;
   }
+  const midColRow = getInlineListFooterHost(card);
+  const inlineFooter = ensureInlineMetaFooter(card, midColRow);
   let wrap = existing;
   if (!wrap) {
     wrap = document.createElement('div');
     wrap.className = 'tp-sighting-badge-wrap';
+  }
+  if (inlineFooter) {
+    if (wrap.parentElement !== inlineFooter) {
+      inlineFooter.insertBefore(wrap, inlineFooter.firstChild);
+    }
+  } else if (!wrap.parentElement || wrap.parentElement.classList?.contains('tp-card-meta-footer')) {
     const prodNameEl = card.querySelector('.product-name');
     if (prodNameEl) {
       prodNameEl.insertBefore(wrap, prodNameEl.firstChild);

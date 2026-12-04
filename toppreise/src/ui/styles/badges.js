@@ -598,6 +598,36 @@ export const STYLES_BADGES = `
     position: relative !important;
     padding-bottom: 34px !important;
   }
+  /* In-flow middle-column meta footer on wide horizontal list cards:
+     reuses existing dead space below .product-features with 0px height bloat. */
+  .tp-card-meta-footer {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 4px 10px !important;
+    margin-top: auto !important;
+    padding-top: 2px !important;
+    min-width: 0 !important;
+  }
+  .tp-card-meta-footer > .tp-card-subline-row.tp-subline-inline {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    margin-left: auto !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+  }
+  .tp-card-subline-row.tp-subline-inline .tp-card-historical-price {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 3px !important;
+  }
   .tp-sparkline-container {
     position: relative !important;
     display: inline-flex !important;

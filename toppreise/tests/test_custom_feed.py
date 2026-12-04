@@ -451,3 +451,95 @@ def test_custom_feed_alarm_bell_and_hash_links_keep_feed_mounted(page: Page):
     page.wait_for_selector('#tp-custom-feed-header', state='detached')
     assert page.locator('#tp-custom-feed-header').count() == 0
     assert '#tp-feed' not in page.url
+
+
+def test_inline_meta_footer_preserves_native_card_height(page: Page):
+    """On wide horizontal list cards (.col-12.col-md > .row), .tp-card-meta-footer
+    mounts sighting + single-row subline/sparkline in-flow inside existing middle-column
+    space without adding padding-bottom bloat or increasing native card height."""
+    page.set_viewport_size({"width": 1280, "height": 900})
+    result = page.evaluate("""() => {
+        document.body.setAttribute('data-current_url', '/produktsuche');
+        document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+        if (!document.querySelector('.f_browsingListContainer')) {
+            const wrap = document.createElement('div');
+            wrap.className = 'f_browsingListContainer';
+            const nativeList = document.createElement('div');
+            nativeList.className = 'Plugin_MixedBrowsingList';
+            wrap.appendChild(nativeList);
+            document.body.appendChild(wrap);
+        }
+        location.hash = '#tp-feed';
+        window.ToppreiseSuite.handleRouteTransition();
+
+        const listRow = document.querySelector('#tp-custom-feed-list .row');
+        listRow.innerHTML = `
+          <div id="wide-list-card" class="Plugin_Product mixedBrowsingList container mixedList" data-entity-id="9001" data-link="/preisvergleich/Drohnen/ANTIGRAVITY-A1-p9001">
+            <div class="row">
+              <a href="/preisvergleich/Drohnen/ANTIGRAVITY-A1-p9001" class="col-auto image">
+                <img src="data:image/svg+xml,%3Csvg/%3E" style="height:80px;width:80px;" alt="Drone">
+              </a>
+              <div class="col">
+                <div class="row">
+                  <div class="col-12 col-md">
+                    <div class="row d-flex h-100">
+                      <div class="col-12 mb-1 productNameBox">
+                        <div class="product-name"><a href="/preisvergleich/Drohnen/ANTIGRAVITY-A1-p9001" class="bold">ANTIGRAVITY A1</a></div>
+                      </div>
+                      <div class="col-12 my-1">
+                        <a href="/preisvergleich/Drohnen/ANTIGRAVITY-A1-p9001" class="product-features">FPV-Drohne • 8K • 249 g</a>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="col-12 col-lg-auto priceAvailabilityContainer" style="min-height:140px; width:180px;">
+                    <div class="Plugin_PriceInformation">
+                      <div class="priceContainer shippingPrice">
+                        <span class="currency">CHF </span>
+                        <div class="Plugin_Price">365.00</div>
+                        <div class="shippingText">zzgl. Versandkosten</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        const card = document.getElementById('wide-list-card');
+        const nativeHeight = card.getBoundingClientRect().height;
+
+        window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey('9001', true), {
+            tiefstpreis: 365, hoechstpreis: 999, medianPrice: 759, pointsCount: 12,
+            isShippingPrice: true, time: Date.now(),
+            timeSeries: [[Date.now() - 86400000 * 30, 759], [Date.now(), 365]]
+        });
+        window.ToppreiseSuite.processListings();
+
+        const afterHeight = card.getBoundingClientRect().height;
+        const footer = card.querySelector('.tp-card-meta-footer');
+        const subline = footer?.querySelector('.tp-card-subline-row.tp-subline-inline');
+        const badgeWrap = footer?.querySelector('.tp-sighting-badge-wrap');
+        const paddingBottom = parseFloat(getComputedStyle(card).paddingBottom) || 0;
+        const cr = card.getBoundingClientRect();
+        const fr = footer?.getBoundingClientRect();
+        const pr = card.querySelector('.Plugin_Price')?.getBoundingClientRect();
+        const overlapsPrice = !!(fr && pr && fr.right > pr.left + 1 && fr.left < pr.right - 1 && fr.bottom > pr.top + 1 && fr.top < pr.bottom - 1);
+        return {
+            nativeHeight,
+            afterHeight,
+            hasFooter: !!footer,
+            hasInlineSubline: !!subline,
+            hasBadgeWrap: !!badgeWrap,
+            paddingBottom,
+            insideCard: !!(fr && fr.bottom <= cr.bottom + 1.5 && fr.right <= cr.right + 1.5),
+            overlapsPrice
+        };
+    }""")
+    assert result["hasFooter"] is True
+    assert result["hasInlineSubline"] is True
+    assert result["hasBadgeWrap"] is True
+    assert result["paddingBottom"] < 34
+    assert result["afterHeight"] <= result["nativeHeight"] + 1.5
+    assert result["insideCard"] is True
+    assert result["overlapsPrice"] is False
+

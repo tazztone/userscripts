@@ -202,6 +202,11 @@ export const STYLES_CUSTOM_FEED = `
     gap: 6px !important;
     margin: 0 0 3px 0 !important;
   }
+  .tp-card-meta-footer > .tp-sighting-badge-wrap {
+    flex: 0 1 auto !important;
+    width: auto !important;
+    margin: 0 !important;
+  }
   .tp-sighting-badge {
     display: inline-flex !important;
     align-items: center !important;
