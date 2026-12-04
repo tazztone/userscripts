@@ -5,17 +5,18 @@
  * live multi-source refresh, and 1-click "Alle als gesehen" workflow.
  */
 
-import { DEFAULT_FEED_PROFILE, normalizeFeedProfile } from '../domain/custom-feed.js';
+import { DEFAULT_FEED_PROFILE, normalizeFeedProfile, buildFetchPlan } from '../domain/custom-feed.js';
 import {
   refreshCustomFeed,
   cancelCustomFeedFetch,
   isCustomFeedFetching,
   loadCustomFeedSnapshot,
-  deleteCustomFeedSnapshot
+  deleteCustomFeedSnapshot,
+  getRootCategoryCatalog
 } from '../features/custom-feed-fetcher.js';
 import { classifySighting, markSightingsSeen, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
-import { loadNativeCategoryTree } from '../features/category-tree-model.js';
+import { loadNativeCategoryTree, getIgnoredCatsSnapshot, getCachedCategoryTree } from '../features/category-tree-model.js';
 import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcessListings } from '../page/adapter.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
 import { extractCanonicalPrice } from '../domain/price.js';
@@ -36,6 +37,30 @@ let currentSnapshot = null;
 let savedDocumentTitle = null;
 let unloadListenerBound = false;
 let snapshotLoadSeq = 0;
+let intentionalFeedExit = false;
+
+export function markIntentionalCustomFeedExit() {
+  intentionalFeedExit = true;
+}
+
+export function consumeIntentionalCustomFeedExit() {
+  const v = intentionalFeedExit;
+  intentionalFeedExit = false;
+  return v;
+}
+
+export function buildActiveProfileSearchUrl(profile = getActiveFeedProfile()) {
+  const norm = normalizeFeedProfile(profile);
+  const origin = (typeof location !== 'undefined' && location.origin?.startsWith('http'))
+    ? location.origin
+    : 'https://www.toppreise.ch';
+  const { plan } = buildFetchPlan(norm, {
+    allRootIds: getRootCategoryCatalog().map(c => c.id),
+    ignoredIds: getIgnoredCatsSnapshot()?.ids || [],
+    categoryIndex: getCachedCategoryTree()
+  }, origin);
+  return plan[0]?.url || `${origin}/produktsuche`;
+}
 
 export function markPendingCustomFeed(opts = {}) {
   try {
@@ -114,6 +139,7 @@ export function ensureNavbarFeedLink() {
       if (isCustomFeedPage()) {
         e.preventDefault();
         clearPendingCustomFeed();
+        markIntentionalCustomFeedExit();
         if (typeof location !== 'undefined') location.hash = '';
       } else if (isSearchPage()) {
         e.preventDefault();
@@ -181,6 +207,7 @@ function ensureHeaderSkeleton(header) {
       <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
       <span id="tp-cf-title" class="tp-cf-title"></span>
       <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
+      <a class="tp-cf-btn" id="tp-cf-open-search" href="/produktsuche" target="_blank" rel="noopener" title="Aktive Feed-Quelle als native Toppreise-Suche öffnen" style="text-decoration:none">🔍 ↗</a>
     </div>
     <div class="tp-cf-status">
       <span id="tp-cf-stat-new" class="tp-cf-stat-new"></span>
@@ -320,6 +347,12 @@ export function renderCustomFeedHeader(progress = null) {
       titleEl.textContent = `✨ ${active.name}`;
       titleEl.hidden = false;
     }
+  }
+
+  const openSearchEl = header.querySelector('#tp-cf-open-search');
+  if (openSearchEl) {
+    const searchUrl = buildActiveProfileSearchUrl(active);
+    if (openSearchEl.getAttribute('href') !== searchUrl) openSearchEl.setAttribute('href', searchUrl);
   }
 
   const newEl = header.querySelector('#tp-cf-stat-new');

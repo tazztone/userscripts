@@ -85,14 +85,15 @@ import {
   unmountCustomFeedView,
   renderCustomFeedHeader,
   isPendingCustomFeedFresh,
-  clearPendingCustomFeed
+  clearPendingCustomFeed,
+  consumeIntentionalCustomFeedExit
 } from './ui/custom-feed-view.js';
 import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.603
+// @version      2.18.604
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -123,7 +124,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.603';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.604';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -319,6 +320,8 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   // ─── OBSERVER & INITIALIZATION ───────────────────────────────────────────────
   let debounceTimer = null;
   let lastKnownHref = typeof location !== 'undefined' ? location.href : '';
+  let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
+  let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
   const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-custom-feed-sep';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
@@ -463,10 +466,26 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     }
   }
 
-  function handleRouteTransition() {
+  function handleRouteTransition({ isHistoryTraverse = lastNavWasTraverse } = {}) {
+    lastNavWasTraverse = false;
+    const curBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
+    const sameSearchBase = curBaseUrl === lastKnownBaseUrl;
+    const intentionalExit = consumeIntentionalCustomFeedExit();
+    const feedMounted = typeof document !== 'undefined' && Boolean(document.getElementById('tp-custom-feed-header'));
+
+    if (feedMounted && isSearchPage() && !isCustomFeedPage() && sameSearchBase && !intentionalExit && !isHistoryTraverse) {
+      // Third-party in-place hash mutation on /produktsuche: keep Mein Feed mounted.
+      try { history.replaceState(null, '', `${curBaseUrl}#tp-feed`); } catch {}
+      lastKnownHref = typeof location !== 'undefined' ? location.href : '';
+      lastKnownBaseUrl = curBaseUrl;
+      ensureNavbarFeedLink();
+      return;
+    }
+
     if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
       try { history.replaceState(null, '', location.pathname + location.search + '#tp-feed'); } catch {}
       lastKnownHref = typeof location !== 'undefined' ? location.href : '';
+      lastKnownBaseUrl = curBaseUrl;
       checkPageProfileTransition();
       ensureNavbarFeedLink();
       if (!document.getElementById('tp-custom-feed-header')) mountCustomFeedView();
@@ -474,6 +493,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     }
     if (!isSearchPage()) clearPendingCustomFeed();
     lastKnownHref = typeof location !== 'undefined' ? location.href : '';
+    lastKnownBaseUrl = curBaseUrl;
     closeSparklinePopout();
     closeAiPopover();
     closeAiLauncherPopover();
@@ -497,11 +517,18 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     }
     triggerProcessListings();
   }
-  const onRouteEvent = () => {
-    if (typeof location !== 'undefined' && location.href === lastKnownHref) return;
-    handleRouteTransition();
+  const onRouteEvent = e => {
+    const isHistoryTraverse = e?.type === 'popstate' || lastNavWasTraverse;
+    if (typeof location !== 'undefined' && location.href === lastKnownHref) {
+      lastNavWasTraverse = false;
+      return;
+    }
+    handleRouteTransition({ isHistoryTraverse });
   };
   if (self.navigation?.addEventListener) {
+    self.navigation.addEventListener('navigate', e => {
+      lastNavWasTraverse = e?.navigationType === 'traverse';
+    });
     self.navigation.addEventListener('navigatesuccess', onRouteEvent);
   } else {
     window.addEventListener('popstate', onRouteEvent);

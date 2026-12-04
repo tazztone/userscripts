@@ -453,3 +453,22 @@ def test_custom_feed_alarm_bell_and_hash_links_keep_feed_mounted(page: Page):
     assert '#tp-feed' in page.url
     assert page.locator('#tp-custom-feed-header').count() == 1
     assert page.evaluate("() => window.__tpHostDialogCalls") == 0
+
+    # Header native-search bridge link points to active profile's /produktsuche URL
+    search_href = page.locator('#tp-cf-open-search').get_attribute('href') or ''
+    assert '/produktsuche?' in search_href and 'cpsids=c200' in search_href and 'sfh=pr~2' in search_href
+
+    # Accidental third-party in-place hash mutation restores #tp-feed instead of closing Mein Feed
+    page.evaluate("""() => {
+        history.replaceState(null, '', location.pathname + location.search + '#stray-dialog');
+        window.ToppreiseSuite.handleRouteTransition();
+    }""")
+    assert '#tp-feed' in page.url
+    assert page.locator('#tp-custom-feed-header').count() == 1
+    assert page.locator('#tp-custom-feed-list').count() == 1
+
+    # Browser Back / traverse still exits Mein Feed cleanly
+    page.go_back()
+    page.wait_for_selector('#tp-custom-feed-header', state='detached')
+    assert page.locator('#tp-custom-feed-header').count() == 0
+    assert '#tp-feed' not in page.url
