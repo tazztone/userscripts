@@ -83,10 +83,14 @@ export const STYLES_CUSTOM_FEED = `
     align-items: center !important;
     gap: 6px !important;
   }
-  .tp-cf-title {
-    font: 700 13px/1.2 var(--tp-font, system-ui, sans-serif) !important;
-    color: var(--tp-txt, #0f172a) !important;
+  .tp-cf-cfg-name {
+    max-width: 210px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
     white-space: nowrap !important;
+  }
+  .tp-cf-cfg-name[hidden] {
+    display: none !important;
   }
   .tp-cf-profile-select {
     height: 30px !important;

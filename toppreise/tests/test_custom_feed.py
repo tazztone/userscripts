@@ -454,9 +454,13 @@ def test_custom_feed_alarm_bell_and_hash_links_keep_feed_mounted(page: Page):
     assert page.locator('#tp-custom-feed-header').count() == 1
     assert page.evaluate("() => window.__tpHostDialogCalls") == 0
 
-    # Header native-search bridge link points to active profile's /produktsuche URL
-    search_href = page.locator('#tp-cf-open-search').get_attribute('href') or ''
-    assert '/produktsuche?' in search_href and 'cpsids=c200' in search_href and 'sfh=pr~2' in search_href
+    # Header left bar is consolidated: no separate title span or native-search link;
+    # single-profile mode shows active profile name directly inside #tp-cf-cfg-btn
+    assert page.locator('#tp-cf-open-search').count() == 0
+    assert page.locator('#tp-cf-title').count() == 0
+    assert page.locator('#tp-cf-cfg-name').is_visible() is True
+    assert 'Test Feed' in (page.locator('#tp-cf-cfg-name').text_content() or '')
+    assert page.locator('#tp-cf-profile-select').is_visible() is False
 
     # Accidental third-party in-place hash mutation restores #tp-feed instead of closing Mein Feed
     page.evaluate("""() => {

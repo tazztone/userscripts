@@ -5,18 +5,17 @@
  * live multi-source refresh, and 1-click "Alle als gesehen" workflow.
  */
 
-import { DEFAULT_FEED_PROFILE, normalizeFeedProfile, buildFetchPlan } from '../domain/custom-feed.js';
+import { DEFAULT_FEED_PROFILE, normalizeFeedProfile } from '../domain/custom-feed.js';
 import {
   refreshCustomFeed,
   cancelCustomFeedFetch,
   isCustomFeedFetching,
   loadCustomFeedSnapshot,
-  deleteCustomFeedSnapshot,
-  getRootCategoryCatalog
+  deleteCustomFeedSnapshot
 } from '../features/custom-feed-fetcher.js';
 import { classifySighting, markSightingsSeen, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
-import { loadNativeCategoryTree, getIgnoredCatsSnapshot, getCachedCategoryTree } from '../features/category-tree-model.js';
+import { loadNativeCategoryTree } from '../features/category-tree-model.js';
 import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcessListings } from '../page/adapter.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
 import { extractCanonicalPrice } from '../domain/price.js';
@@ -47,19 +46,6 @@ export function consumeIntentionalCustomFeedExit() {
   const v = intentionalFeedExit;
   intentionalFeedExit = false;
   return v;
-}
-
-export function buildActiveProfileSearchUrl(profile = getActiveFeedProfile()) {
-  const norm = normalizeFeedProfile(profile);
-  const origin = (typeof location !== 'undefined' && location.origin?.startsWith('http'))
-    ? location.origin
-    : 'https://www.toppreise.ch';
-  const { plan } = buildFetchPlan(norm, {
-    allRootIds: getRootCategoryCatalog().map(c => c.id),
-    ignoredIds: getIgnoredCatsSnapshot()?.ids || [],
-    categoryIndex: getCachedCategoryTree()
-  }, origin);
-  return plan[0]?.url || `${origin}/produktsuche`;
 }
 
 export function markPendingCustomFeed(opts = {}) {
@@ -205,9 +191,7 @@ function ensureHeaderSkeleton(header) {
   header.innerHTML = `
     <div class="tp-cf-left">
       <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
-      <span id="tp-cf-title" class="tp-cf-title"></span>
-      <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
-      <a class="tp-cf-btn" id="tp-cf-open-search" href="/produktsuche" target="_blank" rel="noopener" title="Aktive Feed-Quelle als native Toppreise-Suche öffnen" style="text-decoration:none">🔍 ↗</a>
+      <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren" aria-label="Aktiven Feed konfigurieren"><span aria-hidden="true">⚙️</span><span id="tp-cf-cfg-name" class="tp-cf-cfg-name"></span></button>
     </div>
     <div class="tp-cf-status">
       <span id="tp-cf-stat-new" class="tp-cf-stat-new"></span>
@@ -324,7 +308,8 @@ export function renderCustomFeedHeader(progress = null) {
   }
 
   const selectEl = header.querySelector('#tp-cf-profile-select');
-  const titleEl = header.querySelector('#tp-cf-title');
+  const cfgBtnEl = header.querySelector('#tp-cf-cfg-btn');
+  const cfgNameEl = header.querySelector('#tp-cf-cfg-name');
   if (profiles.length > 1) {
     const sig = profiles.map(p => `${p.id}:${p.name}`).join('|');
     if (selectEl) {
@@ -340,19 +325,15 @@ export function renderCustomFeedHeader(progress = null) {
       if (selectEl.value !== active.id) selectEl.value = active.id;
       selectEl.hidden = false;
     }
-    if (titleEl) titleEl.hidden = true;
+    if (cfgNameEl) cfgNameEl.hidden = true;
+    if (cfgBtnEl) cfgBtnEl.title = 'Aktiven Feed konfigurieren';
   } else {
     if (selectEl) selectEl.hidden = true;
-    if (titleEl) {
-      titleEl.textContent = `✨ ${active.name}`;
-      titleEl.hidden = false;
+    if (cfgNameEl) {
+      cfgNameEl.textContent = active.name;
+      cfgNameEl.hidden = false;
     }
-  }
-
-  const openSearchEl = header.querySelector('#tp-cf-open-search');
-  if (openSearchEl) {
-    const searchUrl = buildActiveProfileSearchUrl(active);
-    if (openSearchEl.getAttribute('href') !== searchUrl) openSearchEl.setAttribute('href', searchUrl);
+    if (cfgBtnEl) cfgBtnEl.title = `Aktiven Feed konfigurieren (${active.name})`;
   }
 
   const newEl = header.querySelector('#tp-cf-stat-new');

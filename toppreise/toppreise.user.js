@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.604
+// @version      2.18.605
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3513,10 +3513,14 @@ const STYLES_CUSTOM_FEED = `
     align-items: center !important;
     gap: 6px !important;
   }
-  .tp-cf-title {
-    font: 700 13px/1.2 var(--tp-font, system-ui, sans-serif) !important;
-    color: var(--tp-txt, #0f172a) !important;
+  .tp-cf-cfg-name {
+    max-width: 210px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
     white-space: nowrap !important;
+  }
+  .tp-cf-cfg-name[hidden] {
+    display: none !important;
   }
   .tp-cf-profile-select {
     height: 30px !important;
@@ -24624,19 +24628,6 @@ const SHADOW_MODAL_STYLES = `
     return v;
   }
 
-  function buildActiveProfileSearchUrl(profile = getActiveFeedProfile()) {
-    const norm = normalizeFeedProfile(profile);
-    const origin = (typeof location !== 'undefined' && location.origin?.startsWith('http'))
-      ? location.origin
-      : 'https://www.toppreise.ch';
-    const { plan } = buildFetchPlan(norm, {
-      allRootIds: getRootCategoryCatalog().map(c => c.id),
-      ignoredIds: getIgnoredCatsSnapshot()?.ids || [],
-      categoryIndex: getCachedCategoryTree()
-    }, origin);
-    return plan[0]?.url || `${origin}/produktsuche`;
-  }
-
   function markPendingCustomFeed(opts = {}) {
     try {
       const path = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
@@ -24780,9 +24771,7 @@ const SHADOW_MODAL_STYLES = `
     header.innerHTML = `
       <div class="tp-cf-left">
         <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
-        <span id="tp-cf-title" class="tp-cf-title"></span>
-        <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren">⚙️</button>
-        <a class="tp-cf-btn" id="tp-cf-open-search" href="/produktsuche" target="_blank" rel="noopener" title="Aktive Feed-Quelle als native Toppreise-Suche öffnen" style="text-decoration:none">🔍 ↗</a>
+        <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren" aria-label="Aktiven Feed konfigurieren"><span aria-hidden="true">⚙️</span><span id="tp-cf-cfg-name" class="tp-cf-cfg-name"></span></button>
       </div>
       <div class="tp-cf-status">
         <span id="tp-cf-stat-new" class="tp-cf-stat-new"></span>
@@ -24899,7 +24888,8 @@ const SHADOW_MODAL_STYLES = `
     }
 
     const selectEl = header.querySelector('#tp-cf-profile-select');
-    const titleEl = header.querySelector('#tp-cf-title');
+    const cfgBtnEl = header.querySelector('#tp-cf-cfg-btn');
+    const cfgNameEl = header.querySelector('#tp-cf-cfg-name');
     if (profiles.length > 1) {
       const sig = profiles.map(p => `${p.id}:${p.name}`).join('|');
       if (selectEl) {
@@ -24915,19 +24905,15 @@ const SHADOW_MODAL_STYLES = `
         if (selectEl.value !== active.id) selectEl.value = active.id;
         selectEl.hidden = false;
       }
-      if (titleEl) titleEl.hidden = true;
+      if (cfgNameEl) cfgNameEl.hidden = true;
+      if (cfgBtnEl) cfgBtnEl.title = 'Aktiven Feed konfigurieren';
     } else {
       if (selectEl) selectEl.hidden = true;
-      if (titleEl) {
-        titleEl.textContent = `✨ ${active.name}`;
-        titleEl.hidden = false;
+      if (cfgNameEl) {
+        cfgNameEl.textContent = active.name;
+        cfgNameEl.hidden = false;
       }
-    }
-
-    const openSearchEl = header.querySelector('#tp-cf-open-search');
-    if (openSearchEl) {
-      const searchUrl = buildActiveProfileSearchUrl(active);
-      if (openSearchEl.getAttribute('href') !== searchUrl) openSearchEl.setAttribute('href', searchUrl);
+      if (cfgBtnEl) cfgBtnEl.title = `Aktiven Feed konfigurieren (${active.name})`;
     }
 
     const newEl = header.querySelector('#tp-cf-stat-new');
@@ -26061,7 +26047,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.604';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.605';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

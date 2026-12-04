@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { isCustomFeedPage, getPageProfileType, getPageProfileLabel } from '../../src/page/adapter.js';
-import { getFeedProfiles, getActiveFeedProfile, markPendingCustomFeed, isPendingCustomFeedFresh, clearPendingCustomFeed, computeVisibleFeedCounts, markIntentionalCustomFeedExit, consumeIntentionalCustomFeedExit, buildActiveProfileSearchUrl } from '../../src/ui/custom-feed-view.js';
+import { getFeedProfiles, getActiveFeedProfile, markPendingCustomFeed, isPendingCustomFeedFresh, clearPendingCustomFeed, computeVisibleFeedCounts, markIntentionalCustomFeedExit, consumeIntentionalCustomFeedExit } from '../../src/ui/custom-feed-view.js';
 import { recordFeedSightings, markSightingsSeen, clearSightings } from '../../src/state/sightings.js';
 import { hydrateImportedImages } from '../../src/page/sanitize.js';
 
@@ -138,23 +138,9 @@ test('computeVisibleFeedCounts: counts only visible cards, tracks filtered count
   clearSightings();
 });
 
-test('custom-feed-view: intentional exit flag is single-use and search URL builder targets primary source', () => {
+test('custom-feed-view: intentional exit flag is single-use', () => {
   assert.equal(consumeIntentionalCustomFeedExit(), false);
   markIntentionalCustomFeedExit();
   assert.equal(consumeIntentionalCustomFeedExit(), true);
   assert.equal(consumeIntentionalCustomFeedExit(), false);
-
-  const url = buildActiveProfileSearchUrl({
-    id: 'test',
-    name: 'Test',
-    ratings: ['4', '2'],
-    categoryMode: 'custom',
-    includeCatIds: ['c200'],
-    minPriceChf: 50,
-    maxPriceChf: 300,
-    availability: '1',
-    minYear: 2024,
-    sourceSort: 'rd'
-  });
-  assert.equal(url, 'https://www.toppreise.ch/produktsuche?cpsids=c200&sfh=pr~4%2bip~5000%2bxp~30000%2ba~1%2biy~2024');
 });
