@@ -32,6 +32,7 @@ import {
   clearCardCache,
   registerDomMutationLock,
   registerCardPatcher,
+  getFeedPoolProvider,
   triggerProcessListings,
   scheduleProcessListings,
   getPageProfileType,
@@ -98,7 +99,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.619
+// @version      2.18.620
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -129,7 +130,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.619';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.620';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -196,7 +197,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       }
     }
   }
-  registerDomMutationLock(withDomMutationLock);
+  registerDomMutationLock(fn => (isModifyingDOM ? fn() : withDomMutationLock(fn)));
 
   function patchScannedCard(card) {
     if (!card || !card.isConnected || isProductDetailPage()) return;
@@ -225,11 +226,22 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     if (isProductDetailPage()) { dismissChrome(); return; }
     withDomMutationLock(() => {
       try {
+        const isCustomFeed = isCustomFeedPage();
+        const poolState = isCustomFeed ? (getFeedPoolProvider()?.syncWindow?.() || null) : null;
         const cards = getProductCards();
         if (cards.length === 0) {
+          if (poolState?.active && poolState.totalItems > 0) {
+            const emptyBatchCounts = { 'non-dimmed': 0, visible: 0, deals: 0, unsharedByScope: { 'non-dimmed': 0, visible: 0, deals: 0 } };
+            renderEmptyState(cards, poolState.counts, poolState.totalItems);
+            renderSuiteFilterBar(poolState.counts, poolState.pageHasOffers, false, true, true);
+            renderFloatingCTA(poolState.counts, false, emptyBatchCounts);
+            ensureNavbarFeedLink();
+            renderCustomFeedHeader(null, { counts: poolState.headerCounts });
+            return;
+          }
           try { applySorting([], false, []); } catch {}
           dismissChrome();
-          if (isCustomFeedPage()) renderCustomFeedHeader();
+          if (isCustomFeed) renderCustomFeedHeader();
           return;
         }
 
@@ -237,7 +249,6 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       const activeStores = extractActiveStores();
       const termsList = parseNegativeTerms();
       const isNeueFeed = isNeueToppreisePage();
-      const isCustomFeed = isCustomFeedPage();
       const isSortPage = isNeueFeed || isSearchPage() || isCustomFeed;
       const minDealDiscount = realDealMinDiscount();
       const cardDataList = cards.map(extractCardData);
@@ -313,12 +324,14 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       const showCatGroupBtn = isCustomFeed || isNeueFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true;
 
       // --- Empty state, filter bar & floating verify CTA ---
-      renderEmptyState(cards, counts);
-      renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage, showCatGroupBtn);
-      renderFloatingCTA(counts, isNeueFeed, batchCounts);
+      const effectiveCounts = poolState?.active ? poolState.counts : counts;
+      const effectivePageHasOffers = poolState?.active ? poolState.pageHasOffers : pageHasOffers;
+      renderEmptyState(cards, effectiveCounts, poolState?.active ? poolState.totalItems : 0);
+      renderSuiteFilterBar(effectiveCounts, effectivePageHasOffers, isNeueFeed, isSortPage, showCatGroupBtn);
+      renderFloatingCTA(effectiveCounts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
-      if (isCustomFeed) renderCustomFeedHeader(null, { cards });
+      if (isCustomFeed) renderCustomFeedHeader(null, poolState?.active ? { counts: poolState.headerCounts } : { cards });
       if (isNeueFeed) enhanceCategorySidebar();
       const mig = migrateFilterSplit();
       if (mig.hadMode || mig.modeWasActive) showToast(mig.modeWasActive ? '💎 sortiert jetzt nur noch — Filtern entfernt, Ansicht dimmt (👁️ zeigt sie)' : 'Neu: Filtern entfernt Karten, Ansicht dimmt nur (👁️ zeigt sie)');

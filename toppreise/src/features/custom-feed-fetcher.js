@@ -13,8 +13,8 @@ import {
   matchesExcludedSubcatSlug,
   mergeFetchedCards
 } from '../domain/custom-feed.js';
-import { extractCanonicalPrice } from '../domain/price.js';
-import { getProductCards, getCardProductId } from '../page/cards.js';
+import { extractCanonicalPrice, parsePrice } from '../domain/price.js';
+import { getProductCards, getCardProductId, extractOfferCount, extractCardDiff } from '../page/cards.js';
 import { isShippingPriceActive } from '../page/adapter.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import {
@@ -369,7 +369,16 @@ async function executeFeedFetchSteps({
       if (!pid) continue;
       const dataLink = card.getAttribute?.('data-link') || card.querySelector?.('a[href*="/preisvergleich/"]')?.getAttribute?.('href') || '';
       if (matchesExcludedSubcatSlug(dataLink, excludedSubcatSlugs)) continue;
-      const { price } = extractCanonicalPrice(card);
+      const priceData = extractCanonicalPrice(card);
+      const price = priceData.price;
+      const priceShipping = parsePrice(card.querySelector?.('.shippingPrice .Plugin_Price')?.textContent || '');
+      const priceProduct = parsePrice(card.querySelector?.('.productPrice .Plugin_Price')?.textContent || '');
+      const offerCount = extractOfferCount(card);
+      const siteDiff = extractCardDiff(card);
+      const titleNodes = card.querySelectorAll?.('.bold, .product-name, .productDetails, .Plugin_ProductHeading');
+      const titleLower = (titleNodes && titleNodes.length
+        ? Array.from(titleNodes, n => n.textContent || '').join(' ')
+        : String(card.textContent || '').slice(0, 300)).toLowerCase().trim();
       const clone = card.cloneNode(true);
       if (sanitizeImportedNode(clone) === null) continue;
       pruneSnapshotCardDom(clone);
@@ -377,6 +386,12 @@ async function executeFeedFetchSteps({
       items.push({
         pid,
         price: Number.isFinite(price) ? price : 0,
+        priceShipping: Number.isFinite(priceShipping) ? priceShipping : 0,
+        priceProduct: Number.isFinite(priceProduct) ? priceProduct : 0,
+        priceBasis: priceData.basis || '',
+        offerCount: Number.isFinite(offerCount) ? offerCount : 0,
+        siteDiff: typeof siteDiff === 'number' && !isNaN(siteDiff) ? siteDiff : null,
+        titleLower,
         dataLink,
         html: clone.outerHTML
       });

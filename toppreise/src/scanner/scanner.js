@@ -9,7 +9,7 @@ import { isIdbAvailable } from '../state/idb.js';
 import { analyzePriceTimeSeries, parsePriceStatsFromHtml, extractCanonicalPrice } from '../domain/price.js';
 import { getProductCards, getCardProductId, extractCardData, extractActiveStores, extractOfferCount, scanEligibility } from '../page/cards.js';
 import { dealerLoserFor, applyCardFilters, parseNegativeTerms, scanCandidateState } from '../page/card-filters.js';
-import { isShippingPriceActive, isNeueToppreisePage, triggerProcessListings, triggerPatchCard } from '../page/adapter.js';
+import { isShippingPriceActive, isNeueToppreisePage, isCustomFeedPage, triggerProcessListings, triggerPatchCard, getFeedPoolProvider } from '../page/adapter.js';
 import { recordPriceVerification, flushSightingsWrites } from '../state/sightings.js';
 import { CONFIG } from '../state/config.js';
 import { scanState } from '../state/store.js';
@@ -257,32 +257,50 @@ export async function runProductScanner(options = {}) {
     }
   }
 
-  const cards = getProductCards();
+  const poolProvider = isCustomFeedPage() ? getFeedPoolProvider() : null;
+  const isWindowedPool = Boolean(poolProvider?.isWindowed?.());
   const targets = [];
-  // Same pageHasOffers semantics as the processListings counter: offer-less
-  // feeds must not min-offers-filter everything when Min >= 1.
-  const pageHasOffers = cards.some(card => extractOfferCount(card) > 0);
-  const termsList = parseNegativeTerms();
-  const activeStores = extractActiveStores();
-  const isDealFeed = typeof isFeed === 'boolean' ? isFeed : isNeueToppreisePage();
 
-  const seenTargets = new Set();
-  for (const card of cards) {
-    const cd = extractCardData(card);
-    if (!cd.pid) continue;
-    const targetKey = `${cd.pid}:${cd.cardPriceBasis}`;
-    if (seenTargets.has(targetKey)) continue;
+  if (isWindowedPool) {
+    const poolTargets = poolProvider.getScanTargets?.({ isFeed: false, minDiscount }) || [];
+    for (const pt of poolTargets) {
+      if (!pt?.pid) continue;
+      targets.push({
+        pid: String(pt.pid),
+        price: pt.price || 0,
+        basis: pt.basis || (isShippingPriceActive() ? 'shipping' : 'product'),
+        forceFresh: Boolean(pt.forceFresh),
+        card: poolProvider.getMountedCardByPid?.(pt.pid) || null,
+        discount: pt.discount ?? 0
+      });
+    }
+  } else {
+    const cards = getProductCards();
+    // Same pageHasOffers semantics as the processListings counter: offer-less
+    // feeds must not min-offers-filter everything when Min >= 1.
+    const pageHasOffers = cards.some(card => extractOfferCount(card) > 0);
+    const termsList = parseNegativeTerms();
+    const activeStores = extractActiveStores();
+    const isDealFeed = typeof isFeed === 'boolean' ? isFeed : isNeueToppreisePage();
 
-    cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers, isDealFeed);
-    cd.filters.isDealerLoser = dealerLoserFor(card, activeStores);
+    const seenTargets = new Set();
+    for (const card of cards) {
+      const cd = extractCardData(card);
+      if (!cd.pid) continue;
+      const targetKey = `${cd.pid}:${cd.cardPriceBasis}`;
+      if (seenTargets.has(targetKey)) continue;
 
-    const elig = scanCandidateState(cd, { isFeed: isDealFeed, minDiscount });
-    if (!elig?.canScan) continue;
+      cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers, isDealFeed);
+      cd.filters.isDealerLoser = dealerLoserFor(card, activeStores);
 
-    const discount = cd.discountVal ?? 0;
+      const elig = scanCandidateState(cd, { isFeed: isDealFeed, minDiscount });
+      if (!elig?.canScan) continue;
 
-    seenTargets.add(targetKey);
-    targets.push({ pid: cd.pid, card, discount });
+      const discount = cd.discountVal ?? 0;
+
+      seenTargets.add(targetKey);
+      targets.push({ pid: cd.pid, card, discount });
+    }
   }
 
   if (sortByDiscount) {
@@ -320,20 +338,39 @@ export async function runProductScanner(options = {}) {
       const idx = pendingIndices.shift();
       if (idx === undefined) break;
       const item = targets[idx];
+      const liveCard = isWindowedPool
+        ? (poolProvider.getMountedCardByPid?.(item.pid) || (item.card?.isConnected ? item.card : null))
+        : item.card;
       // Became cached since queueing (hydration, other tab, single click):
       // count it done without a fetch, spinner flash or pacing sleep.
-      if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
-        const { price: qPrice, basis: qBasis } = extractCanonicalPrice(item.card);
-        let qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+      if (liveCard && liveCard.isConnected && getCardProductId(liveCard) === item.pid) {
+        const { price: qPrice, basis: qBasis } = extractCanonicalPrice(liveCard);
+        let qElig = scanEligibility(liveCard, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
         // RAM-evicted but fresh on disk: recover before spinner/fetch/pacing.
         if (qElig.state === 'unchecked' && isIdbAvailable()) {
           const qKey = statsKey(item.pid, qBasis === 'shipping');
           if (hasKnownIdbKey(qKey)) {
             await hydrateKeyFromIdb(qKey);
-            qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+            qElig = scanEligibility(liveCard, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
           }
         }
         if ((qElig.state === 'verified' && qElig.reason === null) || qElig.state === 'unavailable') {
+          completed++;
+          Object.assign(scanState, { progress: { completed, total } });
+          if (onProgress) onProgress(completed, total);
+          continue;
+        }
+      } else if (isWindowedPool && !liveCard) {
+        const qUseShip = item.basis === 'shipping';
+        let cached = getCachedPriceStats(item.pid, false, null, qUseShip);
+        if (!cached && isIdbAvailable()) {
+          const qKey = statsKey(item.pid, qUseShip);
+          if (hasKnownIdbKey(qKey)) {
+            await hydrateKeyFromIdb(qKey);
+            cached = getCachedPriceStats(item.pid, false, null, qUseShip);
+          }
+        }
+        if (cached && (hasUsablePriceStats(cached) || cached.unavailable)) {
           completed++;
           Object.assign(scanState, { progress: { completed, total } });
           if (onProgress) onProgress(completed, total);
@@ -343,38 +380,47 @@ export async function runProductScanner(options = {}) {
       pidInFlightCount.set(item.pid, (pidInFlightCount.get(item.pid) || 0) + 1);
       scanState.batchScanningPids.add(item.pid);
       scanState.currentlyScanningPid = item.pid;
-      try {
-        const badgeEl = item.card.querySelector('.badge-dif, [class*="badge-dif"]');
-        if (badgeEl) {
-          badgeEl.classList.add('tp-deal-loading');
-          setHtmlIfChanged(
-            badgeEl,
-            badgeEl.classList.contains('tp-deal-pill')
-              ? '<span>⏳</span><p>Prüfe...</p>'
-              : '<div class="text">Prüfe...</div><p>⏳</p>'
-          );
-        }
-      } catch {}
+      if (liveCard?.isConnected) {
+        try {
+          const badgeEl = liveCard.querySelector('.badge-dif, [class*="badge-dif"]');
+          if (badgeEl) {
+            badgeEl.classList.add('tp-deal-loading');
+            setHtmlIfChanged(
+              badgeEl,
+              badgeEl.classList.contains('tp-deal-pill')
+                ? '<span>⏳</span><p>Prüfe...</p>'
+                : '<div class="text">Prüfe...</div><p>⏳</p>'
+            );
+          }
+        } catch {}
+      }
 
       let stats = null;
       let cardValid = false;
       try {
         // Pre-fetch identity guard: skip the fetch when the card detached or
         // was reused for another product while queued (post-fetch guard stays).
-        if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
+        if (liveCard && liveCard.isConnected && getCardProductId(liveCard) === item.pid) {
           cardValid = true;
-          const { price: cardPrice, basis: cardBasis } = extractCanonicalPrice(item.card);
-          const cardElig = scanEligibility(item.card, { pid: item.pid, cardPrice, cardPriceBasis: cardBasis });
+          const { price: cardPrice, basis: cardBasis } = extractCanonicalPrice(liveCard);
+          const cardElig = scanEligibility(liveCard, { pid: item.pid, cardPrice, cardPriceBasis: cardBasis });
           const forceFresh = cardElig.state === 'basis-mismatch';
           const cp = Number.isFinite(cardPrice) && cardPrice > 0 ? cardPrice : null;
           stats = await fetchSingleProductPriceStats(item.pid, 2, forceFresh, effectiveCancel, cp, signal, cardBasis);
           // Card-identity guard: reused/detached cards must not collect an
           // earlier request's verification.
-          if (!(item.card.isConnected && getCardProductId(item.card) === item.pid)) {
+          if (!(liveCard.isConnected && getCardProductId(liveCard) === item.pid)) {
             stats = null;
             cardValid = false;
           } else if (stats) {
-            newlyVerified.push({ pid: item.pid, card: item.card });
+            newlyVerified.push({ pid: item.pid, card: liveCard });
+          }
+        } else if (isWindowedPool && !liveCard) {
+          cardValid = true;
+          const cp = Number.isFinite(item.price) && item.price > 0 ? item.price : null;
+          stats = await fetchSingleProductPriceStats(item.pid, 2, Boolean(item.forceFresh), effectiveCancel, cp, signal, item.basis);
+          if (stats) {
+            newlyVerified.push({ pid: item.pid, card: null });
           }
         }
       } finally {
@@ -392,7 +438,7 @@ export async function runProductScanner(options = {}) {
 
       const postCooldownMs = getOriginCooldownUntil() - Date.now();
       if (!stats && cardValid && postCooldownMs > 0) {
-        if (item.card?.isConnected) triggerPatchCard(item.card);
+        if (liveCard?.isConnected) triggerPatchCard(liveCard);
         const itemRetries = (cooldownRetries.get(idx) || 0) + 1;
         cooldownRetries.set(idx, itemRetries);
         consecutiveCooldowns++;
@@ -414,8 +460,11 @@ export async function runProductScanner(options = {}) {
       Object.assign(scanState, { progress: { completed, total } });
       if (onProgress) onProgress(completed, total);
       // Incremental single-card paint during batch scan; full sort/reconcile runs once at completion.
-      if (item.card?.isConnected) {
-        triggerPatchCard(item.card);
+      if (liveCard?.isConnected) {
+        triggerPatchCard(liveCard);
+      }
+      if (isWindowedPool && stats) {
+        poolProvider.onBatchProgress?.();
       }
       const paceMs = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 500 : 250;
       await interruptibleSleep(paceMs, () => abortedByCooldown || isCancelled(signal, shouldCancelFn), signal);

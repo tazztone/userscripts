@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.619
+// @version      2.18.620
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -3987,6 +3987,14 @@ const STYLES_CUSTOM_FEED = `
     color: #b45309 !important;
   }
   .tp-cf-load-more-ipp[hidden] {
+    display: none !important;
+  }
+  .tp-cf-window-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .tp-cf-window-actions[hidden] {
     display: none !important;
   }
   .tp-cf-pager {
@@ -9585,6 +9593,14 @@ const SHADOW_MODAL_STYLES = `
     return true;
   }
 
+  let feedPoolProvider = null;
+  function registerFeedPoolProvider(provider) {
+    feedPoolProvider = provider && typeof provider === 'object' ? provider : null;
+  }
+  function getFeedPoolProvider() {
+    return feedPoolProvider;
+  }
+
   function getPageLang() {
     if (typeof document !== 'undefined') {
       const menuLang = document.querySelector?.('.Plugin_CategoryMenu')?.getAttribute?.('data-lang');
@@ -9972,7 +9988,7 @@ const SHADOW_MODAL_STYLES = `
 
   function extractOfferCount(card) {
     if (card.dataset?.tpOfferCount) return parseInt(card.dataset.tpOfferCount, 10);
-    const count = parseInt(card.textContent.match(/(\d+)\s*(?:Angebote?|offres?|offert[ae]|offers?)/i)?.[1] ?? getCardDealerRows(card).length, 10);
+    const count = parseInt((card.textContent || '').match(/(\d+)\s*(?:Angebote?|offres?|offert[ae]|offers?)/i)?.[1] ?? getCardDealerRows(card).length, 10);
     if (card.dataset) card.dataset.tpOfferCount = String(count);
     return count;
   }
@@ -16236,7 +16252,16 @@ const SHADOW_MODAL_STYLES = `
         if (!pid) continue;
         const dataLink = card.getAttribute?.('data-link') || card.querySelector?.('a[href*="/preisvergleich/"]')?.getAttribute?.('href') || '';
         if (matchesExcludedSubcatSlug(dataLink, excludedSubcatSlugs)) continue;
-        const { price } = extractCanonicalPrice(card);
+        const priceData = extractCanonicalPrice(card);
+        const price = priceData.price;
+        const priceShipping = parsePrice(card.querySelector?.('.shippingPrice .Plugin_Price')?.textContent || '');
+        const priceProduct = parsePrice(card.querySelector?.('.productPrice .Plugin_Price')?.textContent || '');
+        const offerCount = extractOfferCount(card);
+        const siteDiff = extractCardDiff(card);
+        const titleNodes = card.querySelectorAll?.('.bold, .product-name, .productDetails, .Plugin_ProductHeading');
+        const titleLower = (titleNodes && titleNodes.length
+          ? Array.from(titleNodes, n => n.textContent || '').join(' ')
+          : String(card.textContent || '').slice(0, 300)).toLowerCase().trim();
         const clone = card.cloneNode(true);
         if (sanitizeImportedNode(clone) === null) continue;
         pruneSnapshotCardDom(clone);
@@ -16244,6 +16269,12 @@ const SHADOW_MODAL_STYLES = `
         items.push({
           pid,
           price: Number.isFinite(price) ? price : 0,
+          priceShipping: Number.isFinite(priceShipping) ? priceShipping : 0,
+          priceProduct: Number.isFinite(priceProduct) ? priceProduct : 0,
+          priceBasis: priceData.basis || '',
+          offerCount: Number.isFinite(offerCount) ? offerCount : 0,
+          siteDiff: typeof siteDiff === 'number' && !isNaN(siteDiff) ? siteDiff : null,
+          titleLower,
           dataLink,
           html: clone.outerHTML
         });
@@ -16546,6 +16577,275 @@ const SHADOW_MODAL_STYLES = `
       fetchingFlag = false;
       activeFetchController = null;
     }
+  }
+
+  // ─── MODULE: src/features/custom-feed-pool.js ───────────────────────────────
+  /**
+   * Headless Custom Feed Deal Pool Evaluator
+   * Evaluates, filters, scores, ranks, and builds scan targets across all fetched
+   * feed items in pure JS so large feeds (e.g. 10 pages / 900+ deals) only mount
+   * a small Top-N DOM window while keeping full-pool counts and verification.
+   */
+
+
+
+
+
+
+
+
+
+  const CUSTOM_FEED_RENDER_WINDOW = 60;
+
+  function matchesNegativeText(textLower, termsList) {
+    if (!textLower || !termsList || termsList.length === 0) return false;
+    return termsList.some(entry => {
+      if (!entry) return false;
+      const re = typeof entry === 'string' ? null : entry.re;
+      if (re) return re.test(textLower);
+      const term = typeof entry === 'string' ? entry : entry.term;
+      if (!term) return false;
+      return textLower.includes(term);
+    });
+  }
+
+  function resolveItemPrice(item, useShipping) {
+    if (!item) return { price: 0, basis: null };
+    const pShip = Number(item.priceShipping) || 0;
+    const pProd = Number(item.priceProduct) || 0;
+    if (useShipping) {
+      if (pShip > 0) return { price: pShip, basis: 'shipping' };
+      if (pProd > 0) return { price: pProd, basis: 'product' };
+    } else {
+      if (pProd > 0) return { price: pProd, basis: 'product' };
+      if (pShip > 0) return { price: pShip, basis: 'shipping' };
+    }
+    const fallback = Number(item.price) || 0;
+    const fallbackBasis = item.priceBasis === 'shipping' || item.priceBasis === 'product'
+      ? item.priceBasis
+      : (useShipping ? 'shipping' : 'product');
+    return { price: fallback, basis: fallback > 0 ? fallbackBasis : null };
+  }
+
+  function evaluateFeedPool(items, {
+    useShipping = true,
+    termsList = [],
+    minOffers = CONFIG.MIN_OFFERS || 0
+  } = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const counts = {
+      neg: 0,
+      min: 0,
+      dealDisc: 0,
+      price: 0,
+      savings: 0,
+      uncheckedDeals: 0,
+      unavailableDeals: 0,
+      bestpreiseDeals: 0,
+      vortief: 0,
+      uncheckedHidden: 0,
+      dealer: 0,
+      dealerActive: false,
+      filteredCount: 0,
+      dimmed: 0,
+      highlighted: 0,
+      potentialFiltered: 0,
+      potentialDimmed: 0,
+      potentialHighlighted: 0
+    };
+    const headerCounts = { fresh: 0, dropped: 0, filtered: 0, visible: 0, visiblePids: [] };
+    const pageHasOffers = list.some(it => (Number(it?.offerCount) || 0) > 0);
+    const filtersActive = CONFIG.FILTERS_ENABLED !== false;
+    const isHide = m => m !== 'dim' && m !== 'highlight';
+    const visibleEntries = [];
+    const scanTargets = [];
+    const seenScanKeys = new Set();
+
+    for (let idx = 0; idx < list.length; idx++) {
+      const item = list[idx];
+      const pid = item?.pid ? String(item.pid) : '';
+      if (!pid) continue;
+
+      const { price: cardPrice, basis: cardPriceBasis } = resolveItemPrice(item, useShipping);
+      const rawStats = getCardStats(pid, cardPriceBasis, true);
+      const basisOk = basisMatchesFor(rawStats, cardPriceBasis);
+      const stats = basisOk ? rawStats : null;
+      const hasBasisMismatch = Boolean(rawStats && !basisOk);
+      const basisMatches = basisMatchesFor(stats, cardPriceBasis);
+      const vStats = basisMatches ? stats : null;
+      const usable = hasUsablePriceStats(vStats);
+      const diffVal = typeof item.siteDiff === 'number' && !isNaN(item.siteDiff) ? item.siteDiff : null;
+      const discountVal = diffVal === null ? null : (diffVal === 0 ? 0 : -diffVal);
+      const dealScore = (basisMatches && usable && cardPrice > 0) ? computeDealScore(stats, cardPrice) : null;
+      const displayDelta = basisMatches ? getDisplayDelta(cardPrice, stats) : { kind: 'unknown' };
+      const offerCount = Number(item.offerCount) || 0;
+      const effDiscount = getCardEffectiveDiscount({
+        basisMatches,
+        verifiedStats: vStats,
+        stats,
+        cardPriceBasis,
+        dealScore,
+        displayDelta,
+        discountVal,
+        diffVal,
+        cardPrice
+      });
+      const savingsChf = computeSavingsChf(cardPrice, effDiscount);
+
+      const isNeg = CONFIG.FILTER_NEG_ENABLED ? matchesNegativeText(item.titleLower || '', termsList) : false;
+      const isLowOffers = CONFIG.FILTER_MIN_ENABLED ? !!(pageHasOffers && minOffers > 0 && offerCount < minOffers) : false;
+      const kind = displayDelta?.kind;
+      const isVortief = !dealScore && (kind === 'at-low' || kind === 'new-low');
+      const isVortiefExcluded = CONFIG.BESTPREISE_INCLUDE_VORTIEF === false && isVortief;
+      const isVerified = !!dealScore || usable;
+      const isUnchecked = CONFIG.BESTPREISE_HIDE_UNCHECKED === true && !usable;
+      const isBelowMinDiscount = CONFIG.FILTER_DEAL_DISCOUNT_ENABLED && CONFIG.MIN_DEAL_DISCOUNT > 0 && isVerified && effDiscount < CONFIG.MIN_DEAL_DISCOUNT;
+      const minP = CONFIG.FILTER_PRICE_MIN || 0;
+      const maxP = CONFIG.FILTER_PRICE_MAX || 0;
+      const isOutOfPriceRange = CONFIG.FILTER_PRICE_ENABLED && cardPrice > 0 && (
+        (minP > 0 && cardPrice < minP) || (maxP > 0 && cardPrice > maxP)
+      );
+      const minS = CONFIG.FILTER_SAVINGS_MIN || 0;
+      const isBelowMinSavings = CONFIG.FILTER_SAVINGS_ENABLED && isVerified && minS > 0 && savingsChf < minS;
+
+      const filters = {
+        isNeg,
+        isLowOffers,
+        isBelowMinDiscount,
+        isOutOfPriceRange,
+        isBelowMinSavings,
+        isVortiefExcluded,
+        isUnchecked,
+        isDealerLoser: false
+      };
+
+      const hasHit = pred => FILTER_CAUSE_DEFS.some(d => filters[d.flag] && pred(CONFIG[d.modeKey]));
+      const wouldHide = hasHit(isHide);
+      const wouldDim = !wouldHide && hasHit(m => m === 'dim');
+      const wouldHighlight = !wouldHide && !wouldDim && hasHit(m => m === 'highlight');
+      const isFiltered = filtersActive && wouldHide;
+      const isDimmed = filtersActive && wouldDim;
+      const isHighlighted = filtersActive && wouldHighlight;
+
+      if (isDimmed) counts.dimmed++;
+      if (isHighlighted) counts.highlighted++;
+      if (isFiltered) counts.filteredCount++;
+      if (wouldHide) counts.potentialFiltered++;
+      if (wouldDim) counts.potentialDimmed++;
+      if (wouldHighlight) counts.potentialHighlighted++;
+      if (isNeg) counts.neg++;
+      if (isLowOffers) counts.min++;
+      if (isBelowMinDiscount) counts.dealDisc++;
+      if (isOutOfPriceRange) counts.price++;
+      if (isBelowMinSavings) counts.savings++;
+      if (isUnchecked) counts.uncheckedHidden++;
+      if (isVortiefExcluded) counts.vortief++;
+
+      if (dealScore) counts.bestpreiseDeals++;
+      else if ((kind === 'at-low' || kind === 'new-low') && CONFIG.BESTPREISE_INCLUDE_VORTIEF !== false) counts.bestpreiseDeals++;
+
+      const excludedForScan = filtersActive && FILTER_CAUSE_DEFS.some(def => !def.scanExempt && filters[def.flag] && isHide(CONFIG[def.modeKey]));
+      if (!excludedForScan && cardPrice > 0 && cardPriceBasis) {
+        if (stats && stats.unavailable && basisMatchesFor(stats, cardPriceBasis)) {
+          counts.unavailableDeals++;
+        } else if (!usable) {
+          counts.uncheckedDeals++;
+          const scanKey = `${pid}:${cardPriceBasis}`;
+          if (!seenScanKeys.has(scanKey)) {
+            seenScanKeys.add(scanKey);
+            scanTargets.push({
+              pid,
+              price: cardPrice,
+              basis: cardPriceBasis,
+              discount: discountVal ?? 0,
+              forceFresh: hasBasisMismatch,
+              initialOrder: idx
+            });
+          }
+        }
+      }
+
+      if (isFiltered) {
+        headerCounts.filtered++;
+        continue;
+      }
+
+      const st = classifySighting(pid, cardPrice);
+      if (st === 'dropped') headerCounts.dropped++;
+      else if (st === 'new') headerCounts.fresh++;
+      headerCounts.visiblePids.push(pid);
+
+      const rec = getSighting(pid);
+      const discoveredAt = rec ? Math.max(rec.lastDropAt || 0, rec.firstSeen || 0) : 0;
+      const isDeal = !!dealScore || (usable && (kind === 'at-low' || kind === 'new-low'));
+      const tier = isDeal ? 2 : (usable ? 0 : 1);
+
+      visibleEntries.push({
+        item,
+        pid,
+        tier,
+        badgePct: effDiscount,
+        discoveredAt,
+        offerCount,
+        initialOrder: idx
+      });
+    }
+
+    headerCounts.visible = headerCounts.visiblePids.length;
+
+    const sortMode = CONFIG.SORT_BY_OFFERS;
+    const isCategoryGroupActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
+
+    if (sortMode === 'discovered-desc') {
+      visibleEntries.sort((a, b) => (b.discoveredAt - a.discoveredAt) || (b.tier - a.tier) || (b.badgePct - a.badgePct) || (a.initialOrder - b.initialOrder));
+    } else if (CONFIG.BESTPREISE_MODE_ACTIVE || sortMode === 'discount-desc') {
+      visibleEntries.sort((a, b) => (b.tier - a.tier) || (b.badgePct - a.badgePct) || (a.initialOrder - b.initialOrder));
+    } else if (pageHasOffers && sortMode !== 'none') {
+      visibleEntries.sort((a, b) => (sortMode === 'desc' ? (b.offerCount - a.offerCount) : (a.offerCount - b.offerCount)) || (a.initialOrder - b.initialOrder));
+    }
+
+    let rankedVisible = visibleEntries;
+    if (isCategoryGroupActive && visibleEntries.length > 1) {
+      const groupsMap = new Map();
+      for (const entry of visibleEntries) {
+        const cat = resolveCardCategory(entry.item?.dataLink || '');
+        const rootId = cat.rootId || '__other__';
+        let grp = groupsMap.get(rootId);
+        if (!grp) {
+          grp = {
+            rootId,
+            rootTitle: cat.rootTitle || 'Sonstige',
+            entries: [],
+            bestTier: -1,
+            bestBadgePct: -Infinity
+          };
+          groupsMap.set(rootId, grp);
+        }
+        grp.entries.push(entry);
+        if (entry.tier > grp.bestTier || (entry.tier === grp.bestTier && entry.badgePct > grp.bestBadgePct)) {
+          grp.bestTier = entry.tier;
+          grp.bestBadgePct = entry.badgePct;
+        }
+      }
+      const activeGroups = Array.from(groupsMap.values()).sort((a, b) =>
+        (b.bestTier - a.bestTier) ||
+        (b.bestBadgePct - a.bestBadgePct) ||
+        a.rootTitle.localeCompare(b.rootTitle, 'de')
+      );
+      rankedVisible = [];
+      for (const grp of activeGroups) {
+        for (const e of grp.entries) rankedVisible.push(e);
+      }
+    }
+
+    return {
+      totalItems: list.length,
+      visibleEntries: rankedVisible,
+      counts,
+      headerCounts,
+      scanTargets,
+      pageHasOffers
+    };
   }
 
   // ─── MODULE: src/scanner/transport.js ───────────────────────────────────────
@@ -17010,32 +17310,50 @@ const SHADOW_MODAL_STYLES = `
       }
     }
 
-    const cards = getProductCards();
+    const poolProvider = isCustomFeedPage() ? getFeedPoolProvider() : null;
+    const isWindowedPool = Boolean(poolProvider?.isWindowed?.());
     const targets = [];
-    // Same pageHasOffers semantics as the processListings counter: offer-less
-    // feeds must not min-offers-filter everything when Min >= 1.
-    const pageHasOffers = cards.some(card => extractOfferCount(card) > 0);
-    const termsList = parseNegativeTerms();
-    const activeStores = extractActiveStores();
-    const isDealFeed = typeof isFeed === 'boolean' ? isFeed : isNeueToppreisePage();
 
-    const seenTargets = new Set();
-    for (const card of cards) {
-      const cd = extractCardData(card);
-      if (!cd.pid) continue;
-      const targetKey = `${cd.pid}:${cd.cardPriceBasis}`;
-      if (seenTargets.has(targetKey)) continue;
+    if (isWindowedPool) {
+      const poolTargets = poolProvider.getScanTargets?.({ isFeed: false, minDiscount }) || [];
+      for (const pt of poolTargets) {
+        if (!pt?.pid) continue;
+        targets.push({
+          pid: String(pt.pid),
+          price: pt.price || 0,
+          basis: pt.basis || (isShippingPriceActive() ? 'shipping' : 'product'),
+          forceFresh: Boolean(pt.forceFresh),
+          card: poolProvider.getMountedCardByPid?.(pt.pid) || null,
+          discount: pt.discount ?? 0
+        });
+      }
+    } else {
+      const cards = getProductCards();
+      // Same pageHasOffers semantics as the processListings counter: offer-less
+      // feeds must not min-offers-filter everything when Min >= 1.
+      const pageHasOffers = cards.some(card => extractOfferCount(card) > 0);
+      const termsList = parseNegativeTerms();
+      const activeStores = extractActiveStores();
+      const isDealFeed = typeof isFeed === 'boolean' ? isFeed : isNeueToppreisePage();
 
-      cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers, isDealFeed);
-      cd.filters.isDealerLoser = dealerLoserFor(card, activeStores);
+      const seenTargets = new Set();
+      for (const card of cards) {
+        const cd = extractCardData(card);
+        if (!cd.pid) continue;
+        const targetKey = `${cd.pid}:${cd.cardPriceBasis}`;
+        if (seenTargets.has(targetKey)) continue;
 
-      const elig = scanCandidateState(cd, { isFeed: isDealFeed, minDiscount });
-      if (!elig?.canScan) continue;
+        cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers, isDealFeed);
+        cd.filters.isDealerLoser = dealerLoserFor(card, activeStores);
 
-      const discount = cd.discountVal ?? 0;
+        const elig = scanCandidateState(cd, { isFeed: isDealFeed, minDiscount });
+        if (!elig?.canScan) continue;
 
-      seenTargets.add(targetKey);
-      targets.push({ pid: cd.pid, card, discount });
+        const discount = cd.discountVal ?? 0;
+
+        seenTargets.add(targetKey);
+        targets.push({ pid: cd.pid, card, discount });
+      }
     }
 
     if (sortByDiscount) {
@@ -17073,20 +17391,39 @@ const SHADOW_MODAL_STYLES = `
         const idx = pendingIndices.shift();
         if (idx === undefined) break;
         const item = targets[idx];
+        const liveCard = isWindowedPool
+          ? (poolProvider.getMountedCardByPid?.(item.pid) || (item.card?.isConnected ? item.card : null))
+          : item.card;
         // Became cached since queueing (hydration, other tab, single click):
         // count it done without a fetch, spinner flash or pacing sleep.
-        if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
-          const { price: qPrice, basis: qBasis } = extractCanonicalPrice(item.card);
-          let qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+        if (liveCard && liveCard.isConnected && getCardProductId(liveCard) === item.pid) {
+          const { price: qPrice, basis: qBasis } = extractCanonicalPrice(liveCard);
+          let qElig = scanEligibility(liveCard, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
           // RAM-evicted but fresh on disk: recover before spinner/fetch/pacing.
           if (qElig.state === 'unchecked' && isIdbAvailable()) {
             const qKey = statsKey(item.pid, qBasis === 'shipping');
             if (hasKnownIdbKey(qKey)) {
               await hydrateKeyFromIdb(qKey);
-              qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+              qElig = scanEligibility(liveCard, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
             }
           }
           if ((qElig.state === 'verified' && qElig.reason === null) || qElig.state === 'unavailable') {
+            completed++;
+            Object.assign(scanState, { progress: { completed, total } });
+            if (onProgress) onProgress(completed, total);
+            continue;
+          }
+        } else if (isWindowedPool && !liveCard) {
+          const qUseShip = item.basis === 'shipping';
+          let cached = getCachedPriceStats(item.pid, false, null, qUseShip);
+          if (!cached && isIdbAvailable()) {
+            const qKey = statsKey(item.pid, qUseShip);
+            if (hasKnownIdbKey(qKey)) {
+              await hydrateKeyFromIdb(qKey);
+              cached = getCachedPriceStats(item.pid, false, null, qUseShip);
+            }
+          }
+          if (cached && (hasUsablePriceStats(cached) || cached.unavailable)) {
             completed++;
             Object.assign(scanState, { progress: { completed, total } });
             if (onProgress) onProgress(completed, total);
@@ -17096,38 +17433,47 @@ const SHADOW_MODAL_STYLES = `
         pidInFlightCount.set(item.pid, (pidInFlightCount.get(item.pid) || 0) + 1);
         scanState.batchScanningPids.add(item.pid);
         scanState.currentlyScanningPid = item.pid;
-        try {
-          const badgeEl = item.card.querySelector('.badge-dif, [class*="badge-dif"]');
-          if (badgeEl) {
-            badgeEl.classList.add('tp-deal-loading');
-            setHtmlIfChanged(
-              badgeEl,
-              badgeEl.classList.contains('tp-deal-pill')
-                ? '<span>⏳</span><p>Prüfe...</p>'
-                : '<div class="text">Prüfe...</div><p>⏳</p>'
-            );
-          }
-        } catch {}
+        if (liveCard?.isConnected) {
+          try {
+            const badgeEl = liveCard.querySelector('.badge-dif, [class*="badge-dif"]');
+            if (badgeEl) {
+              badgeEl.classList.add('tp-deal-loading');
+              setHtmlIfChanged(
+                badgeEl,
+                badgeEl.classList.contains('tp-deal-pill')
+                  ? '<span>⏳</span><p>Prüfe...</p>'
+                  : '<div class="text">Prüfe...</div><p>⏳</p>'
+              );
+            }
+          } catch {}
+        }
 
         let stats = null;
         let cardValid = false;
         try {
           // Pre-fetch identity guard: skip the fetch when the card detached or
           // was reused for another product while queued (post-fetch guard stays).
-          if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
+          if (liveCard && liveCard.isConnected && getCardProductId(liveCard) === item.pid) {
             cardValid = true;
-            const { price: cardPrice, basis: cardBasis } = extractCanonicalPrice(item.card);
-            const cardElig = scanEligibility(item.card, { pid: item.pid, cardPrice, cardPriceBasis: cardBasis });
+            const { price: cardPrice, basis: cardBasis } = extractCanonicalPrice(liveCard);
+            const cardElig = scanEligibility(liveCard, { pid: item.pid, cardPrice, cardPriceBasis: cardBasis });
             const forceFresh = cardElig.state === 'basis-mismatch';
             const cp = Number.isFinite(cardPrice) && cardPrice > 0 ? cardPrice : null;
             stats = await fetchSingleProductPriceStats(item.pid, 2, forceFresh, effectiveCancel, cp, signal, cardBasis);
             // Card-identity guard: reused/detached cards must not collect an
             // earlier request's verification.
-            if (!(item.card.isConnected && getCardProductId(item.card) === item.pid)) {
+            if (!(liveCard.isConnected && getCardProductId(liveCard) === item.pid)) {
               stats = null;
               cardValid = false;
             } else if (stats) {
-              newlyVerified.push({ pid: item.pid, card: item.card });
+              newlyVerified.push({ pid: item.pid, card: liveCard });
+            }
+          } else if (isWindowedPool && !liveCard) {
+            cardValid = true;
+            const cp = Number.isFinite(item.price) && item.price > 0 ? item.price : null;
+            stats = await fetchSingleProductPriceStats(item.pid, 2, Boolean(item.forceFresh), effectiveCancel, cp, signal, item.basis);
+            if (stats) {
+              newlyVerified.push({ pid: item.pid, card: null });
             }
           }
         } finally {
@@ -17145,7 +17491,7 @@ const SHADOW_MODAL_STYLES = `
 
         const postCooldownMs = getOriginCooldownUntil() - Date.now();
         if (!stats && cardValid && postCooldownMs > 0) {
-          if (item.card?.isConnected) triggerPatchCard(item.card);
+          if (liveCard?.isConnected) triggerPatchCard(liveCard);
           const itemRetries = (cooldownRetries.get(idx) || 0) + 1;
           cooldownRetries.set(idx, itemRetries);
           consecutiveCooldowns++;
@@ -17167,8 +17513,11 @@ const SHADOW_MODAL_STYLES = `
         Object.assign(scanState, { progress: { completed, total } });
         if (onProgress) onProgress(completed, total);
         // Incremental single-card paint during batch scan; full sort/reconcile runs once at completion.
-        if (item.card?.isConnected) {
-          triggerPatchCard(item.card);
+        if (liveCard?.isConnected) {
+          triggerPatchCard(liveCard);
+        }
+        if (isWindowedPool && stats) {
+          poolProvider.onBatchProgress?.();
         }
         const paceMs = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 500 : 250;
         await interruptibleSleep(paceMs, () => abortedByCooldown || isCancelled(signal, shouldCancelFn), signal);
@@ -19570,22 +19919,25 @@ const SHADOW_MODAL_STYLES = `
     card.classList.toggle('tp-deal-fresh', isFresh);
   }
 
-  function renderEmptyState(cards, counts) {
+  function renderEmptyState(cards, counts, totalOverride = 0) {
     let emptyNotice = document.getElementById('tp-empty-state-notice');
 
+    const totalCards = totalOverride > 0 ? totalOverride : cards.length;
     const totalHidden = counts.filteredCount || 0;
 
     // Filtern removes cards: empty state whenever all cards are removed.
-    if (cards.length > 0 && totalHidden >= cards.length) {
+    if (totalCards > 0 && totalHidden >= totalCards) {
       // Static notice: skip rebuild + listener re-bind when nothing changed
       const isNeueFeed = typeof document?.body?.getAttribute === 'function' ? isNeueToppreisePage() : false;
-      const emptySig = `${cards.length}:${totalHidden}:${counts.uncheckedDeals || 0}:${realDealMinDiscount()}:${isNeueFeed}:${CONFIG.BESTPREISE_HIDE_UNCHECKED}:${CONFIG.HIDE_UNCHECKED_MODE}:${counts.uncheckedHidden || 0}`;
+      const emptySig = `${totalCards}:${totalHidden}:${counts.uncheckedDeals || 0}:${realDealMinDiscount()}:${isNeueFeed}:${CONFIG.BESTPREISE_HIDE_UNCHECKED}:${CONFIG.HIDE_UNCHECKED_MODE}:${counts.uncheckedHidden || 0}`;
       if (emptyNotice?.dataset.tpEmptySig === emptySig) return;
       if (!emptyNotice) {
         emptyNotice = document.createElement('div');
         emptyNotice.id = 'tp-empty-state-notice';
         emptyNotice.className = 'tp-empty-state-notice';
-        const listParent = getCardSortableUnit(cards[0])?.parentElement || cards[0]?.parentElement;
+        const listParent = (cards[0] && (getCardSortableUnit(cards[0])?.parentElement || cards[0]?.parentElement))
+          || document.querySelector('#tp-custom-feed-list .row')
+          || document.getElementById('tp-custom-feed-list');
         if (listParent) {
           listParent.insertBefore(emptyNotice, listParent.firstChild);
         }
@@ -19598,7 +19950,7 @@ const SHADOW_MODAL_STYLES = `
         ? `💰 Tiefstpreise verifizieren (≥${minDisc}%)`
         : '💰 Tiefstpreise verifizieren';
       emptyNotice.innerHTML = `
-        <div>🚫 <strong>Alle ${cards.length} Angebote auf dieser Seite sind durch aktive Filter ausgeblendet.</strong></div>
+        <div>🚫 <strong>Alle ${totalCards} Angebote auf dieser Seite sind durch aktive Filter ausgeblendet.</strong></div>
         <div class="tp-empty-state-actions">
           ${counts.uncheckedDeals > 0 ? `<button class="tp-empty-state-btn" id="tp-empty-check-deals-btn" style="border-color: #3b82f6; color: #2563eb;" title="${verifyTitle}">${verifyLabel}</button>` : ''}
           ${CONFIG.BESTPREISE_HIDE_UNCHECKED === true && CONFIG.HIDE_UNCHECKED_MODE === 'hide' ? `<button class="tp-empty-state-btn" id="tp-empty-hide-unchecked-btn" title="Ungeprüfte wieder einblenden (${counts.uncheckedHidden || 0})">Ungeprüfte einblenden</button>` : ''}
@@ -26149,6 +26501,95 @@ const SHADOW_MODAL_STYLES = `
   let unloadListenerBound = false;
   let snapshotLoadSeq = 0;
   let intentionalFeedExit = false;
+  let renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
+  const mountedNodesByPid = new Map();
+  let lastPoolEval = null;
+  let lastBatchPromoteAt = 0;
+
+  function isWindowedSnapshotActive() {
+    return Boolean(
+      isCustomFeedPage() &&
+      Array.isArray(currentSnapshot?.items) &&
+      currentSnapshot.items.length > CUSTOM_FEED_RENDER_WINDOW
+    );
+  }
+
+  function parseWindowItemsIntoNodes(missingItems, alreadySanitized) {
+    const out = new Map();
+    if (!missingItems.length || typeof DOMParser !== 'function') return out;
+    const parser = new DOMParser();
+    const wrappedHtml = `<div id="tp-snap-root">${missingItems.map((it, idx) => (it?.html ? `<div data-tp-snap-idx="${idx}">${it.html}</div>` : '')).join('')}</div>`;
+    const parsed = parser.parseFromString(wrappedHtml, 'text/html');
+    const wrappers = parsed.getElementById('tp-snap-root')?.children || [];
+    for (const wrap of Array.from(wrappers)) {
+      const idx = parseInt(wrap.getAttribute('data-tp-snap-idx') || '-1', 10);
+      const item = missingItems[idx];
+      const card = wrap.firstElementChild;
+      if (!item || !card) continue;
+      const adopted = typeof document.adoptNode === 'function'
+        ? document.adoptNode(card)
+        : (typeof document.importNode === 'function' ? document.importNode(card, true) : card);
+      if (!alreadySanitized) {
+        if (sanitizeImportedNode(adopted) === null) continue;
+        hydrateImportedImages(adopted);
+      }
+      adopted.dataset.tpFeedSources = (item.sources || []).join(',');
+      if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
+      out.set(String(item.pid), adopted);
+    }
+    return out;
+  }
+
+  function syncCustomFeedWindow() {
+    if (typeof document === 'undefined' || !isWindowedSnapshotActive()) {
+      lastPoolEval = null;
+      return null;
+    }
+    const listWrap = document.getElementById(FEED_LIST_ID);
+    const row = listWrap?.querySelector('.row') || listWrap;
+    if (!row) return null;
+
+    const evalRes = evaluateFeedPool(currentSnapshot.items, {
+      useShipping: isShippingPriceActive(),
+      termsList: parseNegativeTerms(),
+      minOffers: CONFIG.MIN_OFFERS
+    });
+    lastPoolEval = evalRes;
+
+    const slice = evalRes.visibleEntries.slice(0, renderWindowSize);
+    const missing = [];
+    for (const entry of slice) {
+      if (!mountedNodesByPid.has(entry.pid)) missing.push(entry.item);
+    }
+    if (missing.length > 0) {
+      const parsedMap = parseWindowItemsIntoNodes(missing, currentSnapshot?.sanitized === true);
+      for (const [pid, node] of parsedMap.entries()) {
+        mountedNodesByPid.set(pid, node);
+      }
+    }
+
+    const desiredNodes = [];
+    for (const entry of slice) {
+      const node = mountedNodesByPid.get(entry.pid);
+      if (node) desiredNodes.push(node);
+    }
+
+    const currentCards = Array.from(row.children).filter(ch => ch.classList?.contains('Plugin_Product') || ch.classList?.contains('mixedBrowsingListProduct'));
+    const sameOrder = currentCards.length === desiredNodes.length && currentCards.every((c, i) => c === desiredNodes[i]);
+    if (!sameOrder) {
+      runWithDomMutationLock(() => {
+        const frag = document.createDocumentFragment();
+        for (const node of desiredNodes) frag.appendChild(node);
+        row.replaceChildren(frag);
+      });
+    }
+
+    return {
+      active: true,
+      renderedCount: desiredNodes.length,
+      ...evalRes
+    };
+  }
 
   function markIntentionalCustomFeedExit() {
     intentionalFeedExit = true;
@@ -26419,12 +26860,24 @@ const SHADOW_MODAL_STYLES = `
           <span id="tp-cf-load-more-info"></span>
           <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
         </div>
+        <div class="tp-cf-window-actions" id="tp-cf-window-actions" hidden>
+          <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-show-more-btn"></button>
+          <button type="button" class="tp-cf-btn" id="tp-cf-show-all-btn"></button>
+        </div>
         <div class="tp-cf-pager">
           <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
           <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
           <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
         </div>
       `;
+      bar.querySelector('#tp-cf-show-more-btn')?.addEventListener('click', () => {
+        renderWindowSize += CUSTOM_FEED_RENDER_WINDOW;
+        triggerProcessListings();
+      });
+      bar.querySelector('#tp-cf-show-all-btn')?.addEventListener('click', () => {
+        renderWindowSize = Math.max(renderWindowSize, currentSnapshot?.items?.length || CUSTOM_FEED_RENDER_WINDOW);
+        triggerProcessListings();
+      });
       bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
         if (isCustomFeedFetching()) return;
         const cur = Number(currentSnapshot?.feedPage) || 0;
@@ -26448,16 +26901,41 @@ const SHADOW_MODAL_STYLES = `
     const pageNum = pageIdx + 1;
     const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
     const totalHits = Number(currentSnapshot?.totalHits) || 0;
+    const isWindowed = isWindowedSnapshotActive() && lastPoolEval;
+    const visibleTotal = isWindowed ? lastPoolEval.visibleEntries.length : items.length;
+    const shownCount = isWindowed ? Math.min(renderWindowSize, visibleTotal) : items.length;
+    const hasMoreInWindow = Boolean(isWindowed && shownCount < visibleTotal);
+
     const infoEl = bar.querySelector('#tp-cf-load-more-info');
     if (infoEl) {
+      const dealLabel = isWindowed
+        ? `${shownCount} von ${visibleTotal} Deals angezeigt`
+        : `${items.length} Deals`;
       if (totalHits > 0) {
         infoEl.textContent = hasNext
-          ? `Seite ${pageNum} · ${items.length} Deals (von ${totalHits.toLocaleString('de-CH')} Treffern)`
-          : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
+          ? `Seite ${pageNum} · ${dealLabel} (von ${totalHits.toLocaleString('de-CH')} Treffern)`
+          : `Seite ${pageNum} · ${dealLabel} · Alle Seiten erreicht`;
       } else {
         infoEl.textContent = hasNext
-          ? `Seite ${pageNum} · ${items.length} Deals`
-          : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
+          ? `Seite ${pageNum} · ${dealLabel}`
+          : `Seite ${pageNum} · ${dealLabel} · Alle Seiten erreicht`;
+      }
+    }
+    const winActions = bar.querySelector('#tp-cf-window-actions');
+    if (winActions) {
+      winActions.hidden = !hasMoreInWindow;
+      if (hasMoreInWindow) {
+        const remaining = visibleTotal - shownCount;
+        const step = Math.min(CUSTOM_FEED_RENDER_WINDOW, remaining);
+        const moreBtn = bar.querySelector('#tp-cf-show-more-btn');
+        if (moreBtn) moreBtn.textContent = `➕ Weitere ${step} anzeigen`;
+        const allBtn = bar.querySelector('#tp-cf-show-all-btn');
+        if (allBtn) {
+          allBtn.textContent = `Alle (${visibleTotal})`;
+          allBtn.title = visibleTotal > 250
+            ? `Alle ${visibleTotal} Karten einblenden (kann bei sehr grossen Listen langsamer sein)`
+            : `Alle ${visibleTotal} Karten einblenden`;
+        }
       }
     }
     const cursors = currentSnapshot?.cursorByRating || {};
@@ -26621,13 +27099,23 @@ const SHADOW_MODAL_STYLES = `
     const row = listWrap.querySelector('.row') || listWrap;
     cancelBatchDealCheck();
     currentSnapshot = snapshot || null;
+    renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
+    mountedNodesByPid.clear();
+    lastPoolEval = null;
 
     const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
     if (items.length === 0) {
-      row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Feed laden</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+      runWithDomMutationLock(() => {
+        row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Feed laden</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+      });
       renderCustomFeedHeader();
       triggerProcessListings();
       return 0;
+    }
+
+    if (items.length > CUSTOM_FEED_RENDER_WINDOW) {
+      triggerProcessListings();
+      return Math.min(renderWindowSize, items.length);
     }
 
     const frag = document.createDocumentFragment();
@@ -26824,6 +27312,32 @@ const SHADOW_MODAL_STYLES = `
       });
     }
 
+    registerFeedPoolProvider({
+      isWindowed: isWindowedSnapshotActive,
+      syncWindow: syncCustomFeedWindow,
+      getMountedCardByPid: pid => {
+        const node = mountedNodesByPid.get(String(pid));
+        return node?.isConnected ? node : null;
+      },
+      getScanTargets: () => {
+        if (!isWindowedSnapshotActive()) return [];
+        const evalRes = evaluateFeedPool(currentSnapshot.items, {
+          useShipping: isShippingPriceActive(),
+          termsList: parseNegativeTerms(),
+          minOffers: CONFIG.MIN_OFFERS
+        });
+        lastPoolEval = evalRes;
+        return evalRes.scanTargets;
+      },
+      onBatchProgress: () => {
+        if (!isWindowedSnapshotActive()) return;
+        const now = Date.now();
+        if (now - lastBatchPromoteAt < 1500) return;
+        lastBatchPromoteAt = now;
+        triggerProcessListings();
+      }
+    });
+
     setSightingsChangeListener(() => {
       if (isCustomFeedPage()) scheduleProcessListings();
     });
@@ -26837,9 +27351,13 @@ const SHADOW_MODAL_STYLES = `
 
   function unmountCustomFeedView() {
     if (typeof document === 'undefined') return;
+    registerFeedPoolProvider(null);
     setSightingsChangeListener(null);
     closeCustomFeedConfig();
     currentSnapshot = null;
+    lastPoolEval = null;
+    mountedNodesByPid.clear();
+    renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
     snapshotLoadSeq++;
     document.documentElement.classList.remove('tp-custom-feed-active');
     if (nativeListHiddenByUs) {
@@ -27789,7 +28307,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.619';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.620';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -27856,7 +28374,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       }
     }
   }
-  registerDomMutationLock(withDomMutationLock);
+  registerDomMutationLock(fn => (isModifyingDOM ? fn() : withDomMutationLock(fn)));
 
   function patchScannedCard(card) {
     if (!card || !card.isConnected || isProductDetailPage()) return;
@@ -27885,11 +28403,22 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
     if (isProductDetailPage()) { dismissChrome(); return; }
     withDomMutationLock(() => {
       try {
+        const isCustomFeed = isCustomFeedPage();
+        const poolState = isCustomFeed ? (getFeedPoolProvider()?.syncWindow?.() || null) : null;
         const cards = getProductCards();
         if (cards.length === 0) {
+          if (poolState?.active && poolState.totalItems > 0) {
+            const emptyBatchCounts = { 'non-dimmed': 0, visible: 0, deals: 0, unsharedByScope: { 'non-dimmed': 0, visible: 0, deals: 0 } };
+            renderEmptyState(cards, poolState.counts, poolState.totalItems);
+            renderSuiteFilterBar(poolState.counts, poolState.pageHasOffers, false, true, true);
+            renderFloatingCTA(poolState.counts, false, emptyBatchCounts);
+            ensureNavbarFeedLink();
+            renderCustomFeedHeader(null, { counts: poolState.headerCounts });
+            return;
+          }
           try { applySorting([], false, []); } catch {}
           dismissChrome();
-          if (isCustomFeedPage()) renderCustomFeedHeader();
+          if (isCustomFeed) renderCustomFeedHeader();
           return;
         }
 
@@ -27897,7 +28426,6 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       const activeStores = extractActiveStores();
       const termsList = parseNegativeTerms();
       const isNeueFeed = isNeueToppreisePage();
-      const isCustomFeed = isCustomFeedPage();
       const isSortPage = isNeueFeed || isSearchPage() || isCustomFeed;
       const minDealDiscount = realDealMinDiscount();
       const cardDataList = cards.map(extractCardData);
@@ -27973,12 +28501,14 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       const showCatGroupBtn = isCustomFeed || isNeueFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true;
 
       // --- Empty state, filter bar & floating verify CTA ---
-      renderEmptyState(cards, counts);
-      renderSuiteFilterBar(counts, pageHasOffers, isNeueFeed, isSortPage, showCatGroupBtn);
-      renderFloatingCTA(counts, isNeueFeed, batchCounts);
+      const effectiveCounts = poolState?.active ? poolState.counts : counts;
+      const effectivePageHasOffers = poolState?.active ? poolState.pageHasOffers : pageHasOffers;
+      renderEmptyState(cards, effectiveCounts, poolState?.active ? poolState.totalItems : 0);
+      renderSuiteFilterBar(effectiveCounts, effectivePageHasOffers, isNeueFeed, isSortPage, showCatGroupBtn);
+      renderFloatingCTA(effectiveCounts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
-      if (isCustomFeed) renderCustomFeedHeader(null, { cards });
+      if (isCustomFeed) renderCustomFeedHeader(null, poolState?.active ? { counts: poolState.headerCounts } : { cards });
       if (isNeueFeed) enhanceCategorySidebar();
       const mig = migrateFilterSplit();
       if (mig.hadMode || mig.modeWasActive) showToast(mig.modeWasActive ? '💎 sortiert jetzt nur noch — Filtern entfernt, Ansicht dimmt (👁️ zeigt sie)' : 'Neu: Filtern entfernt Karten, Ansicht dimmt nur (👁️ zeigt sie)');

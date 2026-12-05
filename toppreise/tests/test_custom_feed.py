@@ -708,4 +708,66 @@ def test_category_grouping_toggle_collapse_and_restore(page: Page):
     assert page.locator('.tp-cat-collapsed').count() == 0
 
 
+def test_custom_feed_windowed_pool_ranks_and_verifies_off_window_deals(page: Page):
+    """Feeds exceeding CUSTOM_FEED_RENDER_WINDOW (60) mount only top 60 DOM cards,
+    report full-pool counts, promote hot off-window deals to #1, and expand on demand."""
+    cards_html = "".join(
+        _card_html(str(2000 + i), f"Pool Item {i}", "200.00")
+        for i in range(120)
+    )
+    page.evaluate(
+        """(cardsHtml) => {
+            document.body.setAttribute('data-current_url', '/produktsuche');
+            document.body.classList.add('showshippingprice');
+            document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+            if (!document.querySelector('.f_browsingListContainer')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'f_browsingListContainer';
+                const nativeList = document.createElement('div');
+                nativeList.className = 'Plugin_MixedBrowsingList';
+                wrap.appendChild(nativeList);
+                document.body.appendChild(wrap);
+            }
+            // Seed item #110 (pid 2110) as a verified -50% deal
+            window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey('2110', true), {
+                tiefstpreis: 200, hoechstpreis: 450, medianPrice: 400, pointsCount: 10,
+                isShippingPrice: true, time: Date.now(),
+                timeSeries: [[Date.now() - 86400000 * 10, 400], [Date.now(), 200]]
+            });
+            window.ToppreiseSuite.updateConfig('BESTPREISE_MODE_ACTIVE', true);
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default', name: 'Large Feed', ratings: ['2'], categoryMode: 'custom',
+                includeCatIds: ['c200'], pagesPerSource: 1
+            }]);
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    return { ok: true, status: 200, text: async () => `<span class="f_hits">120 Treffer</span>${cardsHtml}` };
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+        }""",
+        cards_html,
+    )
+    page.wait_for_selector('#tp-cf-refresh-btn')
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="2110"]')
+
+    # Only 60 cards mounted in DOM, while header + CTA reflect all 120 items
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 60
+    assert '120 Deals' in (page.locator('#tp-cf-stat-total').text_content() or '')
+    assert '119 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
+    # Off-window hot deal #110 (pid 2110) was promoted to #1 in the rendered window
+    first_pid = page.locator('#tp-custom-feed-list .Plugin_Product').first.get_attribute('data-entity-id')
+    assert first_pid == '2110'
+    # Load-more window button expands from 60 -> 120
+    assert page.locator('#tp-cf-show-more-btn').is_visible() is True
+    page.click('#tp-cf-show-more-btn')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 120
+    assert page.locator('#tp-cf-window-actions').is_visible() is False
+
+
+
 

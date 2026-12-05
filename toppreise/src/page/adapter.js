@@ -46,6 +46,14 @@ export function triggerPatchCard(card) {
   return true;
 }
 
+let feedPoolProvider = null;
+export function registerFeedPoolProvider(provider) {
+  feedPoolProvider = provider && typeof provider === 'object' ? provider : null;
+}
+export function getFeedPoolProvider() {
+  return feedPoolProvider;
+}
+
 export function getPageLang() {
   if (typeof document !== 'undefined') {
     const menuLang = document.querySelector?.('.Plugin_CategoryMenu')?.getAttribute?.('data-lang');

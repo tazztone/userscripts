@@ -487,6 +487,14 @@ export const STYLES_CUSTOM_FEED = `
   .tp-cf-load-more-ipp[hidden] {
     display: none !important;
   }
+  .tp-cf-window-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .tp-cf-window-actions[hidden] {
+    display: none !important;
+  }
   .tp-cf-pager {
     display: inline-flex !important;
     align-items: center !important;

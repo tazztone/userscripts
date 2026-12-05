@@ -15,11 +15,13 @@ import {
   loadCustomFeedSnapshot,
   deleteCustomFeedSnapshot
 } from '../features/custom-feed-fetcher.js';
+import { CUSTOM_FEED_RENDER_WINDOW, evaluateFeedPool } from '../features/custom-feed-pool.js';
 import { classifySighting, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import { loadNativeCategoryTree } from '../features/category-tree-model.js';
-import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcessListings, runWithDomMutationLock } from '../page/adapter.js';
+import { isCustomFeedPage, isSearchPage, isShippingPriceActive, triggerProcessListings, scheduleProcessListings, runWithDomMutationLock, registerFeedPoolProvider } from '../page/adapter.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
+import { parseNegativeTerms } from '../page/card-filters.js';
 import { extractCanonicalPrice } from '../domain/price.js';
 import { cancelBatchDealCheck } from '../scanner/scanner.js';
 import { openPriceAlarmForProduct } from '../features/price-alarm.js';
@@ -40,6 +42,95 @@ let savedDocumentTitle = null;
 let unloadListenerBound = false;
 let snapshotLoadSeq = 0;
 let intentionalFeedExit = false;
+let renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
+const mountedNodesByPid = new Map();
+let lastPoolEval = null;
+let lastBatchPromoteAt = 0;
+
+function isWindowedSnapshotActive() {
+  return Boolean(
+    isCustomFeedPage() &&
+    Array.isArray(currentSnapshot?.items) &&
+    currentSnapshot.items.length > CUSTOM_FEED_RENDER_WINDOW
+  );
+}
+
+function parseWindowItemsIntoNodes(missingItems, alreadySanitized) {
+  const out = new Map();
+  if (!missingItems.length || typeof DOMParser !== 'function') return out;
+  const parser = new DOMParser();
+  const wrappedHtml = `<div id="tp-snap-root">${missingItems.map((it, idx) => (it?.html ? `<div data-tp-snap-idx="${idx}">${it.html}</div>` : '')).join('')}</div>`;
+  const parsed = parser.parseFromString(wrappedHtml, 'text/html');
+  const wrappers = parsed.getElementById('tp-snap-root')?.children || [];
+  for (const wrap of Array.from(wrappers)) {
+    const idx = parseInt(wrap.getAttribute('data-tp-snap-idx') || '-1', 10);
+    const item = missingItems[idx];
+    const card = wrap.firstElementChild;
+    if (!item || !card) continue;
+    const adopted = typeof document.adoptNode === 'function'
+      ? document.adoptNode(card)
+      : (typeof document.importNode === 'function' ? document.importNode(card, true) : card);
+    if (!alreadySanitized) {
+      if (sanitizeImportedNode(adopted) === null) continue;
+      hydrateImportedImages(adopted);
+    }
+    adopted.dataset.tpFeedSources = (item.sources || []).join(',');
+    if (item.isDoubleHit) adopted.dataset.tpFeedDoubleHit = '1';
+    out.set(String(item.pid), adopted);
+  }
+  return out;
+}
+
+export function syncCustomFeedWindow() {
+  if (typeof document === 'undefined' || !isWindowedSnapshotActive()) {
+    lastPoolEval = null;
+    return null;
+  }
+  const listWrap = document.getElementById(FEED_LIST_ID);
+  const row = listWrap?.querySelector('.row') || listWrap;
+  if (!row) return null;
+
+  const evalRes = evaluateFeedPool(currentSnapshot.items, {
+    useShipping: isShippingPriceActive(),
+    termsList: parseNegativeTerms(),
+    minOffers: CONFIG.MIN_OFFERS
+  });
+  lastPoolEval = evalRes;
+
+  const slice = evalRes.visibleEntries.slice(0, renderWindowSize);
+  const missing = [];
+  for (const entry of slice) {
+    if (!mountedNodesByPid.has(entry.pid)) missing.push(entry.item);
+  }
+  if (missing.length > 0) {
+    const parsedMap = parseWindowItemsIntoNodes(missing, currentSnapshot?.sanitized === true);
+    for (const [pid, node] of parsedMap.entries()) {
+      mountedNodesByPid.set(pid, node);
+    }
+  }
+
+  const desiredNodes = [];
+  for (const entry of slice) {
+    const node = mountedNodesByPid.get(entry.pid);
+    if (node) desiredNodes.push(node);
+  }
+
+  const currentCards = Array.from(row.children).filter(ch => ch.classList?.contains('Plugin_Product') || ch.classList?.contains('mixedBrowsingListProduct'));
+  const sameOrder = currentCards.length === desiredNodes.length && currentCards.every((c, i) => c === desiredNodes[i]);
+  if (!sameOrder) {
+    runWithDomMutationLock(() => {
+      const frag = document.createDocumentFragment();
+      for (const node of desiredNodes) frag.appendChild(node);
+      row.replaceChildren(frag);
+    });
+  }
+
+  return {
+    active: true,
+    renderedCount: desiredNodes.length,
+    ...evalRes
+  };
+}
 
 export function markIntentionalCustomFeedExit() {
   intentionalFeedExit = true;
@@ -310,12 +401,24 @@ function renderLoadMoreBar(progress = null) {
         <span id="tp-cf-load-more-info"></span>
         <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
       </div>
+      <div class="tp-cf-window-actions" id="tp-cf-window-actions" hidden>
+        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-show-more-btn"></button>
+        <button type="button" class="tp-cf-btn" id="tp-cf-show-all-btn"></button>
+      </div>
       <div class="tp-cf-pager">
         <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
         <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
         <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
       </div>
     `;
+    bar.querySelector('#tp-cf-show-more-btn')?.addEventListener('click', () => {
+      renderWindowSize += CUSTOM_FEED_RENDER_WINDOW;
+      triggerProcessListings();
+    });
+    bar.querySelector('#tp-cf-show-all-btn')?.addEventListener('click', () => {
+      renderWindowSize = Math.max(renderWindowSize, currentSnapshot?.items?.length || CUSTOM_FEED_RENDER_WINDOW);
+      triggerProcessListings();
+    });
     bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
       if (isCustomFeedFetching()) return;
       const cur = Number(currentSnapshot?.feedPage) || 0;
@@ -339,16 +442,41 @@ function renderLoadMoreBar(progress = null) {
   const pageNum = pageIdx + 1;
   const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
   const totalHits = Number(currentSnapshot?.totalHits) || 0;
+  const isWindowed = isWindowedSnapshotActive() && lastPoolEval;
+  const visibleTotal = isWindowed ? lastPoolEval.visibleEntries.length : items.length;
+  const shownCount = isWindowed ? Math.min(renderWindowSize, visibleTotal) : items.length;
+  const hasMoreInWindow = Boolean(isWindowed && shownCount < visibleTotal);
+
   const infoEl = bar.querySelector('#tp-cf-load-more-info');
   if (infoEl) {
+    const dealLabel = isWindowed
+      ? `${shownCount} von ${visibleTotal} Deals angezeigt`
+      : `${items.length} Deals`;
     if (totalHits > 0) {
       infoEl.textContent = hasNext
-        ? `Seite ${pageNum} · ${items.length} Deals (von ${totalHits.toLocaleString('de-CH')} Treffern)`
-        : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
+        ? `Seite ${pageNum} · ${dealLabel} (von ${totalHits.toLocaleString('de-CH')} Treffern)`
+        : `Seite ${pageNum} · ${dealLabel} · Alle Seiten erreicht`;
     } else {
       infoEl.textContent = hasNext
-        ? `Seite ${pageNum} · ${items.length} Deals`
-        : `Seite ${pageNum} · ${items.length} Deals · Alle Seiten erreicht`;
+        ? `Seite ${pageNum} · ${dealLabel}`
+        : `Seite ${pageNum} · ${dealLabel} · Alle Seiten erreicht`;
+    }
+  }
+  const winActions = bar.querySelector('#tp-cf-window-actions');
+  if (winActions) {
+    winActions.hidden = !hasMoreInWindow;
+    if (hasMoreInWindow) {
+      const remaining = visibleTotal - shownCount;
+      const step = Math.min(CUSTOM_FEED_RENDER_WINDOW, remaining);
+      const moreBtn = bar.querySelector('#tp-cf-show-more-btn');
+      if (moreBtn) moreBtn.textContent = `➕ Weitere ${step} anzeigen`;
+      const allBtn = bar.querySelector('#tp-cf-show-all-btn');
+      if (allBtn) {
+        allBtn.textContent = `Alle (${visibleTotal})`;
+        allBtn.title = visibleTotal > 250
+          ? `Alle ${visibleTotal} Karten einblenden (kann bei sehr grossen Listen langsamer sein)`
+          : `Alle ${visibleTotal} Karten einblenden`;
+      }
     }
   }
   const cursors = currentSnapshot?.cursorByRating || {};
@@ -512,13 +640,23 @@ export function renderSnapshotIntoFeedList(snapshot) {
   const row = listWrap.querySelector('.row') || listWrap;
   cancelBatchDealCheck();
   currentSnapshot = snapshot || null;
+  renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
+  mountedNodesByPid.clear();
+  lastPoolEval = null;
 
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
   if (items.length === 0) {
-    row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Feed laden</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+    runWithDomMutationLock(() => {
+      row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Feed laden</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+    });
     renderCustomFeedHeader();
     triggerProcessListings();
     return 0;
+  }
+
+  if (items.length > CUSTOM_FEED_RENDER_WINDOW) {
+    triggerProcessListings();
+    return Math.min(renderWindowSize, items.length);
   }
 
   const frag = document.createDocumentFragment();
@@ -715,6 +853,32 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
     });
   }
 
+  registerFeedPoolProvider({
+    isWindowed: isWindowedSnapshotActive,
+    syncWindow: syncCustomFeedWindow,
+    getMountedCardByPid: pid => {
+      const node = mountedNodesByPid.get(String(pid));
+      return node?.isConnected ? node : null;
+    },
+    getScanTargets: () => {
+      if (!isWindowedSnapshotActive()) return [];
+      const evalRes = evaluateFeedPool(currentSnapshot.items, {
+        useShipping: isShippingPriceActive(),
+        termsList: parseNegativeTerms(),
+        minOffers: CONFIG.MIN_OFFERS
+      });
+      lastPoolEval = evalRes;
+      return evalRes.scanTargets;
+    },
+    onBatchProgress: () => {
+      if (!isWindowedSnapshotActive()) return;
+      const now = Date.now();
+      if (now - lastBatchPromoteAt < 1500) return;
+      lastBatchPromoteAt = now;
+      triggerProcessListings();
+    }
+  });
+
   setSightingsChangeListener(() => {
     if (isCustomFeedPage()) scheduleProcessListings();
   });
@@ -728,9 +892,13 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
 
 export function unmountCustomFeedView() {
   if (typeof document === 'undefined') return;
+  registerFeedPoolProvider(null);
   setSightingsChangeListener(null);
   closeCustomFeedConfig();
   currentSnapshot = null;
+  lastPoolEval = null;
+  mountedNodesByPid.clear();
+  renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
   snapshotLoadSeq++;
   document.documentElement.classList.remove('tp-custom-feed-active');
   if (nativeListHiddenByUs) {

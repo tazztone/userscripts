@@ -82,7 +82,7 @@ export function getProductCards(root = (typeof document !== 'undefined' ? docume
 
 export function extractOfferCount(card) {
   if (card.dataset?.tpOfferCount) return parseInt(card.dataset.tpOfferCount, 10);
-  const count = parseInt(card.textContent.match(/(\d+)\s*(?:Angebote?|offres?|offert[ae]|offers?)/i)?.[1] ?? getCardDealerRows(card).length, 10);
+  const count = parseInt((card.textContent || '').match(/(\d+)\s*(?:Angebote?|offres?|offert[ae]|offers?)/i)?.[1] ?? getCardDealerRows(card).length, 10);
   if (card.dataset) card.dataset.tpOfferCount = String(count);
   return count;
 }

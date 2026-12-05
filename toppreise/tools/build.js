@@ -101,6 +101,7 @@ export function buildBundle() {
     'page/sort.js',
     'page/feed-refresh.js',
     'features/custom-feed-fetcher.js',
+    'features/custom-feed-pool.js',
     'scanner/transport.js',
     'scanner/scanner.js',
     'ui/fresh-glow.js',
