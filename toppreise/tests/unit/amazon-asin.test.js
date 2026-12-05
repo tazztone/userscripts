@@ -245,3 +245,30 @@ describe('Amazon ASIN resolution and caching', () => {
     });
   });
 });
+
+describe('ASIN negative cache', () => {
+  it('avoids a 2nd HEAD/fetch after a clean non-Amazon redirect, while network errors and 405 do not negative-cache', async () => {
+    clearMemoryAsinCache();
+    const s = memStorage();
+    let calls = 0;
+    const nonAmazon = async () => { calls++; return { status: 200, url: 'https://www.galaxus.ch/product/1' }; };
+    assert.equal(await resolveAmazonAsin('/ext_de?pid=901', 'p901', s, nonAmazon), null);
+    assert.equal(getCachedAsin('p901', s), null);
+    assert.equal(await resolveAmazonAsin('/ext_de?pid=901', 'p901', s, nonAmazon), null);
+    assert.equal(calls, 1, 'second lookup served from negative cache');
+
+    // Network error must NOT negative-cache
+    let errCalls = 0;
+    const failFetch = async () => { errCalls++; throw new Error('offline'); };
+    assert.equal(await resolveAmazonAsin('/ext_de?pid=902', 'p902', s, failFetch), null);
+    assert.equal(await resolveAmazonAsin('/ext_de?pid=902', 'p902', s, failFetch), null);
+    assert.equal(errCalls, 2);
+
+    // Non-Amazon 405 must NOT negative-cache
+    let rejectCalls = 0;
+    const rejectFetch = async () => { rejectCalls++; return { status: 405, url: 'https://www.toppreise.ch/ext_de?pid=903' }; };
+    assert.equal(await resolveAmazonAsin('/ext_de?pid=903', 'p903', s, rejectFetch), null);
+    assert.equal(await resolveAmazonAsin('/ext_de?pid=903', 'p903', s, rejectFetch), null);
+    assert.equal(rejectCalls, 2);
+  });
+});

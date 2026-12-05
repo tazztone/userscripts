@@ -5,7 +5,7 @@
 
 import { SELECTORS } from './selectors.js';
 import { parsePrice } from '../domain/price.js';
-import { getCachedAsin, setCachedAsin, lruSet } from '../scanner/cache.js';
+import { getCachedAsinState, setCachedAsin, setCachedAsinUnavailable, isCacheEntryFresh, lruSet } from '../scanner/cache.js';
 import { fetchWithTimeout, gmRequestWithTimeout, getOriginCooldownUntil, setOriginCooldownUntil, parseRetryAfterMs, backoffMs } from '../state/net.js';
 
 const PRODUCT_PATH_RE = /^\/(?:preisvergleich|price-comparison|comparateur-de-prix)\//;
@@ -261,14 +261,16 @@ export function pickCheapestOffer(offers, useShipping = false) {
 // same-origin, kein CORS-Problem). Katalog-Zeilen → .Plugin_Offer-Blöcke (inkl.
 // /ext_de-Direktlink zum günstigsten Angebot) → JSON-LD (nur Count). Händler
 // immer auf Karten-Preisbasis (Versand/Produkt).
-export async function fetchProductInfoDetailed(productUrl, timeoutMs = 10000, useShipping = false) {
+async function fetchProductInfoRaw(productUrl, timeoutMs = 10000) {
   // offers = loaded page-1 rows; totalOffers = JSON-LD AggregateOffer count
   // when present (0 otherwise). Callers keep reading `offers` — no migration.
-  const out = { dealer: '', offers: 0, dealerUrl: '', totalOffers: 0 };
-  if (typeof fetch === 'undefined' || typeof DOMParser === 'undefined') return { info: out, transient: false };
-  if (!/^https?:\/\//i.test(productUrl || '')) return { info: out, transient: false };
-  if (!isToppreiseProductUrl(productUrl)) return { info: out, transient: false };
-  if (Date.now() < getOriginCooldownUntil()) return { info: out, transient: true };
+  const mkOut = () => ({ dealer: '', offers: 0, dealerUrl: '', totalOffers: 0 });
+  const out = mkOut();
+  const none = transient => ({ p: out, s: mkOut(), transient });
+  if (typeof fetch === 'undefined' || typeof DOMParser === 'undefined') return none(false);
+  if (!/^https?:\/\//i.test(productUrl || '')) return none(false);
+  if (!isToppreiseProductUrl(productUrl)) return none(false);
+  if (Date.now() < getOriginCooldownUntil()) return none(true);
 
   const maxRetries = 1;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -288,16 +290,16 @@ export async function fetchProductInfoDetailed(productUrl, timeoutMs = 10000, us
             continue;
           }
           setOriginCooldownUntil(Date.now() + Math.max(wait, 400));
-          return { info: out, transient: true };
+          return none(true);
         }
         if (res?.status >= 500) {
           if (canRetry) {
             await new Promise(r => setTimeout(r, backoffMs(attempt, 400)));
             continue;
           }
-          return { info: out, transient: true };
+          return none(true);
         }
-        return { info: out, transient: false };
+        return none(false);
       }
       const doc = new DOMParser().parseFromString(html || '', 'text/html');
       // Single dealer policy: dealer rows first (feed shape), then .Plugin_Offer
@@ -307,14 +309,17 @@ export async function fetchProductInfoDetailed(productUrl, timeoutMs = 10000, us
       const dealerRows = parseDealerRows(doc);
       const offers = dealerRows.length ? dealerRows : parseProductOffers(doc);
       if (offers.length) {
-        out.offers = offers.length;
-        out.totalOffers = jsonLdOfferTotal(doc);
-        const best = pickCheapestOffer(offers, useShipping);
-        out.dealer = best ? best.dealer : '';
-        if (best?.url) {
-          out.dealerUrl = resolveHttpUrl(best.url, productUrl);
-        }
-        return { info: out, transient: false };
+        const total = jsonLdOfferTotal(doc);
+        const side = useShipping => {
+          const best = pickCheapestOffer(offers, useShipping);
+          return {
+            dealer: best ? best.dealer : '',
+            offers: offers.length,
+            dealerUrl: best?.url ? resolveHttpUrl(best.url, productUrl) : '',
+            totalOffers: total
+          };
+        };
+        return { p: side(false), s: side(true), transient: false };
       }
       const scripts = Array.from(doc.querySelectorAll('script[type="application/ld+json"]'));
       for (const s of scripts) {
@@ -323,25 +328,52 @@ export async function fetchProductInfoDetailed(productUrl, timeoutMs = 10000, us
           if (found.dealer || found.offers || found.totalOffers) {
             // Count-only unter Versandbasis: unbekannter Versandpreis kann nie
             // einen Delivered-Preis-Sieger küren — nur die Anzahl übernehmen.
-            if (useShipping) {
-              return { info: { dealer: '', offers: found.offers, dealerUrl: '', totalOffers: found.totalOffers || 0 }, transient: false };
-            }
-            return { info: { dealer: found.dealer, offers: found.offers, dealerUrl: '', totalOffers: found.totalOffers || 0 }, transient: false };
+            const totalOffers = found.totalOffers || 0;
+            return {
+              p: { dealer: found.dealer, offers: found.offers, dealerUrl: '', totalOffers },
+              s: { dealer: '', offers: found.offers, dealerUrl: '', totalOffers },
+              transient: false
+            };
           }
         } catch { /* Block einzeln ignorieren */ }
       }
       console.debug('[Toppreise-Suite] Händler-Fallback leer', { htmlBytes: (html || '').length, rowCount: offers.length, jsonLdBlocks: scripts.length });
-      return { info: out, transient: false };
+      return none(false);
     } catch (err) {
-      if (err?.cancelled) return { info: out, transient: false };
+      if (err?.cancelled) return none(false);
       if (attempt < maxRetries && (Date.now() - attemptStart) < 1000) {
         await new Promise(r => setTimeout(r, backoffMs(attempt, 400)));
         continue;
       }
-      return { info: out, transient: true };
+      return none(true);
     }
   }
-  return { info: out, transient: false };
+  return none(false);
+}
+
+// One product-page GET serves both price bases and every concurrent caller
+// (dealer button, share, batch): parse once, pick per basis.
+const productInfoInFlight = new Map();
+
+export async function fetchProductInfoDetailed(productUrl, timeoutMs = 10000, useShipping = false) {
+  const empty = () => ({ dealer: '', offers: 0, dealerUrl: '', totalOffers: 0 });
+  if (typeof fetch === 'undefined' || typeof DOMParser === 'undefined') return { info: empty(), altInfo: null, transient: false };
+  if (!/^https?:\/\//i.test(productUrl || '')) return { info: empty(), altInfo: null, transient: false };
+  if (!isToppreiseProductUrl(productUrl)) return { info: empty(), altInfo: null, transient: false };
+  if (Date.now() < getOriginCooldownUntil()) return { info: empty(), altInfo: null, transient: true };
+  let pending = productInfoInFlight.get(productUrl);
+  if (!pending) {
+    pending = fetchProductInfoRaw(productUrl, timeoutMs).finally(() => {
+      if (productInfoInFlight.get(productUrl) === pending) productInfoInFlight.delete(productUrl);
+    });
+    productInfoInFlight.set(productUrl, pending);
+  }
+  const raw = await pending;
+  return {
+    info: { ...(useShipping ? raw.s : raw.p) },
+    altInfo: { ...(useShipping ? raw.p : raw.s) },
+    transient: raw.transient
+  };
 }
 
 export async function fetchProductInfo(productUrl, timeoutMs = 10000, useShipping = false) {
@@ -389,17 +421,27 @@ export function clearMemoryAsinCache() {
 // Caches persistently per productId in localStorage and memory.
 function cacheAsin(productId, asin, storage) {
   if (!asin || !productId) return;
-  lruSet(memoryAsinCache, productId, asin, 500);
+  lruSet(memoryAsinCache, productId, { asin, unavailable: false, time: Date.now() }, 500);
   setCachedAsin(productId, asin, storage);
+}
+
+function cacheAsinUnavailable(productId, storage) {
+  if (!productId) return;
+  lruSet(memoryAsinCache, productId, { asin: null, unavailable: true, time: Date.now() }, 500);
+  setCachedAsinUnavailable(productId, storage);
 }
 
 export async function resolveAmazonAsin(directUrl, productId = null, storage = null, fetchFn = null) {
   if (productId) {
-    if (memoryAsinCache.has(productId)) return memoryAsinCache.get(productId);
-    const cached = getCachedAsin(productId, storage);
-    if (cached) {
-      lruSet(memoryAsinCache, productId, cached, 500);
-      return cached;
+    if (memoryAsinCache.has(productId)) {
+      const mem = memoryAsinCache.get(productId);
+      if (mem && isCacheEntryFresh(mem)) return mem.unavailable ? null : mem.asin;
+      memoryAsinCache.delete(productId);
+    }
+    const cached = getCachedAsinState(productId, storage);
+    if (cached.hit) {
+      lruSet(memoryAsinCache, productId, { asin: cached.asin, unavailable: cached.unavailable, time: Date.now() }, 500);
+      return cached.asin;
     }
   }
 
@@ -433,7 +475,11 @@ export async function resolveAmazonAsin(directUrl, productId = null, storage = n
         const res = await fetchFn(target);
         const resolvedUrl = res?.url || res?.location || (typeof res === 'string' ? res : '');
         const asin = isAllowedAmazonUrl(resolvedUrl) ? parseAmazonAsin(resolvedUrl) : null;
-        cacheAsin(productId, asin, storage);
+        if (asin) {
+          cacheAsin(productId, asin, storage);
+        } else if (res?.status === undefined || (res.status >= 200 && res.status < 400) || isAllowedAmazonUrl(resolvedUrl)) {
+          cacheAsinUnavailable(productId, storage);
+        }
         return asin || null;
       } catch {
         return null;
@@ -458,7 +504,11 @@ export async function resolveAmazonAsin(directUrl, productId = null, storage = n
         });
         const loc = res?.finalUrl || res?.responseHeaders?.match(/(?:^|\r?\n)location:\s*([^\r\n]+)/i)?.[1] || '';
         const asin = isAllowedAmazonUrl(loc) ? parseAmazonAsin(loc) : null;
-        cacheAsin(productId, asin, storage);
+        if (asin) {
+          cacheAsin(productId, asin, storage);
+        } else if ((res?.status >= 200 && res?.status < 400) || isAllowedAmazonUrl(loc)) {
+          cacheAsinUnavailable(productId, storage);
+        }
         return asin || null;
       }
       if (typeof fetch !== 'undefined') {
@@ -468,7 +518,11 @@ export async function resolveAmazonAsin(directUrl, productId = null, storage = n
           { timeoutMs: 6000, source: 'asin', label: 'HEAD', isOk: r => isAsinHeadOk(r, r?.url || '') }
         );
         const asin = isAllowedAmazonUrl(res.url) ? parseAmazonAsin(res.url) : null;
-        cacheAsin(productId, asin, storage);
+        if (asin) {
+          cacheAsin(productId, asin, storage);
+        } else if ((res?.status >= 200 && res?.status < 400) || isAllowedAmazonUrl(res?.url || '')) {
+          cacheAsinUnavailable(productId, storage);
+        }
         return asin || null;
       }
     } catch {

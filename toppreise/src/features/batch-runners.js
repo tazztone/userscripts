@@ -11,7 +11,7 @@ import { SELECTORS } from '../page/selectors.js';
 import { isShippingPriceActive } from '../page/adapter.js';
 import { openTabUrl } from '../utils/common.js';
 import { interruptibleSleep } from '../scanner/transport.js';
-import { fetchProductInfo, extractDealer } from '../page/product-offers.js';
+import { fetchProductInfoDetailed, extractDealer } from '../page/product-offers.js';
 import { getCachedDealer, setCachedDealer, getCachedPriceStats, getSharedDeal, setSharedDeal, fullSeries } from '../scanner/cache.js';
 import { priceToCents } from '../domain/price.js';
 import { formatDealMessage, forumRecipeFor, resolveShareFields } from './discord-recipe.js';
@@ -324,7 +324,12 @@ export async function runBatchDiscordShare(items, channel, { onProgress, signal 
       let dealerUrl = it.dealerUrl;
       let offers = it.offerCount;
       if ((!dealer || !dealerUrl || !offers) && it.url) {
-        const info = await fetchProductInfo(it.url, undefined, useShipping).catch(() => null);
+        const res = await fetchProductInfoDetailed(it.url, undefined, useShipping).catch(() => null);
+        const info = res?.info;
+        const altInfo = res?.altInfo;
+        if (altInfo?.dealer) {
+          setCachedDealer(it.pid, !useShipping, altInfo.dealer, altInfo.dealerUrl || '', undefined, altInfo.offers || 0, altInfo.totalOffers || 0);
+        }
         if (info?.dealer) {
           dealer = dealer || info.dealer;
           dealerUrl = dealerUrl || info.dealerUrl;

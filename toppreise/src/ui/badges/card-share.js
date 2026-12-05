@@ -45,7 +45,7 @@ import {
   extractShareData,
   extractDealer,
   extractDealerUrl,
-  fetchProductInfo,
+  fetchProductInfoDetailed,
   resolveAmazonAsin,
   parseProductOffers,
   pickCheapestOffer,
@@ -315,9 +315,17 @@ export async function triggerDiscordShare({
         }
       }
       if ((!dealer || !dealerUrl || !offers) && url) {
-        const info = await fetchProductInfo(url, undefined, useShipping).catch(() => null);
+        const res = await fetchProductInfoDetailed(url, undefined, useShipping).catch(() => null);
+        const info = res?.info;
+        const altInfo = res?.altInfo;
         if (cancelled) return;
         if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
+        if (altInfo?.dealer) {
+          const altShipping = !useShipping;
+          const altKey = `${snap.pid}:${altShipping ? 's' : 'p'}`;
+          lruSet(dealerCache, altKey, { dealer: altInfo.dealer, url: altInfo.dealerUrl || '', offers: altInfo.offers || 0, totalOffers: altInfo.totalOffers || 0 });
+          setCachedDealer(snap.pid, altShipping, altInfo.dealer, altInfo.dealerUrl || '', undefined, altInfo.offers || 0, altInfo.totalOffers || 0);
+        }
         if (info) {
           dealer = dealer || info.dealer;
           dealerUrl = dealerUrl || info.dealerUrl;

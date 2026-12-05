@@ -154,6 +154,12 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
         if (analysis && analysis.tiefstpreis > 0) {
           analysis.isShippingPrice = useShipping;
           setCachedPriceStats(productId, analysis, false, undefined, useShipping, gen);
+          if (!useShipping && pick.noShippingSeries === true) {
+            const prevShip = getCachedPriceStats(productId, false, null, true);
+            if (!hasUsablePriceStats(prevShip)) {
+              setCachedPriceStats(productId, { noShippingSeries: true }, true, undefined, true, gen);
+            }
+          }
           recordPriceVerification(productId, currentPrice, useShipping ? 's' : 'p');
           return analysis;
         }

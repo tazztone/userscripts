@@ -157,7 +157,7 @@ export async function fetchPriceTimeSeries(productId, retries = 1, shouldCancelF
         return { series: data[1], isShipping: true, ...(hasProd ? { altSeries: data[0], altIsShipping: false } : {}) };
       }
       if (hasProd) {
-        return { series: data[0], isShipping: false, ...(hasShip ? { altSeries: data[1], altIsShipping: true } : {}) };
+        return { series: data[0], isShipping: false, ...(hasShip ? { altSeries: data[1], altIsShipping: true } : { noShippingSeries: true }) };
       }
       if (Array.isArray(data[0]) && typeof data[0][0] === 'number') {
         return { series: data, isShipping: false }; // Raw points [[t1, p1], [t2, p2]]

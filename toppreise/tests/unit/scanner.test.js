@@ -573,3 +573,38 @@ describe('runProductScanner 429 cooldown & price filter', () => {
     assert.ok(calls >= 4 && calls <= 12, `expected bounded retries, got ${calls}`);
   });
 });
+
+describe('product-mode scan marks missing shipping series', () => {
+  it('writes 48h noShippingSeries marker to _s slot so switching to shipping mode skips refetch', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevShip = CONFIG.USE_SHIPPING_PRICE;
+    memoryCache.clear();
+    activeFetches.clear();
+    resetOriginCooldown();
+    let calls = 0;
+    const now = Date.now();
+    const prodOnly = [[[now - 3 * DAY, 120], [now - 2 * DAY, 110], [now - DAY, 100], [now, 95]]];
+    globalThis.fetch = async () => {
+      calls++;
+      return { ok: true, status: 200, json: async () => prodOnly };
+    };
+    try {
+      CONFIG.USE_SHIPPING_PRICE = false;
+      const pStats = await fetchSingleProductPriceStats('prod-only-99', 0, false, null, 95, null, 'product');
+      assert.equal(pStats?.tiefstpreis, 95);
+      assert.equal(calls, 1);
+      const shipSlot = getCachedPriceStats('prod-only-99', false, null, true);
+      assert.equal(shipSlot?.unavailable, true);
+      assert.equal(shipSlot?.noShippingSeries, true);
+      // Switching to shipping mode hits the cached negative marker -> 0 new fetches
+      const sStats = await fetchSingleProductPriceStats('prod-only-99', 0, false, null, 95, null, 'shipping');
+      assert.equal(sStats, null);
+      assert.equal(calls, 1);
+    } finally {
+      globalThis.fetch = prevFetch;
+      CONFIG.USE_SHIPPING_PRICE = prevShip;
+      memoryCache.clear();
+      activeFetches.clear();
+    }
+  });
+});

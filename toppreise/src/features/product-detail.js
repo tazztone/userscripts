@@ -17,9 +17,9 @@ import { formatSearchQuery, formatReviewTooltip } from './tavily-search.js';
 import { openAiPopover } from '../ui/badges/card-ai-popover.js';
 import { openAiLauncherPopover } from '../ui/ai-launcher-popover.js';
 import { openSparklinePopout, renderSparkline } from '../ui/sparkline.js';
-import { extractShareData, parseProductOffers, pickCheapestOffer } from '../page/product-offers.js';
+import { extractShareData, parseProductOffers, pickCheapestOffer, jsonLdOfferTotal, isAllowedAmazonUrl, parseAmazonAsin } from '../page/product-offers.js';
 import { triggerDiscordShare } from '../ui/badges/card-share.js';
-import { getSharedDeal, fullSeries, isPriceCacheHydrated, ensurePriceCacheHydrated } from '../scanner/cache.js';
+import { getSharedDeal, fullSeries, isPriceCacheHydrated, ensurePriceCacheHydrated, setCachedDealer, setCachedAsin } from '../scanner/cache.js';
 import { isIdbAvailable } from '../state/idb.js';
 import { setHtmlIfChanged, setTitleIfChanged } from '../ui/badges/dom-helpers.js';
 
@@ -437,6 +437,41 @@ export function renderDetailSparkline(pid, title, currentPrice, stats, priceBasi
   }
 }
 
+function seedDetailOfferCaches(pid) {
+  if (!pid || typeof document === 'undefined') return;
+  const liveOffers = parseProductOffers(document);
+  if (!liveOffers.length) return;
+  const totalOffers = jsonLdOfferTotal(document);
+  const pageUrl = typeof location !== 'undefined' ? location.href : '';
+  const resolveUrl = raw => {
+    if (!raw || typeof raw !== 'string') return '';
+    try {
+      const u = pageUrl ? new URL(raw, pageUrl).href : raw;
+      return /^https?:/i.test(u) ? u : '';
+    } catch { return ''; }
+  };
+  let foundAsin = null;
+  for (const useShip of [false, true]) {
+    const best = pickCheapestOffer(liveOffers, useShip);
+    if (!best?.dealer) continue;
+    const resolved = resolveUrl(best.url);
+    setCachedDealer(pid, useShip, best.dealer, resolved, undefined, liveOffers.length, totalOffers);
+    if (!foundAsin && resolved && isAllowedAmazonUrl(resolved)) {
+      foundAsin = parseAmazonAsin(resolved);
+    }
+  }
+  if (!foundAsin) {
+    for (const o of liveOffers) {
+      const resolved = resolveUrl(o.url);
+      if (resolved && isAllowedAmazonUrl(resolved)) {
+        foundAsin = parseAmazonAsin(resolved);
+        if (foundAsin) break;
+      }
+    }
+  }
+  if (foundAsin) setCachedAsin(pid, foundAsin);
+}
+
 export async function processProductDetailPage(domLock = fn => fn(), retryDepth = 0) {
   const run = ++detailRun;
   const pid = getDetailProductId();
@@ -447,6 +482,7 @@ export async function processProductDetailPage(domLock = fn => fn(), retryDepth 
 
   const { price: currentPrice, basis: priceBasis } = getDetailLowestPrice();
   if (!(currentPrice > 0)) { domLock(removeDetailDecorations); return; }
+  seedDetailOfferCaches(pid);
 
   const primaryHeading = headings[0];
   const shareScope = primaryHeading?.closest?.('.Page_DetailProduct, .Page_Product, #page, main, [class*="Product"]') || primaryHeading;

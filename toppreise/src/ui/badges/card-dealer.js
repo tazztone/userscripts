@@ -48,8 +48,14 @@ export async function ensureDealerInfo(card, pid, useShipping) {
 
   const promise = (async () => {
     try {
-      const { info, transient } = await fetchProductInfoDetailed(productUrl, undefined, reqShipping).catch(() => ({ info: null, transient: true }));
+      const { info, altInfo, transient } = await fetchProductInfoDetailed(productUrl, undefined, reqShipping).catch(() => ({ info: null, altInfo: null, transient: true }));
       if (reqGen !== currentCacheGen()) return null;
+      if (altInfo?.dealer) {
+        const altShipping = !reqShipping;
+        const altKey = `${pid}:${altShipping ? 's' : 'p'}`;
+        lruSet(dealerCache, altKey, { dealer: altInfo.dealer, url: altInfo.dealerUrl || '', offers: altInfo.offers || 0, totalOffers: altInfo.totalOffers || 0 });
+        setCachedDealer(pid, altShipping, altInfo.dealer, altInfo.dealerUrl || '', undefined, altInfo.offers || 0, altInfo.totalOffers || 0);
+      }
       if (info?.dealer) {
         const entry = { dealer: info.dealer, url: info.dealerUrl || '', offers: info.offers || 0, totalOffers: info.totalOffers || 0 };
         lruSet(dealerCache, reqKey, entry);

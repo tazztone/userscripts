@@ -890,22 +890,36 @@ export function setSharedDeal(productId, priceCents, storage = null) {
   }
 }
 
-export function getCachedAsin(productId, storage = null) {
-  if (!productId) return null;
+export function getCachedAsinState(productId, storage = null) {
+  if (!productId) return { hit: false, asin: null, unavailable: false };
   storage = resolveStorage(storage);
   try {
     const raw = storage?.getItem(ASIN_CACHE_PREFIX + productId);
-    if (!raw) return null;
+    if (!raw) return { hit: false, asin: null, unavailable: false };
     const entry = JSON.parse(raw);
-    if (!entry?.asin) return null;
-    if (!isCacheEntryFresh({ time: entry.time ?? 0 })) return null;
-    return entry.asin;
+    if (entry?.asin && isCacheEntryFresh({ time: entry.time ?? 0 })) {
+      return { hit: true, asin: entry.asin, unavailable: false };
+    }
+    if (entry?.unavailable === true && isCacheEntryFresh(entry)) {
+      return { hit: true, asin: null, unavailable: true };
+    }
   } catch (e) {}
-  return null;
+  return { hit: false, asin: null, unavailable: false };
+}
+
+export function getCachedAsin(productId, storage = null) {
+  const st = getCachedAsinState(productId, storage);
+  return st.hit && !st.unavailable ? st.asin : null;
 }
 
 export function setCachedAsin(productId, asin, storage = null) {
   if (!productId || !asin) return;
   storage = resolveStorage(storage);
   safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), asin: String(asin).toUpperCase() }));
+}
+
+export function setCachedAsinUnavailable(productId, storage = null) {
+  if (!productId) return;
+  storage = resolveStorage(storage);
+  safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), unavailable: true }));
 }

@@ -704,4 +704,56 @@ describe('Product Detail Page Feature Suite', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('seeds both p and s dealer cache slots from live .Plugin_Offer blocks', async () => {
+    const { getCachedDealer, clearPriceStatsCache, setCachedPriceStats } = await import('../../src/scanner/cache.js');
+    const prevWin = globalThis.window;
+    const prevBC = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel = class { postMessage() {} close() {} };
+    const store = new Map();
+    const ls = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), key: i => [...store.keys()][i] ?? null, get length() { return store.size; } };
+    globalThis.window = { localStorage: ls };
+    const origQsa = document.querySelectorAll.bind(document);
+    const mkOffer = (dealer, prod, ship, href) => ({
+      closest: () => null,
+      getAttribute: () => null,
+      querySelector: s => {
+        if (s.includes('img[alt]')) return { getAttribute: () => dealer };
+        if (s.includes('productPrice')) return { textContent: `CHF ${prod}` };
+        if (s.includes('shippingPrice')) return { textContent: `CHF ${ship}` };
+        if (s.includes('/ext_')) return { getAttribute: () => href };
+        return null;
+      }
+    });
+    const offers = [
+      mkOffer('ProdShop', '100.00', '112.00', '/ext_de?oid=10'),
+      mkOffer('ShipShop', '105.00', '105.00', '/ext_de?oid=11')
+    ];
+    document.querySelectorAll = sel => (sel === '.Plugin_Offer' ? offers : origQsa(sel));
+    try {
+      clearPriceStatsCache();
+      const h1 = mockNode('h1');
+      h1.textContent = 'Test Prod';
+      document.body.appendChild(h1);
+      const priceBox = mockNode('div');
+      priceBox.className = 'f_priceContainer';
+      const priceInfo = mockNode('div');
+      priceInfo.className = 'Plugin_PriceInformation price_information_product';
+      const priceEl = mockNode('div');
+      priceEl.className = 'Plugin_Price';
+      priceEl.textContent = '100';
+      priceInfo.appendChild(priceEl);
+      priceBox.appendChild(priceInfo);
+      document.body.appendChild(priceBox);
+      setCachedPriceStats('867323', { tiefstpreis: 90, medianPrice: 120, isShippingPrice: false }, false, null, false);
+      await processProductDetailPage();
+      assert.equal(getCachedDealer('867323', false)?.dealer, 'ProdShop');
+      assert.equal(getCachedDealer('867323', true)?.dealer, 'ShipShop');
+    } finally {
+      document.querySelectorAll = origQsa;
+      if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+      globalThis.BroadcastChannel = prevBC;
+      clearPriceStatsCache();
+    }
+  });
 });

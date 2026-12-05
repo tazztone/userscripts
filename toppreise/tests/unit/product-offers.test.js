@@ -259,3 +259,53 @@ describe('product-offers module', () => {
     }
   });
 });
+
+describe('fetchProductInfoDetailed dual-basis & URL dedup', () => {
+  it('returns both p and s dealer info and deduplicates concurrent callers on the same URL', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevParser = globalThis.DOMParser;
+    resetOriginCooldown();
+    const mkOffer = (dealer, product, shipping, href) => ({
+      closest: () => null,
+      getAttribute: () => null,
+      querySelector: s => {
+        if (s.includes('img[alt]')) return { getAttribute: () => dealer };
+        if (s.includes('productPrice')) return { textContent: `CHF ${product}` };
+        if (s.includes('shippingPrice')) return { textContent: `CHF ${shipping}` };
+        if (s.includes('/ext_')) return { getAttribute: () => href };
+        return null;
+      }
+    });
+    const doc = {
+      querySelectorAll: sel => (sel === '.Plugin_Offer' ? [
+        mkOffer('ShopProd', '100.00', '115.00', '/ext_de?oid=1'),
+        mkOffer('ShopShip', '104.00', '104.00', '/ext_de?oid=2')
+      ] : [])
+    };
+    globalThis.DOMParser = class { parseFromString() { return doc; } };
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      await new Promise(r => setTimeout(r, 15));
+      return { ok: true, status: 200, text: async () => '<html></html>' };
+    };
+    try {
+      const url = 'https://www.toppreise.ch/preisvergleich/Cat/Dual-p9911';
+      const [pRes, sRes] = await Promise.all([
+        fetchProductInfoDetailed(url, 2000, false),
+        fetchProductInfoDetailed(url, 2000, true)
+      ]);
+      assert.equal(calls, 1, 'concurrent p + s share one GET');
+      assert.equal(pRes.info.dealer, 'ShopProd');
+      assert.equal(pRes.altInfo.dealer, 'ShopShip');
+      assert.equal(sRes.info.dealer, 'ShopShip');
+      assert.equal(sRes.altInfo.dealer, 'ShopProd');
+      const plain = await fetchProductInfo(url, 2000, false);
+      assert.deepEqual(Object.keys(plain).sort(), ['dealer', 'dealerUrl', 'offers', 'totalOffers']);
+    } finally {
+      resetOriginCooldown();
+      globalThis.fetch = prevFetch;
+      if (prevParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = prevParser;
+    }
+  });
+});
