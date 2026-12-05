@@ -7,7 +7,7 @@
 import { analyzePriceTimeSeries, medianOf, pctDrop } from '../domain/price.js';
 import { CONFIG } from '../state/config.js';
 import { isShippingPriceActive } from '../page/adapter.js';
-import { IDB_STORES, isIdbAvailable, idbGetAll, idbPut, idbPutBatch, idbClear, idbPrune } from '../state/idb.js';
+import { IDB_STORES, isIdbAvailable, idbGet, idbGetAllResult, idbPut, idbPutBatch, idbClear, idbPrune } from '../state/idb.js';
 
 export const STATS_CACHE_PREFIX = 'tp_hist_v1_';
 const STATS_DAY_MS = 86400000;
@@ -81,34 +81,219 @@ export const MAX_MEMORY_CACHE_ITEMS = 2000;
 let idbHistoryHydrated = false;
 let idbHistoryCount = 0;
 
+// Cross-tab + IDB bookkeeping. CONFIG is only read inside functions (this
+// module loads before state/config.js in the bundle).
+const CACHE_BC_NAME = 'tp_suite_cache_v1';
+let cacheChannel = null;
+let priceCacheChangeListener = null;
+let hydratePromise = null;
+let hydrateRetryTimer = null;
+let touchFlushTimer = null;
+const knownIdbKeys = new Set();
+const pendingIdbReads = new Set();
+const lastAccessMap = new Map();
+const dirtyTouches = new Set();
+const touchFlushedAt = new Map();
+const TOUCH_FLUSH_MIN_MS = 30 * 60 * 1000;
+
+export const isPriceCacheHydrated = () => idbHistoryHydrated;
+export const hasKnownIdbKey = key => knownIdbKeys.has(key);
+export function setPriceCacheChangeListener(fn) {
+  priceCacheChangeListener = typeof fn === 'function' ? fn : null;
+}
+const notifyPriceCacheChange = () => { try { priceCacheChangeListener?.(); } catch {} };
+export function resetCacheHydrationForTesting() {
+  idbHistoryHydrated = false;
+  idbHistoryCount = 0;
+  hydratePromise = null;
+  if (hydrateRetryTimer) clearTimeout(hydrateRetryTimer);
+  hydrateRetryTimer = null;
+  if (touchFlushTimer) clearTimeout(touchFlushTimer);
+  touchFlushTimer = null;
+  knownIdbKeys.clear();
+  pendingIdbReads.clear();
+  lastAccessMap.clear();
+  dirtyTouches.clear();
+  touchFlushedAt.clear();
+}
+
+// Negative entries expire fast (retry soon) — except "no shipping series"
+// markers, whose answer is stable and shares the positive TTL.
+export function cacheTtlMsFor(entry) {
+  const hours = (entry?.unavailable && entry.noShippingSeries !== true)
+    ? (CONFIG?.NEGATIVE_CACHE_HOURS || 2)
+    : (CONFIG?.REAL_DEAL_CACHE_HOURS || 48);
+  return hours * 3600 * 1000;
+}
+
+const activeBasisSuffix = () => { try { return resolveShipping(null) ? '_s' : '_p'; } catch { return '_p'; } };
+const keyBasis = key => (typeof key === 'string' && (key.endsWith('_s') || key.endsWith('_p')) ? key.slice(-2) : '');
+const rowAccess = row => Number(row?.a) || Number(row?.t) || Number(row?.v?.time) || 0;
+
+function decodeEntryInPlace(entry) {
+  if (entry?.timeSeries && !Array.isArray(entry.timeSeries)) entry.timeSeries = decodeTimeSeries(entry.timeSeries);
+  return entry;
+}
+
+function getCacheChannel() {
+  if (cacheChannel) return cacheChannel;
+  try {
+    const BC = typeof window !== 'undefined' ? globalThis.BroadcastChannel : null;
+    if (typeof BC === 'function') {
+      cacheChannel = new BC(CACHE_BC_NAME);
+      cacheChannel.onmessage = ev => applyCacheBroadcast(ev?.data);
+    }
+  } catch {}
+  return cacheChannel;
+}
+function broadcastCache(msg) {
+  try { getCacheChannel()?.postMessage(msg); } catch {}
+}
+
+// Receiver side of the cross-tab channel (exported for tests).
+export function applyCacheBroadcast(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'put' && msg.key && msg.entry) {
+    const entry = decodeEntryInPlace({ ...msg.entry });
+    if (!isCacheEntryFresh(entry, false)) return;
+    lruSet(memoryCache, msg.key, ensureFreshAnalysis(entry));
+    knownIdbKeys.add(msg.key);
+    lastAccessMap.set(msg.key, Number(entry.time) || Date.now());
+    idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
+    notifyPriceCacheChange();
+  } else if (msg.type === 'clear') {
+    cacheGeneration++;
+    memoryCache.clear();
+    knownIdbKeys.clear();
+    lastAccessMap.clear();
+    dirtyTouches.clear();
+    touchFlushedAt.clear();
+    idbHistoryCount = 0;
+    notifyPriceCacheChange();
+  } else if (msg.type === 'recompute') {
+    notifyPriceCacheChange();
+  }
+}
+
+// TTL-aware, basis-aware, LRU-ordered disk prune (one atomic IDB tx).
+export function pruneIdbHistory() {
+  if (!isIdbAvailable()) return Promise.resolve(0);
+  const activeSuffix = activeBasisSuffix();
+  const accessOf = row => Math.max(lastAccessMap.get(row?.k) || 0, rowAccess(row));
+  return idbPrune(IDB_STORES.HISTORY, {
+    maxEntries: CONFIG?.CACHE_DISK_LIMIT ?? 2000,
+    timeField: 't',
+    keyField: 'k',
+    isExpired: (row, now) => {
+      const ts = Number(row?.v?.time) || Number(row?.t) || 0;
+      return !row?.v || !ts || now - ts >= cacheTtlMsFor(row.v);
+    },
+    evictOrder: (a, b) => {
+      const aAlt = keyBasis(a?.k) && keyBasis(a.k) !== activeSuffix;
+      const bAlt = keyBasis(b?.k) && keyBasis(b.k) !== activeSuffix;
+      if (aAlt !== bAlt) return aAlt ? -1 : 1;
+      return accessOf(a) - accessOf(b);
+    }
+  }).then(removed => {
+    idbHistoryCount = Math.max(0, idbHistoryCount - removed);
+    return removed;
+  }).catch(() => 0);
+}
+
+function scheduleTouchFlush() {
+  if (touchFlushTimer) return;
+  touchFlushTimer = setTimeout(() => {
+    touchFlushTimer = null;
+    const rows = [];
+    for (const k of dirtyTouches) {
+      const e = memoryCache.get(k);
+      if (e && !e.unavailable) rows.push({ k, v: serializeStatsForDisk(e), t: e.time, a: lastAccessMap.get(k) || Date.now() });
+    }
+    dirtyTouches.clear();
+    if (rows.length) idbPutBatch(IDB_STORES.HISTORY, rows);
+  }, 3000);
+  touchFlushTimer.unref?.();
+}
+function touchAccess(key) {
+  const now = Date.now();
+  lastAccessMap.set(key, now);
+  if (!isIdbAvailable() || !knownIdbKeys.has(key)) return;
+  if (now - (touchFlushedAt.get(key) ?? 0) < TOUCH_FLUSH_MIN_MS) return;
+  touchFlushedAt.set(key, now);
+  dirtyTouches.add(key);
+  scheduleTouchFlush();
+}
+
+export function ensurePriceCacheHydrated() {
+  if (!isIdbAvailable()) return Promise.resolve(0);
+  if (idbHistoryHydrated) return Promise.resolve(idbHistoryCount);
+  if (!hydratePromise) {
+    hydratePromise = hydratePriceCacheFromIdb().finally(() => { hydratePromise = null; });
+  }
+  return hydratePromise;
+}
+
 export async function hydratePriceCacheFromIdb() {
   if (!isIdbAvailable()) return 0;
+  getCacheChannel();
   try {
-    const rows = await idbGetAll(IDB_STORES.HISTORY);
-    // Sort oldest-first so lruSet retains the most recent entries if rows exceed RAM limit.
-    rows.sort((a, b) => (Number(a?.t) || Number(a?.v?.time) || 0) - (Number(b?.t) || Number(b?.v?.time) || 0));
+    const res = await idbGetAllResult(IDB_STORES.HISTORY);
+    if (!res.ok) {
+      // Open/tx failure is not an empty store: stay un-hydrated and retry once.
+      if (!hydrateRetryTimer) {
+        hydrateRetryTimer = setTimeout(() => {
+          hydrateRetryTimer = null;
+          ensurePriceCacheHydrated().then(n => { if (n > 0) notifyPriceCacheChange(); }).catch(() => {});
+        }, 1500);
+        hydrateRetryTimer.unref?.();
+      }
+      return 0;
+    }
+    // Entries written/verified before hydration landed must stay MRU.
+    const preExisting = Array.from(memoryCache.entries());
+    const activeSuffix = activeBasisSuffix();
+    const rows = res.rows;
+    // Lowest priority first so lruSet keeps the best rows when over the RAM cap:
+    // inactive basis before active, then oldest access first.
+    rows.sort((a, b) => {
+      const aAlt = keyBasis(a?.k) && keyBasis(a.k) !== activeSuffix ? 0 : 1;
+      const bAlt = keyBasis(b?.k) && keyBasis(b.k) !== activeSuffix ? 0 : 1;
+      return (aAlt - bAlt) || (rowAccess(a) - rowAccess(b));
+    });
     let loaded = 0;
     for (const row of rows) {
       if (!row?.k || !row?.v) continue;
-      const entry = { ...row.v };
-      if (entry?.timeSeries && !Array.isArray(entry.timeSeries)) {
-        entry.timeSeries = decodeTimeSeries(entry.timeSeries);
-      }
+      const entry = decodeEntryInPlace({ ...row.v });
       if (!isCacheEntryFresh(entry, false)) continue;
       const fresh = ensureFreshAnalysis(entry);
+      knownIdbKeys.add(row.k);
+      lastAccessMap.set(row.k, rowAccess(row) || Number(entry.time) || 0);
       if (!memoryCache.has(row.k)) {
         lruSet(memoryCache, row.k, fresh);
       }
       loaded++;
     }
+    for (const [k, v] of preExisting) lruSet(memoryCache, k, v);
     idbHistoryHydrated = true;
     idbHistoryCount = loaded;
-    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
-    idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
+    pruneIdbHistory();
     return loaded;
   } catch {
     return 0;
   }
+}
+
+// Read-through for RAM-evicted keys that are still fresh on disk.
+export async function hydrateKeyFromIdb(key) {
+  if (!key || !isIdbAvailable()) return null;
+  const row = await idbGet(IDB_STORES.HISTORY, key);
+  if (!row?.v) { knownIdbKeys.delete(key); return null; }
+  const entry = decodeEntryInPlace({ ...row.v });
+  if (!isCacheEntryFresh(entry, false)) { knownIdbKeys.delete(key); return null; }
+  const fresh = ensureFreshAnalysis(entry);
+  lruSet(memoryCache, key, fresh);
+  lastAccessMap.set(key, Date.now());
+  return fresh;
 }
 
 export function lruSet(map, key, val, cap = (CONFIG?.CACHE_MEMORY_LIMIT ?? MAX_MEMORY_CACHE_ITEMS)) {
@@ -169,16 +354,8 @@ export function isCacheEntryFresh(parsed, ignoreNegativeCache = false) {
   if (!parsed) return false;
   const ageMs = Date.now() - (parsed.time || 0);
 
-  if (parsed.unavailable) {
-    if (ignoreNegativeCache) return false;
-    const negHours = CONFIG.NEGATIVE_CACHE_HOURS;
-    const negTtlMs = (negHours || 2) * 3600 * 1000;
-    return ageMs < negTtlMs;
-  }
-
-  const realHours = CONFIG.REAL_DEAL_CACHE_HOURS;
-  const ttlMs = (realHours || 48) * 3600 * 1000;
-  return ageMs < ttlMs;
+  if (parsed.unavailable && ignoreNegativeCache) return false;
+  return ageMs < cacheTtlMsFor(parsed);
 }
 export const hasUsablePriceStats = stats => !!stats && !stats.unavailable && (Number.isFinite(stats?.tiefstpreis) ? stats.tiefstpreis > 0 : Number.isFinite(stats?.medianPrice) && stats.medianPrice > 0);
 
@@ -221,6 +398,7 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
     const entries = [];
     const keysToRemove = [];
     let totalBytes = 0;
+    const activeSuffix = activeBasisSuffix();
 
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
@@ -236,7 +414,7 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
           } else {
             const bytes = (key.length + raw.length) * 2;
             totalBytes += bytes;
-            entries.push({ key, time: itemTime, age, bytes, isShared: key.startsWith(SHARED_CACHE_PREFIX) });
+            entries.push({ key, time: itemTime, age, bytes, isShared: key.startsWith(SHARED_CACHE_PREFIX), isAlt: key.startsWith(STATS_CACHE_PREFIX) && !!keyBasis(key) && keyBasis(key) !== activeSuffix });
           }
         } catch (e) {
           keysToRemove.push(key);
@@ -251,7 +429,8 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
       const targetBytes = Math.round(MAX_CACHE_BYTES * 0.8);
       const evicted = new Set();
       // 1) Evict non-shared entries past REAL_DEAL_CACHE_HOURS oldest-first
-      const stale = active.filter(e => !e.isShared && e.age > realTtlMs).sort((a, b) => a.time - b.time);
+      const byEvict = (a, b) => (Number(b.isAlt) - Number(a.isAlt)) || (a.time - b.time);
+      const stale = active.filter(e => !e.isShared && e.age > realTtlMs).sort(byEvict);
       for (const e of stale) {
         if (totalBytes <= targetBytes) break;
         storage.removeItem(e.key);
@@ -260,7 +439,7 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
       }
       // 2) If still over ceiling, evict oldest entries regardless of age
       if (totalBytes > targetBytes) {
-        const rest = active.filter(e => !evicted.has(e.key)).sort((a, b) => a.time - b.time);
+        const rest = active.filter(e => !evicted.has(e.key)).sort(byEvict);
         for (const e of rest) {
           if (totalBytes <= targetBytes) break;
           storage.removeItem(e.key);
@@ -271,12 +450,13 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
       if (evicted.size > 0) active = active.filter(e => !evicted.has(e.key));
     }
 
+    const evictOrder = (a, b) => (Number(b.isAlt) - Number(a.isAlt)) || (a.time - b.time);
     if (forceEvict && active.length > 0) {
-      active.sort((a, b) => a.time - b.time);
+      active.sort(evictOrder);
       const evictCount = Math.max(1, Math.ceil(active.length * 0.25));
       active.slice(0, evictCount).forEach(e => storage.removeItem(e.key));
     } else if (active.length > diskLimit) {
-      active.sort((a, b) => a.time - b.time);
+      active.sort(evictOrder);
       const target = Math.max(50, Math.round(diskLimit * 0.8));
       active.slice(0, Math.max(0, active.length - target)).forEach(e => storage.removeItem(e.key));
     }
@@ -285,6 +465,7 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
 
 export function getCachedPriceStats(productId, ignoreNegativeCache = false, storage = null, useShippingOverride = null) {
   if (!productId) return null;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
   const targetShipping = resolveShipping(useShippingOverride);
   const isModeMatch = entry => {
@@ -303,6 +484,7 @@ export function getCachedPriceStats(productId, ignoreNegativeCache = false, stor
         } else {
           const fresh = ensureFreshAnalysis(memData);
           lruSet(memoryCache, key, fresh);
+          touchAccess(key);
           return fresh;
         }
       } else {
@@ -329,7 +511,17 @@ export function getCachedPriceStats(productId, ignoreNegativeCache = false, stor
         }
       } catch {}
     }
-    if (!raw) return null;
+    if (!raw) {
+      // RAM-evicted but still fresh on disk: async read-through, repaint on landing.
+      if (!explicitStorage && isIdbAvailable() && knownIdbKeys.has(key) && !pendingIdbReads.has(key)) {
+        pendingIdbReads.add(key);
+        hydrateKeyFromIdb(key)
+          .then(found => { if (found) notifyPriceCacheChange(); })
+          .catch(() => {})
+          .finally(() => pendingIdbReads.delete(key));
+      }
+      return null;
+    }
     let parsed = JSON.parse(raw);
     if (parsed?.timeSeries && !Array.isArray(parsed.timeSeries)) {
       parsed.timeSeries = decodeTimeSeries(parsed.timeSeries);
@@ -374,24 +566,39 @@ export function setCachedPriceStats(productId, stats, isUnavailable = false, sto
   const s = resolveShipping(useShippingOverride);
   const { time: _t, medianSig: _m, ...rest } = stats || {};
   const payload = isUnavailable
-    ? { time: Date.now(), unavailable: true, isShippingPrice: s }
+    ? { time: Date.now(), unavailable: true, isShippingPrice: s, ...(stats?.noShippingSeries ? { noShippingSeries: true } : null) }
     : { time: Date.now(), medianSig: currentMedianSig(), ...rest };
 
   lruSet(memoryCache, key, payload);
+  lastAccessMap.set(key, payload.time);
 
   const persistPayload = serializeStatsForDisk(payload);
   statsWriteCount++;
   const useIdb = !explicitStorage && isIdbAvailable();
   if (useIdb) {
-    idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time });
-    try { storage?.removeItem?.(key); } catch {}
+    const writeGen = cacheGeneration;
+    knownIdbKeys.add(key);
+    dirtyTouches.delete(key);
     idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
-    const diskLimit = CONFIG?.CACHE_DISK_LIMIT ?? 2000;
+    broadcastCache({ type: 'put', key, entry: persistPayload });
+    // localStorage copy is dropped only after IDB commits; a failed write
+    // falls back to localStorage instead of silently losing the entry.
+    idbPut(IDB_STORES.HISTORY, { k: key, v: persistPayload, t: payload.time, a: payload.time })
+      .then(res => {
+        if (writeGen !== cacheGeneration) return;
+        if (res !== null) {
+          try { storage?.removeItem?.(key); } catch {}
+        } else {
+          knownIdbKeys.delete(key);
+          safeStorageSet(storage, key, JSON.stringify(persistPayload));
+        }
+      })
+      .catch(() => {});
     if (statsWriteCount === 1 && storage) {
       prunePriceStatsCache(storage);
     }
     if (statsWriteCount % 50 === 0) {
-      idbPrune(IDB_STORES.HISTORY, { maxEntries: diskLimit, maxAgeMs: 14 * STATS_DAY_MS, timeField: 't', keyField: 'k' });
+      pruneIdbHistory();
     }
     return;
   }
@@ -434,9 +641,16 @@ export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
     }
     cacheGeneration++;
     memoryCache.clear();
+    knownIdbKeys.clear();
+    lastAccessMap.clear();
+    dirtyTouches.clear();
+    touchFlushedAt.clear();
+    pendingIdbReads.clear();
+    if (touchFlushTimer) { clearTimeout(touchFlushTimer); touchFlushTimer = null; }
     if (!explicitStorage && isIdbAvailable()) {
       idbHistoryCount = 0;
       idbClear(IDB_STORES.HISTORY);
+      broadcastCache({ type: 'clear' });
     }
   }
   storage = resolveStorage(storage);
@@ -514,7 +728,7 @@ export function recomputeCachedMedians(horizonDays, storage = null, { horizonOnl
     memoryCache.set(cacheKey, next);
     const persistPayload = serializeStatsForDisk(next);
     if (useIdb) {
-      pendingIdbRows.push({ k: cacheKey, v: persistPayload, t: next.time });
+      pendingIdbRows.push({ k: cacheKey, v: persistPayload, t: next.time, a: lastAccessMap.get(cacheKey) || next.time });
     } else {
       safeStorageSet(storage, cacheKey, JSON.stringify(persistPayload));
     }
@@ -523,6 +737,7 @@ export function recomputeCachedMedians(horizonDays, storage = null, { horizonOnl
   if (pendingIdbRows.length) {
     idbPutBatch(IDB_STORES.HISTORY, pendingIdbRows);
   }
+  if (useIdb && count > 0) broadcastCache({ type: 'recompute', horizonDays: hDays });
   return count;
 }
 

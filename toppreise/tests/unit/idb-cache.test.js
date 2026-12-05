@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { isIdbAvailable, idbGet, idbPut, idbPutBatch, idbGetAll, idbClear, resetIdbForTesting } from '../../src/state/idb.js';
-import { hydratePriceCacheFromIdb, memoryCache, MAX_MEMORY_CACHE_ITEMS } from '../../src/scanner/cache.js';
+import { hydratePriceCacheFromIdb, memoryCache, MAX_MEMORY_CACHE_ITEMS, ensurePriceCacheHydrated, isPriceCacheHydrated, resetCacheHydrationForTesting, setCachedPriceStats, statsKey, pruneIdbHistory, hydrateKeyFromIdb, applyCacheBroadcast, clearPriceStatsCache } from '../../src/scanner/cache.js';
 import { CONFIG } from '../../src/state/config.js';
 import { SETTING_SCHEMA, sanitizeConfigValue } from '../../src/state/config-store.js';
 
@@ -153,6 +153,7 @@ function makeIdbHarness({ failOpen = false, throwOnce = false } = {}) {
         }
         h.txCount++;
         const map = stores[storeName];
+        if (h.failTx) throw new Error('quota');
         const tx = { oncomplete: null, onerror: null, onabort: null };
         let pending = 0;
         const finish = () => { if (pending === 0) setTimeout(() => tx.oncomplete?.(), 0); };
@@ -166,6 +167,12 @@ function makeIdbHarness({ failOpen = false, throwOnce = false } = {}) {
           },
           getAll: () => {
             const req = { result: Array.from(map.values()) };
+            pending++;
+            queueMicrotask(() => { req.onsuccess?.(); pending--; finish(); });
+            return req;
+          },
+          get: k => {
+            const req = { result: map.get(k) };
             pending++;
             queueMicrotask(() => { req.onsuccess?.(); pending--; finish(); });
             return req;
@@ -263,4 +270,127 @@ test('idb: idbPrune is one readwrite tx, expires before evicting, honors evictOr
     assert.equal(h.stores.history.has('k59'), false);
     assert.equal(h.stores.history.has('k0'), true);
   } finally { h.restore(); }
+});
+
+// ── Phase 2: hydration, fallback, TTL/basis prune, read-through, sync ───────
+const tick = (ms = 25) => new Promise(r => setTimeout(r, ms));
+const freshRow = (k, extra = {}, ageMs = 1000) => {
+  const time = Date.now() - ageMs;
+  return { k, t: time, v: { time, tiefstpreis: 10, medianPrice: 12, ...extra } };
+};
+
+test('cache: failed IDB open leaves the cache un-hydrated and a retry loads rows', async () => {
+  const h = makeIdbHarness({ failOpen: true });
+  h.install();
+  resetCacheHydrationForTesting();
+  memoryCache.clear();
+  try {
+    assert.equal(await ensurePriceCacheHydrated(), 0);
+    assert.equal(isPriceCacheHydrated(), false);
+    h.failOpen = false;
+    resetIdbForTesting();
+    await idbPut('history', freshRow('tp_hist_v1_9_p'));
+    assert.equal(await ensurePriceCacheHydrated(), 1);
+    assert.equal(isPriceCacheHydrated(), true);
+    assert.equal(memoryCache.has('tp_hist_v1_9_p'), true);
+  } finally { resetCacheHydrationForTesting(); memoryCache.clear(); h.restore(); }
+});
+
+test('cache: hydration keeps pre-hydration entries MRU even when IDB exceeds the RAM cap', async () => {
+  const h = makeIdbHarness();
+  h.install();
+  resetCacheHydrationForTesting();
+  memoryCache.clear();
+  const prev = CONFIG.CACHE_MEMORY_LIMIT;
+  try {
+    CONFIG.CACHE_MEMORY_LIMIT = 3;
+    memoryCache.set('pre_p', { time: Date.now(), tiefstpreis: 1, medianPrice: 2 });
+    for (let i = 0; i < 5; i++) await idbPut('history', freshRow(`tp_hist_v1_${i}_p`, {}, 1000 + i * 100));
+    await hydratePriceCacheFromIdb();
+    assert.equal(memoryCache.size, 3);
+    assert.equal(memoryCache.has('pre_p'), true);
+  } finally { CONFIG.CACHE_MEMORY_LIMIT = prev; resetCacheHydrationForTesting(); memoryCache.clear(); h.restore(); }
+});
+
+test('cache: setCachedPriceStats falls back to localStorage when the IDB write fails', async () => {
+  const h = makeIdbHarness({});
+  h.install();
+  const store = new Map();
+  const ls = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), key: i => [...store.keys()][i] ?? null, get length() { return store.size; } };
+  const prevWin = globalThis.window;
+  const prevBC = globalThis.BroadcastChannel;
+  // Real BroadcastChannel would keep the node test process alive.
+  globalThis.BroadcastChannel = class { postMessage() {} close() {} };
+  globalThis.window = { localStorage: ls };
+  memoryCache.clear();
+  try {
+    h.failTx = true;
+    setCachedPriceStats('fb1', { tiefstpreis: 10, medianPrice: 12 }, false, null, false);
+    await tick();
+    assert.equal(store.has(statsKey('fb1', false)), true, 'failed IDB write must fall back to localStorage');
+    // successful write removes a stale localStorage copy only after commit
+    h.failTx = false;
+    store.set(statsKey('fb2', false), '{}');
+    setCachedPriceStats('fb2', { tiefstpreis: 10, medianPrice: 12 }, false, null, false);
+    assert.equal(store.has(statsKey('fb2', false)), true, 'removal waits for IDB commit');
+    await tick();
+    assert.equal(store.has(statsKey('fb2', false)), false);
+    assert.equal(h.stores.history.has(statsKey('fb2', false)), true);
+  } finally {
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+    globalThis.BroadcastChannel = prevBC;
+    memoryCache.clear(); resetCacheHydrationForTesting(); h.restore();
+  }
+});
+
+test('cache: pruneIdbHistory drops expired negatives first and evicts the inactive basis before the active one', async () => {
+  const h = makeIdbHarness();
+  h.install();
+  const prevShip = CONFIG.USE_SHIPPING_PRICE;
+  const prevDisk = CONFIG.CACHE_DISK_LIMIT;
+  try {
+    CONFIG.USE_SHIPPING_PRICE = true; // Node: no document -> active basis is '_s'
+    CONFIG.CACHE_DISK_LIMIT = 100;
+    const HOUR_MS = 3600 * 1000;
+    const neg = Date.now() - 3 * HOUR_MS;
+    await idbPut('history', { k: 'tp_hist_v1_neg_s', t: neg, v: { time: neg, unavailable: true } });
+    const pos = Date.now() - 10 * HOUR_MS;
+    await idbPut('history', { k: 'tp_hist_v1_pos_s', t: pos, v: { time: pos, tiefstpreis: 5, medianPrice: 6 } });
+    const rows = [];
+    for (let i = 0; i < 60; i++) rows.push(freshRow(`tp_hist_v1_a${i}_p`, {}, 500));
+    for (let i = 0; i < 41; i++) rows.push(freshRow(`tp_hist_v1_b${i}_s`, {}, 500));
+    await idbPutBatch('history', rows);
+    const removed = await pruneIdbHistory();
+    assert.equal(h.stores.history.has('tp_hist_v1_neg_s'), false, 'expired negative purged');
+    assert.equal(h.stores.history.has('tp_hist_v1_pos_s'), true, 'older but fresh positive kept');
+    // 103 rows - 1 expired = 102 > 100 -> target 85 -> 17 evicted, all inactive-basis
+    assert.equal(removed, 18);
+    for (let i = 0; i < 41; i++) assert.equal(h.stores.history.has(`tp_hist_v1_b${i}_s`), true);
+  } finally { CONFIG.USE_SHIPPING_PRICE = prevShip; CONFIG.CACHE_DISK_LIMIT = prevDisk; resetCacheHydrationForTesting(); h.restore(); }
+});
+
+test('cache: hydrateKeyFromIdb recovers a RAM-evicted fresh entry', async () => {
+  const h = makeIdbHarness();
+  h.install();
+  memoryCache.clear();
+  try {
+    await idbPut('history', freshRow('tp_hist_v1_rt_p'));
+    assert.equal(memoryCache.has('tp_hist_v1_rt_p'), false);
+    const got = await hydrateKeyFromIdb('tp_hist_v1_rt_p');
+    assert.equal(got.tiefstpreis, 10);
+    assert.equal(memoryCache.has('tp_hist_v1_rt_p'), true);
+    assert.equal(await hydrateKeyFromIdb('missing'), null);
+  } finally { memoryCache.clear(); resetCacheHydrationForTesting(); h.restore(); }
+});
+
+test('cache: cross-tab put/clear broadcasts sync memoryCache', () => {
+  memoryCache.clear();
+  const time = Date.now();
+  applyCacheBroadcast({ type: 'put', key: 'tp_hist_v1_bc_p', entry: { time, tiefstpreis: 7, medianPrice: 9 } });
+  assert.equal(memoryCache.get('tp_hist_v1_bc_p').tiefstpreis, 7);
+  applyCacheBroadcast({ type: 'put', key: 'tp_hist_v1_old_p', entry: { time: time - 400 * 3600 * 1000, tiefstpreis: 7 } });
+  assert.equal(memoryCache.has('tp_hist_v1_old_p'), false, 'expired entries are not adopted');
+  applyCacheBroadcast({ type: 'clear' });
+  assert.equal(memoryCache.size, 0);
+  resetCacheHydrationForTesting();
 });

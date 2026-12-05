@@ -7,7 +7,7 @@
 import { uiShadowRoot } from '../ui/shell.js';
 import { paintCycleButton } from '../ui/mini-toggle.js';
 import { SECRET_KEYS, _getValue, _setValue, DEFAULTS, DEFAULT_OPENROUTER_MODEL, PAGE_SCOPED_KEYS, sanitizeConfigValue, weightText, horizonText, horizonUiToStored, horizonStoredToUi } from './config-store.js';
-import { migrateLegacyDebug, migrateHideToDimDefaults, migrateFilterSplit, migrateDiscordChannels } from './config-migrate.js';
+import { migrateLegacyDebug, migrateHideToDimDefaults, migrateFilterSplit, migrateDiscordChannels, migrateLegacyCacheLimits } from './config-migrate.js';
 import { syncUiControl } from './config-sync.js';
 import { triggerProcessListings, getPageProfileType } from '../page/adapter.js';
 
@@ -355,5 +355,5 @@ export function resetConfigToDefaults({ includeSecrets = false, skipRender = fal
 // existing `from './state/config.js'` / `'../state/config.js'` path keeps working.
 import { SETTING_SCHEMA, sanitizeChannels, RESET_GROUPS, effectiveAiProvider } from './config-store.js';
 export { SECRET_KEYS, _getValue, _setValue, DEFAULTS, DEFAULT_OPENROUTER_MODEL, PAGE_SCOPED_KEYS, RESET_GROUPS, SETTING_SCHEMA, sanitizeConfigValue, sanitizeChannels, effectiveAiProvider, weightText, horizonText, horizonUiToStored, horizonStoredToUi };
-export { migrateLegacyDebug, migrateHideToDimDefaults, migrateFilterSplit, migrateDiscordChannels };
+export { migrateLegacyDebug, migrateHideToDimDefaults, migrateFilterSplit, migrateDiscordChannels, migrateLegacyCacheLimits };
 

@@ -7,7 +7,7 @@ import {
   analyzePriceTimeSeries
 } from './domain/price.js';
 import { computeDealScore } from './domain/deal-score.js';
-import { memoryCache, statsKey, trimMemoryCache, getSharedDeal, hydratePriceCacheFromIdb } from './scanner/cache.js';
+import { memoryCache, statsKey, trimMemoryCache, getSharedDeal, ensurePriceCacheHydrated, isPriceCacheHydrated, setPriceCacheChangeListener } from './scanner/cache.js';
 import { hydrateSightings } from './state/sightings.js';
 import {
   getProductCards,
@@ -95,7 +95,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.612
+// @version      2.18.613
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -126,7 +126,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.612';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.613';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -150,7 +150,13 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 
   updateBodyClasses();
   setCacheLimitListener(trimMemoryCache);
-  Promise.all([hydratePriceCacheFromIdb(), hydrateSightings()])
+  setPriceCacheChangeListener(() => scheduleProcessListings());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !isPriceCacheHydrated()) {
+      ensurePriceCacheHydrated().then(n => { if (n > 0) scheduleProcessListings(); }).catch(() => {});
+    }
+  });
+  Promise.all([ensurePriceCacheHydrated(), hydrateSightings()])
     .then(([hCount, sCount]) => {
       if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
         try { history.replaceState(null, '', location.pathname + location.search + '#tp-feed'); } catch {}

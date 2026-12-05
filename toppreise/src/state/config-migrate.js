@@ -37,9 +37,26 @@ export function migrateDiscordChannels() {
   _setValue('MIGRATED_DISCORD_CHANNELS', true);
   return true;
 }
+// One-time migration: cache limit defaults grew (500/300 -> 2000/2000). A
+// stored legacy value (saved verbatim by any Settings save) would pin the
+// small cap forever and evict mid-batch (each product writes two basis slots).
+export function migrateLegacyCacheLimits() {
+  if (_getValue('MIGRATED_CACHE_LIMITS_V2', false)) return false;
+  const disk = _getValue('CACHE_DISK_LIMIT', null);
+  if (disk !== null && Number.isFinite(Number(disk)) && Number(disk) <= 300) {
+    _setValue('CACHE_DISK_LIMIT', DEFAULTS.CACHE_DISK_LIMIT);
+  }
+  const mem = _getValue('CACHE_MEMORY_LIMIT', null);
+  if (mem !== null && Number.isFinite(Number(mem)) && Number(mem) <= 500) {
+    _setValue('CACHE_MEMORY_LIMIT', DEFAULTS.CACHE_MEMORY_LIMIT);
+  }
+  _setValue('MIGRATED_CACHE_LIMITS_V2', true);
+  return true;
+}
 migrateHideToDimDefaults();
 migrateLegacyDebug();
 migrateDiscordChannels();
+migrateLegacyCacheLimits();
 // One-time migration: MODE (highlight/dim/hide) deleted — Filtern removes,
 // Ansicht paints. Clears the stale stored key once so the mode toast fires
 // exactly once per user (marker-guarded, silent afterwards). The 'MODE'

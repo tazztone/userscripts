@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { _getValue, _setValue, weightText, horizonUiToStored, horizonStoredToUi, DEFAULTS, CONFIG, SECRET_KEYS, RESET_GROUPS, effectiveAiProvider, migrateLegacyDebug, migrateHideToDimDefaults, migrateDiscordChannels, getDiscordChannels, sanitizeChannels, realDealMinDiscount, sanitizeConfigValue, sanitizeReviewKeyword, FILTER_CYCLE, cycleStateOf, syncUiControl, initPageProfiles, saveConfigKey, updateConfig, resetConfigToDefaults } from '../../src/state/config.js';
+import { _getValue, _setValue, weightText, horizonUiToStored, horizonStoredToUi, DEFAULTS, CONFIG, SECRET_KEYS, RESET_GROUPS, effectiveAiProvider, migrateLegacyDebug, migrateHideToDimDefaults, migrateDiscordChannels, migrateLegacyCacheLimits, getDiscordChannels, sanitizeChannels, realDealMinDiscount, sanitizeConfigValue, sanitizeReviewKeyword, FILTER_CYCLE, cycleStateOf, syncUiControl, initPageProfiles, saveConfigKey, updateConfig, resetConfigToDefaults } from '../../src/state/config.js';
 import { SETTING_SCHEMA } from '../../src/state/config-store.js';
 
 describe('Config dual-layer storage', () => {
@@ -96,6 +96,24 @@ describe('Config dual-layer storage', () => {
       url: 'https://discord.com/api/webhooks/999/xyz'
     }]);
     assert.equal(gmStore['MIGRATED_DISCORD_CHANNELS'], true);
+  });
+
+  it('migrateLegacyCacheLimits bumps pinned 300/500 caps once and keeps custom values', () => {
+    gmStore['CACHE_DISK_LIMIT'] = 300;
+    gmStore['CACHE_MEMORY_LIMIT'] = 500;
+    assert.equal(migrateLegacyCacheLimits(), true);
+    assert.equal(gmStore['CACHE_DISK_LIMIT'], DEFAULTS.CACHE_DISK_LIMIT);
+    assert.equal(gmStore['CACHE_MEMORY_LIMIT'], DEFAULTS.CACHE_MEMORY_LIMIT);
+    assert.equal(gmStore['MIGRATED_CACHE_LIMITS_V2'], true);
+    gmStore['CACHE_DISK_LIMIT'] = 300;
+    assert.equal(migrateLegacyCacheLimits(), false);
+    assert.equal(gmStore['CACHE_DISK_LIMIT'], 300);
+    delete gmStore['MIGRATED_CACHE_LIMITS_V2'];
+    gmStore['CACHE_DISK_LIMIT'] = 1500;
+    gmStore['CACHE_MEMORY_LIMIT'] = 800;
+    migrateLegacyCacheLimits();
+    assert.equal(gmStore['CACHE_DISK_LIMIT'], 1500);
+    assert.equal(gmStore['CACHE_MEMORY_LIMIT'], 800);
   });
 
   it('filter modes default to dim fresh', () => {

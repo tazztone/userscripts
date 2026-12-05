@@ -25,6 +25,7 @@ import {
   encodeTimeSeries,
   decodeTimeSeries,
   MAX_CACHE_BYTES,
+  cacheTtlMsFor,
 } from '../../src/scanner/cache.js';
 import { analyzePriceTimeSeries } from '../../src/domain/price.js';
 import { DAY, HOUR, withConfig } from './helpers.js';
@@ -134,6 +135,25 @@ describe('Bounded Cache Module', () => {
         // ignoreNegativeCache bypasses cache freshness for negative entries
         assert.equal(isCacheEntryFresh(freshNeg, true), false);
       });
+    });
+  });
+
+  describe('noShippingSeries negative marker', () => {
+    it('uses the positive TTL instead of the negative one', () => {
+      withConfig('NEGATIVE_CACHE_HOURS', 2, () => withConfig('REAL_DEAL_CACHE_HOURS', 48, () => {
+        const now = Date.now();
+        const marker = { unavailable: true, noShippingSeries: true, time: now - 10 * HOUR };
+        const plain = { unavailable: true, time: now - 10 * HOUR };
+        assert.equal(isCacheEntryFresh(marker), true);
+        assert.equal(isCacheEntryFresh(plain), false);
+        assert.equal(isCacheEntryFresh(marker, true), false);
+        assert.equal(cacheTtlMsFor(marker), 48 * HOUR);
+        assert.equal(cacheTtlMsFor(plain), 2 * HOUR);
+      }));
+    });
+    it('setCachedPriceStats persists the flag on unavailable entries', () => {
+      setCachedPriceStats('nss1', { noShippingSeries: true }, true, null, true);
+      assert.equal(memoryCache.get(statsKey('nss1', true)).noShippingSeries, true);
     });
   });
 
