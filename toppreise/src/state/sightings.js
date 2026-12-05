@@ -4,7 +4,7 @@
  * Synchronous RAM Map backed asynchronously by IndexedDB (fallback: localStorage).
  */
 
-import { IDB_STORES, isIdbAvailable, idbGetAll, idbPutBatch, idbClear, idbPrune } from './idb.js';
+import { IDB_STORES, isIdbAvailable, idbGetAllResult, idbPutBatch, idbClear, idbPrune } from './idb.js';
 
 export const SIGHTINGS_LS_KEY = 'tp_sightings_v1';
 const SIGHTINGS_BC_NAME = 'tp_suite_sightings_v1';
@@ -16,6 +16,7 @@ export const sightingsMap = new Map();
 let sightingsHydrated = false;
 let sightingsChangeListener = null;
 let sightingsChannel = null;
+let sightingsRetryTimer = null;
 let sessionStartedAt = Date.now();
 
 export function getSessionStartedAt() {
@@ -32,6 +33,7 @@ function getSightingsChannel() {
     const BC = typeof window !== 'undefined' ? globalThis.BroadcastChannel : null;
     if (typeof BC === 'function') {
       sightingsChannel = new BC(SIGHTINGS_BC_NAME);
+      sightingsChannel.unref?.();
       sightingsChannel.onmessage = ev => {
         const msg = ev?.data;
         if (!msg || typeof msg !== 'object') return;
@@ -87,10 +89,24 @@ function writeLsSightings() {
 export async function hydrateSightings() {
   const now = Date.now();
   let rows = [];
+  let idbOk = true;
   if (isIdbAvailable()) {
-    rows = await idbGetAll(IDB_STORES.SIGHTINGS);
+    const res = await idbGetAllResult(IDB_STORES.SIGHTINGS);
+    if (!res.ok) {
+      idbOk = false;
+      rows = readLsSightings();
+      if (!sightingsRetryTimer) {
+        sightingsRetryTimer = setTimeout(() => {
+          sightingsRetryTimer = null;
+          hydrateSightings().then(n => { if (n > 0) try { sightingsChangeListener?.(); } catch {} }).catch(() => {});
+        }, 1500);
+        sightingsRetryTimer.unref?.();
+      }
+    } else {
+      rows = res.rows;
+    }
   }
-  if (!rows.length) {
+  if (!rows.length && idbOk) {
     rows = readLsSightings();
   }
   for (const row of rows) {
@@ -99,6 +115,7 @@ export async function hydrateSightings() {
     if (now - (row.lastSeen || row.firstSeen || 0) > SIGHTINGS_MAX_AGE_MS) continue;
     sightingsMap.set(pid, { ...row, pid });
   }
+  if (!idbOk) return sightingsMap.size;
   sightingsHydrated = true;
   if (isIdbAvailable()) {
     idbPrune(IDB_STORES.SIGHTINGS, {
@@ -198,7 +215,7 @@ export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') 
   }
   if (changed.length) {
     if (isIdbAvailable()) {
-      idbPutBatch(IDB_STORES.SIGHTINGS, changed);
+      idbPutBatch(IDB_STORES.SIGHTINGS, changed).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
     } else {
       writeLsSightings();
     }
@@ -245,7 +262,7 @@ export function recordPriceVerification(pid, price = 0, priceBasis = '', now = D
   }
   sightingsMap.set(pidStr, next);
   if (isIdbAvailable()) {
-    idbPutBatch(IDB_STORES.SIGHTINGS, [next]);
+    idbPutBatch(IDB_STORES.SIGHTINGS, [next]).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
   } else {
     writeLsSightings();
   }
@@ -257,6 +274,7 @@ export function clearSightings() {
   const count = sightingsMap.size;
   sightingsMap.clear();
   sightingsHydrated = false;
+  if (sightingsRetryTimer) { clearTimeout(sightingsRetryTimer); sightingsRetryTimer = null; }
   if (isIdbAvailable()) {
     idbClear(IDB_STORES.SIGHTINGS);
   }

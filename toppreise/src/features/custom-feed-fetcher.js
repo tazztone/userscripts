@@ -32,6 +32,7 @@ import { logActivity } from '../state/activity-log.js';
 const SNAPSHOT_LS_PREFIX = 'tp_custom_feed_snap_v1_';
 const FETCH_PACING_MS = 300;
 const MAX_CACHED_PAGES_PER_PROFILE = 12;
+const feedPageIdbKey = (profileId, feedPage) => `${profileId}::p${Math.max(0, Math.floor(Number(feedPage) || 0))}`;
 
 let activeFetchController = null;
 let fetchingFlag = false;
@@ -137,8 +138,15 @@ export async function syncIgnoredCatsFromServer(customFetch = undefined, { signa
 export async function saveCustomFeedSnapshot(snapshot) {
   if (!snapshot?.profileId) return;
   if (isIdbAvailable()) {
-    await idbPut(IDB_STORES.FEED_SNAPSHOTS, snapshot);
-    return;
+    const ok = await idbPut(IDB_STORES.FEED_SNAPSHOTS, snapshot);
+    if (ok !== null) {
+      await idbPut(IDB_STORES.FEED_SNAPSHOTS, {
+        ...snapshot,
+        profileId: feedPageIdbKey(snapshot.profileId, snapshot.feedPage),
+        baseProfileId: snapshot.profileId
+      });
+      return;
+    }
   }
   try {
     if (typeof localStorage !== 'undefined') {
@@ -175,6 +183,9 @@ export async function deleteCustomFeedSnapshot(profileId) {
   clearCustomFeedPageCache(profileId);
   if (isIdbAvailable()) {
     await idbDelete(IDB_STORES.FEED_SNAPSHOTS, profileId);
+    for (let p = 0; p < MAX_CACHED_PAGES_PER_PROFILE; p++) {
+      await idbDelete(IDB_STORES.FEED_SNAPSHOTS, feedPageIdbKey(profileId, p));
+    }
   }
   try {
     if (typeof localStorage !== 'undefined') {
@@ -428,10 +439,12 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
     const { cursorByRating, totalHits } = serializeCursorState(ratingState);
     const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || pageSize;
 
+    const nowTs = Date.now();
     const snapshot = {
       profileId: profile.id,
       feedPage: 0,
-      updatedAt: Date.now(),
+      feedGen: nowTs,
+      updatedAt: nowTs,
       items: merged,
       totalHits,
       pageSize: effectivePageSize,
@@ -441,6 +454,11 @@ export async function refreshCustomFeed(rawProfile, { onProgress, customFetch, p
     clearCustomFeedPageCache(profile.id);
     setCachedFeedPage(profile.id, 0, snapshot);
     await saveCustomFeedSnapshot(snapshot);
+    if (isIdbAvailable()) {
+      for (let p = 1; p < MAX_CACHED_PAGES_PER_PROFILE; p++) {
+        idbDelete(IDB_STORES.FEED_SNAPSHOTS, feedPageIdbKey(profile.id, p));
+      }
+    }
     logActivity('info', 'custom-feed', `Feed aktualisiert: ${merged.length} Deals (${sightingsSummary.freshCount} neu, ${sightingsSummary.droppedCount} gefallen)`);
     return { snapshot, sightingsSummary };
   } finally {
@@ -454,7 +472,17 @@ export async function loadCustomFeedPage(rawProfile, targetPage, existingSnapsho
   const profile = normalizeFeedProfile(rawProfile);
   const pageIdx = Math.max(0, Math.floor(Number(targetPage) || 0));
 
-  const cached = getCachedFeedPage(profile.id, pageIdx);
+  let cached = getCachedFeedPage(profile.id, pageIdx);
+  if (!cached && isIdbAvailable()) {
+    const diskPage = await idbGet(IDB_STORES.FEED_SNAPSHOTS, feedPageIdbKey(profile.id, pageIdx));
+    const genOk = !existingSnapshot?.feedGen || !diskPage?.feedGen || diskPage.feedGen === existingSnapshot.feedGen;
+    if (diskPage && Array.isArray(diskPage.items) && genOk) {
+      const normalized = { ...diskPage, profileId: profile.id };
+      delete normalized.baseProfileId;
+      setCachedFeedPage(profile.id, pageIdx, normalized);
+      cached = normalized;
+    }
+  }
   if (cached) {
     await saveCustomFeedSnapshot(cached);
     return {
@@ -613,10 +641,12 @@ export async function loadCustomFeedPage(rawProfile, targetPage, existingSnapsho
       priceBasis
     );
 
+    const nowTs = Date.now();
     const snapshot = {
       profileId: profile.id,
       feedPage: pageIdx,
-      updatedAt: Date.now(),
+      feedGen: existingSnapshot?.feedGen || existingSnapshot?.updatedAt || nowTs,
+      updatedAt: nowTs,
       items: pageItems,
       totalHits: totalHits || existingSnapshot.totalHits || 0,
       pageSize: effectivePageSize,

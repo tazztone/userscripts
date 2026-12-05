@@ -454,3 +454,77 @@ test('category-tree-model: bySlug, rootId/rootTitle, DE/EN/FR slugs and humanize
   assert.equal(none.rootId, '__other__');
   assert.equal(none.rootTitle, 'Sonstige');
 });
+
+test('custom-feed: multi-page IDB persistence survives reload (clearCustomFeedPageCache) and falls back to localStorage on IDB failure', async () => {
+  const { resetIdbForTesting } = await import('../../src/state/idb.js');
+  const { saveCustomFeedSnapshot } = await import('../../src/features/custom-feed-fetcher.js');
+  const prevIdb = globalThis.indexedDB;
+  const prevLs = globalThis.localStorage;
+  const idbStore = new Map();
+  let failPut = false;
+  globalThis.indexedDB = {
+    open: () => {
+      const req = { result: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+      queueMicrotask(() => {
+        req.result = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => {},
+          close: () => {},
+          transaction: (_, mode) => {
+            if (failPut && mode === 'readwrite') throw new Error('quota');
+            const tx = { oncomplete: null, onerror: null, onabort: null };
+            let pending = 0;
+            const finish = () => { if (pending === 0) setTimeout(() => tx.oncomplete?.(), 0); };
+            tx.objectStore = () => ({
+              put: rec => {
+                idbStore.set(rec.profileId, rec);
+                const r = { result: true };
+                pending++;
+                queueMicrotask(() => { pending--; r.onsuccess?.(); finish(); });
+                return r;
+              },
+              get: k => {
+                const r = { result: idbStore.get(k) };
+                pending++;
+                queueMicrotask(() => { r.onsuccess?.(); pending--; finish(); });
+                return r;
+              },
+              delete: k => { idbStore.delete(k); }
+            });
+            if (mode === 'readwrite') queueMicrotask(finish);
+            return tx;
+          }
+        };
+        req.onsuccess?.();
+      });
+      return req;
+    }
+  };
+  const lsMap = new Map();
+  globalThis.localStorage = { getItem: k => lsMap.get(k) ?? null, setItem: (k, v) => lsMap.set(k, String(v)), removeItem: k => lsMap.delete(k) };
+  try {
+    resetIdbForTesting();
+    clearCustomFeedPageCache('mp1');
+    const snap0 = { profileId: 'mp1', feedPage: 0, feedGen: 1000, updatedAt: 1000, items: [{ pid: '1', price: 10 }], cursorByRating: { '2': { nextPage: 1, nextOffset: 24, pageSize: 24, exhausted: false } } };
+    const snap1 = { profileId: 'mp1', feedPage: 1, feedGen: 1000, updatedAt: 1001, items: [{ pid: '2', price: 20 }], cursorByRating: { '2': { nextPage: 2, nextOffset: 48, pageSize: 24, exhausted: false } } };
+    await saveCustomFeedSnapshot(snap0);
+    await saveCustomFeedSnapshot(snap1);
+    // Simulate reload: wipe RAM page cache
+    clearCustomFeedPageCache('mp1');
+    let fetched = 0;
+    const prof = { id: 'mp1', ratings: ['2'], pagesPerSource: 1, categoryMode: 'custom', includeCatIds: ['c200'] };
+    const back = await loadCustomFeedPage(prof, 0, snap1, { customFetch: async () => { fetched++; throw new Error('no net'); }, pacingMs: 0 });
+    assert.equal(fetched, 0);
+    assert.equal(back.fromCache, true);
+    assert.equal(back.snapshot.items[0].pid, '1');
+    // Fallback to localStorage when IDB put fails
+    failPut = true;
+    await saveCustomFeedSnapshot({ profileId: 'mp-fb', feedPage: 0, items: [{ pid: '9', price: 5 }] });
+    assert.ok(lsMap.has('tp_custom_feed_snap_v1_mp-fb'), 'falls back to localStorage on IDB failure');
+  } finally {
+    globalThis.indexedDB = prevIdb;
+    if (prevLs === undefined) delete globalThis.localStorage; else globalThis.localStorage = prevLs;
+    resetIdbForTesting();
+    clearCustomFeedPageCache('mp1');
+  }
+});

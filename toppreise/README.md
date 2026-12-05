@@ -48,7 +48,7 @@ Requires a userscript manager browser extension:
 - [Violentmonkey](https://violentmonkey.github.io/) (recommended: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.616)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.617)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > The userscript includes embedded `@updateURL` and `@downloadURL` metadata headers. Your userscript manager will automatically check GitHub in the background and keep your installation up to date.
@@ -235,7 +235,7 @@ Click the floating **gear icon (`⚙️`)** in the bottom-right corner to open t
 
 ## 🔒 Privacy, Storage & Permissions
 
-* **Local-First Caching:** Price series (`tp_hist_v1_*`), chronological deal sightings, and custom-feed snapshots are backed by **IndexedDB (`tp_suite_idb_v1`)** with synchronous in-memory LRU hydration (read-through for RAM-evicted keys, `BroadcastChannel` cross-tab sync) (default: 2'000 RAM / 2'000 disk items, up to 5'000) and `localStorage` fallback, automatically pruned by TTL (48h for valid data, 2h for unavailable charts).
+* **Local-First Caching:** Price series (`tp_hist_v1_*`), chronological deal sightings, and multi-page custom-feed snapshots are backed by **IndexedDB (`tp_suite_idb_v1`)** with synchronous in-memory LRU hydration (read-through for RAM-evicted keys, `BroadcastChannel` cross-tab sync for price history, dealer, shared-deal, and ASIN caches; default: 2'000 RAM / 2'000 disk items, up to 5'000) and `localStorage` fallback, automatically pruned by TTL (48h for valid data, 2h for unavailable charts).
 * **Two-Layer Persistence:** Preferences and negative filters use a resilient 2-layer storage architecture (`GM_setValue` / `GM_getValue` with domain `localStorage` auto-healing backup) that survives userscript reinstalls.
 * **Secrets Confidentiality:** Your `DISCORD_WEBHOOK_URL`, `TAVILY_API_KEY`, and `OPENROUTER_API_KEY` are saved exclusively in private userscript manager storage (`GM_setValue`). They are **never** mirrored to page-accessible `localStorage` and are automatically stripped from JSON configuration exports.
 * **Granted Permissions:**

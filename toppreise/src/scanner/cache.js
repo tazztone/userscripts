@@ -86,6 +86,9 @@ let idbHistoryCount = 0;
 const CACHE_BC_NAME = 'tp_suite_cache_v1';
 let cacheChannel = null;
 let priceCacheChangeListener = null;
+// Hoisted var (no initializer) so circular ESM registration never hits TDZ or resets to null.
+var dealerCacheSyncListener;
+var asinCacheSyncListener;
 let hydratePromise = null;
 let hydrateRetryTimer = null;
 let touchFlushTimer = null;
@@ -146,6 +149,12 @@ export const hasKnownIdbKey = key => knownIdbKeys.has(key);
 export function setPriceCacheChangeListener(fn) {
   priceCacheChangeListener = typeof fn === 'function' ? fn : null;
 }
+export function setDealerCacheSyncListener(fn) {
+  dealerCacheSyncListener = typeof fn === 'function' ? fn : null;
+}
+export function setAsinCacheSyncListener(fn) {
+  asinCacheSyncListener = typeof fn === 'function' ? fn : null;
+}
 const notifyPriceCacheChange = () => { try { priceCacheChangeListener?.(); } catch {} };
 export function resetCacheHydrationForTesting() {
   idbHistoryHydrated = false;
@@ -191,6 +200,7 @@ function getCacheChannel() {
     if (typeof BC === 'function') {
       cacheChannel = new BC(CACHE_BC_NAME);
       cacheChannel.onmessage = ev => applyCacheBroadcast(ev?.data);
+      cacheChannel.unref?.();
     }
   } catch {}
   return cacheChannel;
@@ -208,7 +218,7 @@ export function applyCacheBroadcast(msg) {
     lruSet(memoryCache, msg.key, ensureFreshAnalysis(entry));
     knownIdbKeys.add(msg.key);
     lastAccessMap.set(msg.key, Number(entry.time) || Date.now());
-    idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
+    idbHistoryCount = Math.max(idbHistoryCount, knownIdbKeys.size, memoryCache.size);
     notifyPriceCacheChange();
   } else if (msg.type === 'clear') {
     cacheGeneration++;
@@ -221,6 +231,14 @@ export function applyCacheBroadcast(msg) {
     notifyPriceCacheChange();
   } else if (msg.type === 'recompute') {
     notifyPriceCacheChange();
+  } else if (msg.type === 'shared' && msg.pid && msg.priceCents != null) {
+    sharedDealMem.set(String(msg.pid), { time: Number(msg.time) || Date.now(), priceCents: msg.priceCents });
+    notifyPriceCacheChange();
+  } else if ((msg.type === 'dealer' || msg.type === 'dealer-del') && msg.pid) {
+    try { dealerCacheSyncListener?.(msg); } catch {}
+    notifyPriceCacheChange();
+  } else if (msg.type === 'asin' && msg.pid) {
+    try { asinCacheSyncListener?.(msg); } catch {}
   }
 }
 
@@ -242,9 +260,18 @@ export function pruneIdbHistory() {
       const bAlt = keyBasis(b?.k) && keyBasis(b.k) !== activeSuffix;
       if (aAlt !== bAlt) return aAlt ? -1 : 1;
       return accessOf(a) - accessOf(b);
+    },
+    onDeleted: keys => {
+      for (const k of keys) {
+        knownIdbKeys.delete(k);
+        lastAccessMap.delete(k);
+        dirtyTouches.delete(k);
+        touchFlushedAt.delete(k);
+      }
+      idbHistoryCount = Math.max(knownIdbKeys.size, memoryCache.size);
     }
   }).then(removed => {
-    idbHistoryCount = Math.max(0, idbHistoryCount - removed);
+    idbHistoryCount = Math.max(knownIdbKeys.size, memoryCache.size);
     return removed;
   }).catch(() => 0);
 }
@@ -460,7 +487,8 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
           const itemTime = fastTime ? Number(fastTime[1]) : (JSON.parse(raw || '{}').time || 0);
           const age = now - itemTime;
           const isUnavailable = raw.includes('"unavailable":true');
-          if (!itemTime || age > maxAgeMs || (isUnavailable && age > negTtlMs)) {
+          const isNoShipSeries = raw.includes('"noShippingSeries":true');
+          if (!itemTime || age > maxAgeMs || (isUnavailable && !isNoShipSeries && age > negTtlMs)) {
             keysToRemove.push(key);
           } else {
             const bytes = (key.length + raw.length) * 2;
@@ -638,7 +666,7 @@ export function setCachedPriceStats(productId, stats, isUnavailable = false, sto
     const writeGen = cacheGeneration;
     knownIdbKeys.add(key);
     dirtyTouches.delete(key);
-    idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
+    idbHistoryCount = Math.max(idbHistoryCount, knownIdbKeys.size, memoryCache.size);
     broadcastCache({ type: 'put', key, entry: persistPayload });
     // localStorage copy is dropped only after IDB commits; a failed write
     // falls back to localStorage instead of silently losing the entry.
@@ -818,9 +846,11 @@ export function setDealerCacheInvalidateListener(fn) {
 
 export function deleteCachedDealer(productId, storage = null) {
   if (!productId) return;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
   try { storage?.removeItem(DEALER_CACHE_PREFIX + productId); } catch {}
   try { dealerCacheInvalidateListener?.(String(productId)); } catch {}
+  if (!explicitStorage) broadcastCache({ type: 'dealer-del', pid: String(productId) });
 }
 
 export function getCachedDealer(productId, useShipping, storage = null) {
@@ -842,6 +872,7 @@ export function getCachedDealer(productId, useShipping, storage = null) {
 
 export function setCachedDealer(productId, useShipping, dealer, url, storage = null, offers = 0, totalOffers = 0) {
   if (!productId || !dealer) return;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
   try {
     let prev = {};
@@ -849,8 +880,10 @@ export function setCachedDealer(productId, useShipping, dealer, url, storage = n
     const slot = useShipping ? 's' : 'p';
     const prevSlot = (prev && typeof prev[slot] === 'object' && prev[slot] !== null) ? prev[slot] : {};
     const now = Date.now();
-    const next = { ...prev, time: now, [slot]: { ...prevSlot, dealer, url: url || '', offers: Number.isFinite(+offers) ? Math.round(+offers) : 0, totalOffers: Number.isFinite(+totalOffers) ? Math.round(+totalOffers) : 0, time: now } };
+    const slotEntry = { ...prevSlot, dealer, url: url || '', offers: Number.isFinite(+offers) ? Math.round(+offers) : 0, totalOffers: Number.isFinite(+totalOffers) ? Math.round(+totalOffers) : 0, time: now };
+    const next = { ...prev, time: now, [slot]: slotEntry };
     safeStorageSet(storage, DEALER_CACHE_PREFIX + productId, JSON.stringify(next));
+    if (!explicitStorage) broadcastCache({ type: 'dealer', pid: String(productId), useShipping: !!useShipping, entry: slotEntry });
   } catch (e) {}
 }
 
@@ -888,6 +921,7 @@ export function setSharedDeal(productId, priceCents, storage = null) {
     sharedDealMem.set(String(productId), entry);
     sharedLsLen = storage.length;
   }
+  if (!explicitStorage) broadcastCache({ type: 'shared', pid: String(productId), priceCents, time: entry.time });
 }
 
 export function getCachedAsinState(productId, storage = null) {
@@ -914,12 +948,19 @@ export function getCachedAsin(productId, storage = null) {
 
 export function setCachedAsin(productId, asin, storage = null) {
   if (!productId || !asin) return;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
-  safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), asin: String(asin).toUpperCase() }));
+  const clean = String(asin).toUpperCase();
+  const time = Date.now();
+  safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time, asin: clean }));
+  if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: clean, unavailable: false, time });
 }
 
 export function setCachedAsinUnavailable(productId, storage = null) {
   if (!productId) return;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
-  safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), unavailable: true }));
+  const time = Date.now();
+  safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time, unavailable: true }));
+  if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: null, unavailable: true, time });
 }

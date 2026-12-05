@@ -475,3 +475,60 @@ test('scanner: worker recovers a RAM-evicted IDB entry without fetch', async () 
     memoryCache.clear(); resetCacheHydrationForTesting(); h.restore();
   }
 });
+
+// ── Phase 3: prune cleans knownIdbKeys, sightings IDB error recovery ────────
+import { hasKnownIdbKey } from '../../src/scanner/cache.js';
+import { hydrateSightings, isSightingsHydrated, recordPriceVerification, clearSightings, SIGHTINGS_LS_KEY } from '../../src/state/sightings.js';
+
+test('cache: pruneIdbHistory removes pruned keys from knownIdbKeys', async () => {
+  const h = makeIdbHarness();
+  h.install();
+  resetCacheHydrationForTesting();
+  memoryCache.clear();
+  try {
+    const oldNeg = Date.now() - 5 * 3600 * 1000;
+    await idbPut('history', { k: 'tp_hist_v1_stale_p', t: oldNeg, v: { time: oldNeg, unavailable: true } });
+    await idbPut('history', freshRow('tp_hist_v1_keep_p'));
+    await ensurePriceCacheHydrated();
+    // Expired row was skipped on hydrate, but insert a known key that will be evicted
+    const prevDisk = CONFIG.CACHE_DISK_LIMIT;
+    CONFIG.CACHE_DISK_LIMIT = 55;
+    try {
+      const rows = [];
+      for (let i = 0; i < 60; i++) rows.push(freshRow(`tp_hist_v1_ev${i}_p`, {}, 2000 + i * 100));
+      await idbPutBatch('history', rows);
+      resetCacheHydrationForTesting();
+      memoryCache.clear();
+      await ensurePriceCacheHydrated();
+      await pruneIdbHistory();
+      assert.equal(hasKnownIdbKey('tp_hist_v1_ev59_p'), false, 'oldest evicted key removed from knownIdbKeys');
+      assert.equal(hasKnownIdbKey('tp_hist_v1_ev0_p'), true, 'newest key retained in knownIdbKeys');
+    } finally {
+      CONFIG.CACHE_DISK_LIMIT = prevDisk;
+    }
+  } finally { memoryCache.clear(); resetCacheHydrationForTesting(); h.restore(); }
+});
+
+test('sightings: blocked IDB open stays un-hydrated and write failure falls back to localStorage', async () => {
+  const h = makeIdbHarness({ failOpen: true });
+  h.install();
+  clearSightings();
+  const store = new Map();
+  const ls = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), key: i => [...store.keys()][i] ?? null, get length() { return store.size; } };
+  const prevWin = globalThis.window;
+  const prevBC = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class { postMessage() {} close() {} };
+  globalThis.window = { localStorage: ls };
+  try {
+    await hydrateSightings();
+    assert.equal(isSightingsHydrated(), false);
+    recordPriceVerification('s-fb-1', 49.9, 'p');
+    await tick();
+    assert.ok(store.has(SIGHTINGS_LS_KEY), 'failed IDB write falls back to localStorage');
+  } finally {
+    clearSightings();
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+    globalThis.BroadcastChannel = prevBC;
+    h.restore();
+  }
+});

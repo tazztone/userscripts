@@ -748,6 +748,8 @@ describe('Bounded Cache Module', () => {
 describe('getSharedDeal RAM memo', () => {
   it('reads localStorage once, follows setSharedDeal, and rescans when storage length changes', () => {
     const real = globalThis.window;
+    const prevBC = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel = class { postMessage() {} close() {} };
     const m = new Map();
     let gets = 0;
     const ls = {
@@ -775,7 +777,41 @@ describe('getSharedDeal RAM memo', () => {
       assert.equal(getSharedDeal('a1', 1000), false);
     } finally {
       if (real === undefined) delete globalThis.window; else globalThis.window = real;
+      globalThis.BroadcastChannel = prevBC;
       clearPriceStatsCache();
+    }
+  });
+});
+
+describe('prunePriceStatsCache noShippingSeries & cross-tab dealer/shared/ASIN sync', () => {
+  it('keeps noShippingSeries unavailable markers past negTtlMs in localStorage prune', () => {
+    const s = memStorage();
+    const t = Date.now() - 5 * HOUR;
+    s.setItem('tp_hist_v1_noship_s', JSON.stringify({ time: t, unavailable: true, noShippingSeries: true }));
+    s.setItem('tp_hist_v1_plainneg_s', JSON.stringify({ time: t, unavailable: true }));
+    prunePriceStatsCache(s);
+    assert.ok(s.getItem('tp_hist_v1_noship_s'), 'noShippingSeries survives past 2h neg TTL');
+    assert.equal(s.getItem('tp_hist_v1_plainneg_s'), null, 'plain negative pruned past 2h');
+  });
+
+  it('applyCacheBroadcast syncs shared, dealer, dealer-del, and asin listeners', async () => {
+    const { applyCacheBroadcast, setDealerCacheSyncListener, setAsinCacheSyncListener } = await import('../../src/scanner/cache.js');
+    const seenDealer = [];
+    const seenAsin = [];
+    setDealerCacheSyncListener(m => seenDealer.push(m));
+    setAsinCacheSyncListener(m => seenAsin.push(m));
+    try {
+      applyCacheBroadcast({ type: 'dealer', pid: '42', useShipping: false, entry: { dealer: 'Digitec', url: '' } });
+      applyCacheBroadcast({ type: 'dealer-del', pid: '42' });
+      applyCacheBroadcast({ type: 'asin', pid: '42', asin: 'B012345678', unavailable: false, time: Date.now() });
+      assert.equal(seenDealer.length, 2);
+      assert.equal(seenDealer[0].entry.dealer, 'Digitec');
+      assert.equal(seenDealer[1].type, 'dealer-del');
+      assert.equal(seenAsin.length, 1);
+      assert.equal(seenAsin[0].asin, 'B012345678');
+    } finally {
+      setDealerCacheSyncListener(null);
+      setAsinCacheSyncListener(null);
     }
   });
 });

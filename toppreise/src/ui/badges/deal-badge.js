@@ -12,7 +12,7 @@ import { dealerLoserFor, FILTER_CAUSE_DEFS } from '../../page/card-filters.js';
 import { getCardSortableUnit } from '../../page/sort.js';
 import { extractCanonicalPrice, parsePrice, priceToCents } from '../../domain/price.js';
 import { fetchSingleProductPriceStats } from '../../scanner/scanner.js';
-import { getCachedPriceStats, hasUsablePriceStats, bumpCacheGeneration, setDealerCacheInvalidateListener } from '../../scanner/cache.js';
+import { getCachedPriceStats, hasUsablePriceStats, bumpCacheGeneration, setDealerCacheInvalidateListener, setDealerCacheSyncListener, lruSet } from '../../scanner/cache.js';
 import { isShippingPriceActive, triggerProcessListings } from '../../page/adapter.js';
 import { markFreshVerified } from '../fresh-glow.js';
 import { scanState, isScanningPid } from '../../state/store.js';
@@ -48,6 +48,24 @@ setDealerCacheInvalidateListener(pid => {
   dealerCache.delete(`${pid}:s`);
   dealerHydrated.delete(`${pid}:p`);
   dealerHydrated.delete(`${pid}:s`);
+});
+setDealerCacheSyncListener(msg => {
+  if (!msg?.pid) return;
+  if (msg.type === 'dealer-del') {
+    dealerCache.delete(`${msg.pid}:p`);
+    dealerCache.delete(`${msg.pid}:s`);
+    dealerHydrated.delete(`${msg.pid}:p`);
+    dealerHydrated.delete(`${msg.pid}:s`);
+  } else if (msg.type === 'dealer' && msg.entry?.dealer) {
+    const dKey = `${msg.pid}:${msg.useShipping ? 's' : 'p'}`;
+    lruSet(dealerCache, dKey, {
+      dealer: msg.entry.dealer,
+      url: msg.entry.url || '',
+      offers: msg.entry.offers || 0,
+      totalOffers: msg.entry.totalOffers || 0
+    });
+    dealerHydrated.add(dKey);
+  }
 });
 export function clearDealerAutoTried() {
   dealerAutoTries.clear();

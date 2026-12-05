@@ -196,7 +196,7 @@ export function idbClear(storeName) {
 // so a concurrent idbPut can never be deleted by a stale snapshot.
 // isExpired(row, now) / evictOrder(a, b) let callers apply entry-aware TTL
 // and priority; defaults keep timestamp-age + oldest-first semantics.
-export async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 86400000, timeField = 't', keyField = 'k', isExpired = null, evictOrder = null } = {}, retried = false) {
+export async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 86400000, timeField = 't', keyField = 'k', isExpired = null, evictOrder = null, onDeleted = null } = {}, retried = false) {
   const db = await openIdb();
   if (!db) return 0;
   return new Promise(resolve => {
@@ -210,6 +210,7 @@ export async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 8
       const tx = db.transaction(storeName, 'readwrite');
       const store = tx.objectStore(storeName);
       let deleted = 0;
+      let deletedKeys = [];
       const req = store.getAll();
       req.onsuccess = () => {
         const all = Array.isArray(req.result) ? req.result : [];
@@ -240,16 +241,22 @@ export async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 8
         }
         for (const k of toDelete) store.delete(k);
         deleted = toDelete.length;
+        deletedKeys = toDelete;
       };
       req.onerror = () => done(0);
-      tx.oncomplete = () => done(deleted);
+      tx.oncomplete = () => {
+        if (typeof onDeleted === 'function' && deletedKeys.length) {
+          try { onDeleted(deletedKeys); } catch {}
+        }
+        done(deleted);
+      };
       tx.onerror = () => done(0);
       tx.onabort = () => done(0);
     } catch (err) {
       if (!retried && isStaleHandleError(err)) {
         idbPromise = null;
         settled = true;
-        resolve(idbPrune(storeName, { maxEntries, maxAgeMs, timeField, keyField, isExpired, evictOrder }, true));
+        resolve(idbPrune(storeName, { maxEntries, maxAgeMs, timeField, keyField, isExpired, evictOrder, onDeleted }, true));
         return;
       }
       done(0);

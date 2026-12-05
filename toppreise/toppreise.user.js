@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.616
+// @version      2.18.617
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -6291,7 +6291,7 @@ const SHADOW_MODAL_STYLES = `
   // so a concurrent idbPut can never be deleted by a stale snapshot.
   // isExpired(row, now) / evictOrder(a, b) let callers apply entry-aware TTL
   // and priority; defaults keep timestamp-age + oldest-first semantics.
-  async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 86400000, timeField = 't', keyField = 'k', isExpired = null, evictOrder = null } = {}, retried = false) {
+  async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 86400000, timeField = 't', keyField = 'k', isExpired = null, evictOrder = null, onDeleted = null } = {}, retried = false) {
     const db = await openIdb();
     if (!db) return 0;
     return new Promise(resolve => {
@@ -6305,6 +6305,7 @@ const SHADOW_MODAL_STYLES = `
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
         let deleted = 0;
+        let deletedKeys = [];
         const req = store.getAll();
         req.onsuccess = () => {
           const all = Array.isArray(req.result) ? req.result : [];
@@ -6335,16 +6336,22 @@ const SHADOW_MODAL_STYLES = `
           }
           for (const k of toDelete) store.delete(k);
           deleted = toDelete.length;
+          deletedKeys = toDelete;
         };
         req.onerror = () => done(0);
-        tx.oncomplete = () => done(deleted);
+        tx.oncomplete = () => {
+          if (typeof onDeleted === 'function' && deletedKeys.length) {
+            try { onDeleted(deletedKeys); } catch {}
+          }
+          done(deleted);
+        };
         tx.onerror = () => done(0);
         tx.onabort = () => done(0);
       } catch (err) {
         if (!retried && isStaleHandleError(err)) {
           idbPromise = null;
           settled = true;
-          resolve(idbPrune(storeName, { maxEntries, maxAgeMs, timeField, keyField, isExpired, evictOrder }, true));
+          resolve(idbPrune(storeName, { maxEntries, maxAgeMs, timeField, keyField, isExpired, evictOrder, onDeleted }, true));
           return;
         }
         done(0);
@@ -6440,6 +6447,9 @@ const SHADOW_MODAL_STYLES = `
   const CACHE_BC_NAME = 'tp_suite_cache_v1';
   let cacheChannel = null;
   let priceCacheChangeListener = null;
+  // Hoisted var (no initializer) so circular ESM registration never hits TDZ or resets to null.
+  var dealerCacheSyncListener;
+  var asinCacheSyncListener;
   let hydratePromise = null;
   let hydrateRetryTimer = null;
   let touchFlushTimer = null;
@@ -6500,6 +6510,12 @@ const SHADOW_MODAL_STYLES = `
   function setPriceCacheChangeListener(fn) {
     priceCacheChangeListener = typeof fn === 'function' ? fn : null;
   }
+  function setDealerCacheSyncListener(fn) {
+    dealerCacheSyncListener = typeof fn === 'function' ? fn : null;
+  }
+  function setAsinCacheSyncListener(fn) {
+    asinCacheSyncListener = typeof fn === 'function' ? fn : null;
+  }
   const notifyPriceCacheChange = () => { try { priceCacheChangeListener?.(); } catch {} };
   function resetCacheHydrationForTesting() {
     idbHistoryHydrated = false;
@@ -6545,6 +6561,7 @@ const SHADOW_MODAL_STYLES = `
       if (typeof BC === 'function') {
         cacheChannel = new BC(CACHE_BC_NAME);
         cacheChannel.onmessage = ev => applyCacheBroadcast(ev?.data);
+        cacheChannel.unref?.();
       }
     } catch {}
     return cacheChannel;
@@ -6562,7 +6579,7 @@ const SHADOW_MODAL_STYLES = `
       lruSet(memoryCache, msg.key, ensureFreshAnalysis(entry));
       knownIdbKeys.add(msg.key);
       lastAccessMap.set(msg.key, Number(entry.time) || Date.now());
-      idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
+      idbHistoryCount = Math.max(idbHistoryCount, knownIdbKeys.size, memoryCache.size);
       notifyPriceCacheChange();
     } else if (msg.type === 'clear') {
       cacheGeneration++;
@@ -6575,6 +6592,14 @@ const SHADOW_MODAL_STYLES = `
       notifyPriceCacheChange();
     } else if (msg.type === 'recompute') {
       notifyPriceCacheChange();
+    } else if (msg.type === 'shared' && msg.pid && msg.priceCents != null) {
+      sharedDealMem.set(String(msg.pid), { time: Number(msg.time) || Date.now(), priceCents: msg.priceCents });
+      notifyPriceCacheChange();
+    } else if ((msg.type === 'dealer' || msg.type === 'dealer-del') && msg.pid) {
+      try { dealerCacheSyncListener?.(msg); } catch {}
+      notifyPriceCacheChange();
+    } else if (msg.type === 'asin' && msg.pid) {
+      try { asinCacheSyncListener?.(msg); } catch {}
     }
   }
 
@@ -6596,9 +6621,18 @@ const SHADOW_MODAL_STYLES = `
         const bAlt = keyBasis(b?.k) && keyBasis(b.k) !== activeSuffix;
         if (aAlt !== bAlt) return aAlt ? -1 : 1;
         return accessOf(a) - accessOf(b);
+      },
+      onDeleted: keys => {
+        for (const k of keys) {
+          knownIdbKeys.delete(k);
+          lastAccessMap.delete(k);
+          dirtyTouches.delete(k);
+          touchFlushedAt.delete(k);
+        }
+        idbHistoryCount = Math.max(knownIdbKeys.size, memoryCache.size);
       }
     }).then(removed => {
-      idbHistoryCount = Math.max(0, idbHistoryCount - removed);
+      idbHistoryCount = Math.max(knownIdbKeys.size, memoryCache.size);
       return removed;
     }).catch(() => 0);
   }
@@ -6814,7 +6848,8 @@ const SHADOW_MODAL_STYLES = `
             const itemTime = fastTime ? Number(fastTime[1]) : (JSON.parse(raw || '{}').time || 0);
             const age = now - itemTime;
             const isUnavailable = raw.includes('"unavailable":true');
-            if (!itemTime || age > maxAgeMs || (isUnavailable && age > negTtlMs)) {
+            const isNoShipSeries = raw.includes('"noShippingSeries":true');
+            if (!itemTime || age > maxAgeMs || (isUnavailable && !isNoShipSeries && age > negTtlMs)) {
               keysToRemove.push(key);
             } else {
               const bytes = (key.length + raw.length) * 2;
@@ -6992,7 +7027,7 @@ const SHADOW_MODAL_STYLES = `
       const writeGen = cacheGeneration;
       knownIdbKeys.add(key);
       dirtyTouches.delete(key);
-      idbHistoryCount = Math.max(idbHistoryCount, memoryCache.size);
+      idbHistoryCount = Math.max(idbHistoryCount, knownIdbKeys.size, memoryCache.size);
       broadcastCache({ type: 'put', key, entry: persistPayload });
       // localStorage copy is dropped only after IDB commits; a failed write
       // falls back to localStorage instead of silently losing the entry.
@@ -7172,9 +7207,11 @@ const SHADOW_MODAL_STYLES = `
 
   function deleteCachedDealer(productId, storage = null) {
     if (!productId) return;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
     try { storage?.removeItem(DEALER_CACHE_PREFIX + productId); } catch {}
     try { dealerCacheInvalidateListener?.(String(productId)); } catch {}
+    if (!explicitStorage) broadcastCache({ type: 'dealer-del', pid: String(productId) });
   }
 
   function getCachedDealer(productId, useShipping, storage = null) {
@@ -7196,6 +7233,7 @@ const SHADOW_MODAL_STYLES = `
 
   function setCachedDealer(productId, useShipping, dealer, url, storage = null, offers = 0, totalOffers = 0) {
     if (!productId || !dealer) return;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
     try {
       let prev = {};
@@ -7203,8 +7241,10 @@ const SHADOW_MODAL_STYLES = `
       const slot = useShipping ? 's' : 'p';
       const prevSlot = (prev && typeof prev[slot] === 'object' && prev[slot] !== null) ? prev[slot] : {};
       const now = Date.now();
-      const next = { ...prev, time: now, [slot]: { ...prevSlot, dealer, url: url || '', offers: Number.isFinite(+offers) ? Math.round(+offers) : 0, totalOffers: Number.isFinite(+totalOffers) ? Math.round(+totalOffers) : 0, time: now } };
+      const slotEntry = { ...prevSlot, dealer, url: url || '', offers: Number.isFinite(+offers) ? Math.round(+offers) : 0, totalOffers: Number.isFinite(+totalOffers) ? Math.round(+totalOffers) : 0, time: now };
+      const next = { ...prev, time: now, [slot]: slotEntry };
       safeStorageSet(storage, DEALER_CACHE_PREFIX + productId, JSON.stringify(next));
+      if (!explicitStorage) broadcastCache({ type: 'dealer', pid: String(productId), useShipping: !!useShipping, entry: slotEntry });
     } catch (e) {}
   }
 
@@ -7242,6 +7282,7 @@ const SHADOW_MODAL_STYLES = `
       sharedDealMem.set(String(productId), entry);
       sharedLsLen = storage.length;
     }
+    if (!explicitStorage) broadcastCache({ type: 'shared', pid: String(productId), priceCents, time: entry.time });
   }
 
   function getCachedAsinState(productId, storage = null) {
@@ -7268,14 +7309,21 @@ const SHADOW_MODAL_STYLES = `
 
   function setCachedAsin(productId, asin, storage = null) {
     if (!productId || !asin) return;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
-    safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), asin: String(asin).toUpperCase() }));
+    const clean = String(asin).toUpperCase();
+    const time = Date.now();
+    safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time, asin: clean }));
+    if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: clean, unavailable: false, time });
   }
 
   function setCachedAsinUnavailable(productId, storage = null) {
     if (!productId) return;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
-    safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), unavailable: true }));
+    const time = Date.now();
+    safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time, unavailable: true }));
+    if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: null, unavailable: true, time });
   }
 
   // ─── MODULE: src/ui/mini-toggle.js ──────────────────────────────────────────
@@ -8641,6 +8689,7 @@ const SHADOW_MODAL_STYLES = `
   let sightingsHydrated = false;
   let sightingsChangeListener = null;
   let sightingsChannel = null;
+  let sightingsRetryTimer = null;
   let sessionStartedAt = Date.now();
 
   function getSessionStartedAt() {
@@ -8657,6 +8706,7 @@ const SHADOW_MODAL_STYLES = `
       const BC = typeof window !== 'undefined' ? globalThis.BroadcastChannel : null;
       if (typeof BC === 'function') {
         sightingsChannel = new BC(SIGHTINGS_BC_NAME);
+        sightingsChannel.unref?.();
         sightingsChannel.onmessage = ev => {
           const msg = ev?.data;
           if (!msg || typeof msg !== 'object') return;
@@ -8712,10 +8762,24 @@ const SHADOW_MODAL_STYLES = `
   async function hydrateSightings() {
     const now = Date.now();
     let rows = [];
+    let idbOk = true;
     if (isIdbAvailable()) {
-      rows = await idbGetAll(IDB_STORES.SIGHTINGS);
+      const res = await idbGetAllResult(IDB_STORES.SIGHTINGS);
+      if (!res.ok) {
+        idbOk = false;
+        rows = readLsSightings();
+        if (!sightingsRetryTimer) {
+          sightingsRetryTimer = setTimeout(() => {
+            sightingsRetryTimer = null;
+            hydrateSightings().then(n => { if (n > 0) try { sightingsChangeListener?.(); } catch {} }).catch(() => {});
+          }, 1500);
+          sightingsRetryTimer.unref?.();
+        }
+      } else {
+        rows = res.rows;
+      }
     }
-    if (!rows.length) {
+    if (!rows.length && idbOk) {
       rows = readLsSightings();
     }
     for (const row of rows) {
@@ -8724,6 +8788,7 @@ const SHADOW_MODAL_STYLES = `
       if (now - (row.lastSeen || row.firstSeen || 0) > SIGHTINGS_MAX_AGE_MS) continue;
       sightingsMap.set(pid, { ...row, pid });
     }
+    if (!idbOk) return sightingsMap.size;
     sightingsHydrated = true;
     if (isIdbAvailable()) {
       idbPrune(IDB_STORES.SIGHTINGS, {
@@ -8823,7 +8888,7 @@ const SHADOW_MODAL_STYLES = `
     }
     if (changed.length) {
       if (isIdbAvailable()) {
-        idbPutBatch(IDB_STORES.SIGHTINGS, changed);
+        idbPutBatch(IDB_STORES.SIGHTINGS, changed).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
       } else {
         writeLsSightings();
       }
@@ -8870,7 +8935,7 @@ const SHADOW_MODAL_STYLES = `
     }
     sightingsMap.set(pidStr, next);
     if (isIdbAvailable()) {
-      idbPutBatch(IDB_STORES.SIGHTINGS, [next]);
+      idbPutBatch(IDB_STORES.SIGHTINGS, [next]).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
     } else {
       writeLsSightings();
     }
@@ -8882,6 +8947,7 @@ const SHADOW_MODAL_STYLES = `
     const count = sightingsMap.size;
     sightingsMap.clear();
     sightingsHydrated = false;
+    if (sightingsRetryTimer) { clearTimeout(sightingsRetryTimer); sightingsRetryTimer = null; }
     if (isIdbAvailable()) {
       idbClear(IDB_STORES.SIGHTINGS);
     }
@@ -10744,6 +10810,15 @@ const SHADOW_MODAL_STYLES = `
   // In-memory ASIN cache for active session
   const memoryAsinCache = new Map();
   const inFlightAsin = new Map();
+
+  setAsinCacheSyncListener(msg => {
+    if (!msg?.pid) return;
+    lruSet(memoryAsinCache, String(msg.pid), {
+      asin: msg.asin ?? null,
+      unavailable: Boolean(msg.unavailable),
+      time: Number(msg.time) || Date.now()
+    }, 500);
+  });
 
   function clearMemoryAsinCache() {
     memoryAsinCache.clear();
@@ -15730,6 +15805,7 @@ const SHADOW_MODAL_STYLES = `
   const SNAPSHOT_LS_PREFIX = 'tp_custom_feed_snap_v1_';
   const FETCH_PACING_MS = 300;
   const MAX_CACHED_PAGES_PER_PROFILE = 12;
+  const feedPageIdbKey = (profileId, feedPage) => `${profileId}::p${Math.max(0, Math.floor(Number(feedPage) || 0))}`;
 
   let activeFetchController = null;
   let fetchingFlag = false;
@@ -15835,8 +15911,15 @@ const SHADOW_MODAL_STYLES = `
   async function saveCustomFeedSnapshot(snapshot) {
     if (!snapshot?.profileId) return;
     if (isIdbAvailable()) {
-      await idbPut(IDB_STORES.FEED_SNAPSHOTS, snapshot);
-      return;
+      const ok = await idbPut(IDB_STORES.FEED_SNAPSHOTS, snapshot);
+      if (ok !== null) {
+        await idbPut(IDB_STORES.FEED_SNAPSHOTS, {
+          ...snapshot,
+          profileId: feedPageIdbKey(snapshot.profileId, snapshot.feedPage),
+          baseProfileId: snapshot.profileId
+        });
+        return;
+      }
     }
     try {
       if (typeof localStorage !== 'undefined') {
@@ -15873,6 +15956,9 @@ const SHADOW_MODAL_STYLES = `
     clearCustomFeedPageCache(profileId);
     if (isIdbAvailable()) {
       await idbDelete(IDB_STORES.FEED_SNAPSHOTS, profileId);
+      for (let p = 0; p < MAX_CACHED_PAGES_PER_PROFILE; p++) {
+        await idbDelete(IDB_STORES.FEED_SNAPSHOTS, feedPageIdbKey(profileId, p));
+      }
     }
     try {
       if (typeof localStorage !== 'undefined') {
@@ -16126,10 +16212,12 @@ const SHADOW_MODAL_STYLES = `
       const { cursorByRating, totalHits } = serializeCursorState(ratingState);
       const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || pageSize;
 
+      const nowTs = Date.now();
       const snapshot = {
         profileId: profile.id,
         feedPage: 0,
-        updatedAt: Date.now(),
+        feedGen: nowTs,
+        updatedAt: nowTs,
         items: merged,
         totalHits,
         pageSize: effectivePageSize,
@@ -16139,6 +16227,11 @@ const SHADOW_MODAL_STYLES = `
       clearCustomFeedPageCache(profile.id);
       setCachedFeedPage(profile.id, 0, snapshot);
       await saveCustomFeedSnapshot(snapshot);
+      if (isIdbAvailable()) {
+        for (let p = 1; p < MAX_CACHED_PAGES_PER_PROFILE; p++) {
+          idbDelete(IDB_STORES.FEED_SNAPSHOTS, feedPageIdbKey(profile.id, p));
+        }
+      }
       logActivity('info', 'custom-feed', `Feed aktualisiert: ${merged.length} Deals (${sightingsSummary.freshCount} neu, ${sightingsSummary.droppedCount} gefallen)`);
       return { snapshot, sightingsSummary };
     } finally {
@@ -16152,7 +16245,17 @@ const SHADOW_MODAL_STYLES = `
     const profile = normalizeFeedProfile(rawProfile);
     const pageIdx = Math.max(0, Math.floor(Number(targetPage) || 0));
 
-    const cached = getCachedFeedPage(profile.id, pageIdx);
+    let cached = getCachedFeedPage(profile.id, pageIdx);
+    if (!cached && isIdbAvailable()) {
+      const diskPage = await idbGet(IDB_STORES.FEED_SNAPSHOTS, feedPageIdbKey(profile.id, pageIdx));
+      const genOk = !existingSnapshot?.feedGen || !diskPage?.feedGen || diskPage.feedGen === existingSnapshot.feedGen;
+      if (diskPage && Array.isArray(diskPage.items) && genOk) {
+        const normalized = { ...diskPage, profileId: profile.id };
+        delete normalized.baseProfileId;
+        setCachedFeedPage(profile.id, pageIdx, normalized);
+        cached = normalized;
+      }
+    }
     if (cached) {
       await saveCustomFeedSnapshot(cached);
       return {
@@ -16311,10 +16414,12 @@ const SHADOW_MODAL_STYLES = `
         priceBasis
       );
 
+      const nowTs = Date.now();
       const snapshot = {
         profileId: profile.id,
         feedPage: pageIdx,
-        updatedAt: Date.now(),
+        feedGen: existingSnapshot?.feedGen || existingSnapshot?.updatedAt || nowTs,
+        updatedAt: nowTs,
         items: pageItems,
         totalHits: totalHits || existingSnapshot.totalHits || 0,
         pageSize: effectivePageSize,
@@ -17121,6 +17226,24 @@ const SHADOW_MODAL_STYLES = `
     dealerCache.delete(`${pid}:s`);
     dealerHydrated.delete(`${pid}:p`);
     dealerHydrated.delete(`${pid}:s`);
+  });
+  setDealerCacheSyncListener(msg => {
+    if (!msg?.pid) return;
+    if (msg.type === 'dealer-del') {
+      dealerCache.delete(`${msg.pid}:p`);
+      dealerCache.delete(`${msg.pid}:s`);
+      dealerHydrated.delete(`${msg.pid}:p`);
+      dealerHydrated.delete(`${msg.pid}:s`);
+    } else if (msg.type === 'dealer' && msg.entry?.dealer) {
+      const dKey = `${msg.pid}:${msg.useShipping ? 's' : 'p'}`;
+      lruSet(dealerCache, dKey, {
+        dealer: msg.entry.dealer,
+        url: msg.entry.url || '',
+        offers: msg.entry.offers || 0,
+        totalOffers: msg.entry.totalOffers || 0
+      });
+      dealerHydrated.add(dKey);
+    }
   });
   function clearDealerAutoTried() {
     dealerAutoTries.clear();
@@ -27537,7 +27660,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.616';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.617';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

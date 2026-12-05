@@ -5,7 +5,7 @@
 
 import { SELECTORS } from './selectors.js';
 import { parsePrice } from '../domain/price.js';
-import { getCachedAsinState, setCachedAsin, setCachedAsinUnavailable, isCacheEntryFresh, lruSet } from '../scanner/cache.js';
+import { getCachedAsinState, setCachedAsin, setCachedAsinUnavailable, setAsinCacheSyncListener, isCacheEntryFresh, lruSet } from '../scanner/cache.js';
 import { fetchWithTimeout, gmRequestWithTimeout, getOriginCooldownUntil, setOriginCooldownUntil, parseRetryAfterMs, backoffMs } from '../state/net.js';
 
 const PRODUCT_PATH_RE = /^\/(?:preisvergleich|price-comparison|comparateur-de-prix)\//;
@@ -411,6 +411,15 @@ export function parseAmazonAsin(url) {
 // In-memory ASIN cache for active session
 const memoryAsinCache = new Map();
 const inFlightAsin = new Map();
+
+setAsinCacheSyncListener(msg => {
+  if (!msg?.pid) return;
+  lruSet(memoryAsinCache, String(msg.pid), {
+    asin: msg.asin ?? null,
+    unavailable: Boolean(msg.unavailable),
+    time: Number(msg.time) || Date.now()
+  }, 500);
+});
 
 export function clearMemoryAsinCache() {
   memoryAsinCache.clear();
