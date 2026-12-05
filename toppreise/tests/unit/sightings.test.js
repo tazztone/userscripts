@@ -5,6 +5,7 @@ import {
   sightingsMap,
   recordFeedSightings,
   recordPriceVerification,
+  flushSightingsWrites,
   classifySighting,
   clearSightings,
   getSighting,
@@ -98,4 +99,17 @@ test('sightings: formatRelativeAge renders compact German labels', () => {
   assert.equal(formatRelativeAge(now - 3 * 3600_000, now), 'vor 3 Std.');
   assert.equal(formatRelativeAge(now - 2 * 86400_000, now), 'vor 2 T.');
   assert.equal(formatRelativeAge(0, now), '');
+});
+
+test('sightings: deferPersist batches verification writes until flushSightingsWrites', () => {
+  clearSightings();
+  const now = 1_700_000_000_000;
+  recordPriceVerification('d1', 100, 's', now, { deferPersist: true });
+  recordPriceVerification('d2', 200, 's', now + 10, { deferPersist: true });
+  assert.equal(getSighting('d1')?.verifiedPrice, 100);
+  assert.equal(getSighting('d2')?.verifiedPrice, 200);
+  const flushed = flushSightingsWrites();
+  assert.equal(flushed, 2);
+  assert.equal(flushSightingsWrites(), 0);
+  clearSightings();
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.618
+// @version      2.18.619
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -8691,6 +8691,34 @@ const SHADOW_MODAL_STYLES = `
   let sightingsChannel = null;
   let sightingsRetryTimer = null;
   let sessionStartedAt = Date.now();
+  const pendingVerificationWrites = new Map();
+  let verificationFlushTimer = null;
+
+  function flushSightingsWrites() {
+    if (verificationFlushTimer) {
+      clearTimeout(verificationFlushTimer);
+      verificationFlushTimer = null;
+    }
+    if (pendingVerificationWrites.size === 0) return 0;
+    const batch = Array.from(pendingVerificationWrites.values());
+    pendingVerificationWrites.clear();
+    if (isIdbAvailable()) {
+      idbPutBatch(IDB_STORES.SIGHTINGS, batch).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
+    } else {
+      writeLsSightings();
+    }
+    broadcastSightings({ type: 'upsert', records: batch });
+    return batch.length;
+  }
+
+  function scheduleVerificationFlush() {
+    if (verificationFlushTimer) return;
+    verificationFlushTimer = setTimeout(() => {
+      verificationFlushTimer = null;
+      flushSightingsWrites();
+    }, 500);
+    verificationFlushTimer.unref?.();
+  }
 
   function getSessionStartedAt() {
     return sessionStartedAt;
@@ -8897,7 +8925,7 @@ const SHADOW_MODAL_STYLES = `
     return { freshCount, droppedCount };
   }
 
-  function recordPriceVerification(pid, price = 0, priceBasis = '', now = Date.now()) {
+  function recordPriceVerification(pid, price = 0, priceBasis = '', now = Date.now(), { deferPersist = false } = {}) {
     if (!pid) return null;
     const pidStr = String(pid);
     const numPrice = Number(price) > 0 ? Number(price) : 0;
@@ -8934,12 +8962,17 @@ const SHADOW_MODAL_STYLES = `
       }
     }
     sightingsMap.set(pidStr, next);
-    if (isIdbAvailable()) {
-      idbPutBatch(IDB_STORES.SIGHTINGS, [next]).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
+    if (deferPersist) {
+      pendingVerificationWrites.set(pidStr, next);
+      scheduleVerificationFlush();
     } else {
-      writeLsSightings();
+      if (isIdbAvailable()) {
+        idbPutBatch(IDB_STORES.SIGHTINGS, [next]).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
+      } else {
+        writeLsSightings();
+      }
+      broadcastSightings({ type: 'upsert', records: [next] });
     }
-    broadcastSightings({ type: 'upsert', records: [next] });
     return next;
   }
 
@@ -8947,6 +8980,8 @@ const SHADOW_MODAL_STYLES = `
     const count = sightingsMap.size;
     sightingsMap.clear();
     sightingsHydrated = false;
+    pendingVerificationWrites.clear();
+    if (verificationFlushTimer) { clearTimeout(verificationFlushTimer); verificationFlushTimer = null; }
     if (sightingsRetryTimer) { clearTimeout(sightingsRetryTimer); sightingsRetryTimer = null; }
     if (isIdbAvailable()) {
       idbClear(IDB_STORES.SIGHTINGS);
@@ -9538,6 +9573,16 @@ const SHADOW_MODAL_STYLES = `
     if (typeof fn !== 'function') return;
     if (domMutationLockRunner) return domMutationLockRunner(fn);
     return fn();
+  }
+
+  let cardPatcherFn = null;
+  function registerCardPatcher(fn) {
+    cardPatcherFn = typeof fn === 'function' ? fn : null;
+  }
+  function triggerPatchCard(card) {
+    if (!card || !cardPatcherFn) return false;
+    cardPatcherFn(card);
+    return true;
   }
 
   function getPageLang() {
@@ -16868,7 +16913,7 @@ const SHADOW_MODAL_STYLES = `
                 setCachedPriceStats(productId, { noShippingSeries: true }, true, undefined, true, gen);
               }
             }
-            recordPriceVerification(productId, currentPrice, useShipping ? 's' : 'p');
+            recordPriceVerification(productId, currentPrice, useShipping ? 's' : 'p', Date.now(), { deferPersist: scanState.isBatchChecking });
             return analysis;
           }
         } else if (!pick.isShipping && useShipping) {
@@ -16931,7 +16976,7 @@ const SHADOW_MODAL_STYLES = `
         stats.isShippingPrice = false;
         if (!stats.medianPrice && prev && !prev.unavailable && prev.medianPrice) return prev;
         setCachedPriceStats(productId, stats, false, undefined, false, gen);
-        recordPriceVerification(productId, currentPrice, 'p');
+        recordPriceVerification(productId, currentPrice, 'p', Date.now(), { deferPersist: scanState.isBatchChecking });
         return stats;
       } else {
         if (!hasUsablePriceStats(prev)) setCachedPriceStats(productId, null, true, undefined, false, gen);
@@ -17008,7 +17053,6 @@ const SHADOW_MODAL_STYLES = `
     const pidInFlightCount = new Map();
     const cooldownRetries = new Map();
     let consecutiveCooldowns = 0;
-    let lastRenderAt = 0;
 
     async function worker() {
       while (!abortedByCooldown && !isCancelled(signal, shouldCancelFn)) {
@@ -17101,7 +17145,7 @@ const SHADOW_MODAL_STYLES = `
 
         const postCooldownMs = getOriginCooldownUntil() - Date.now();
         if (!stats && cardValid && postCooldownMs > 0) {
-          triggerProcessListings();
+          if (item.card?.isConnected) triggerPatchCard(item.card);
           const itemRetries = (cooldownRetries.get(idx) || 0) + 1;
           cooldownRetries.set(idx, itemRetries);
           consecutiveCooldowns++;
@@ -17122,11 +17166,9 @@ const SHADOW_MODAL_STYLES = `
         completed++;
         Object.assign(scanState, { progress: { completed, total } });
         if (onProgress) onProgress(completed, total);
-        // Progressive paint throttled during batch scan; completion always flushes.
-        const now = Date.now();
-        if (now - lastRenderAt >= 250) {
-          lastRenderAt = now;
-          triggerProcessListings();
+        // Incremental single-card paint during batch scan; full sort/reconcile runs once at completion.
+        if (item.card?.isConnected) {
+          triggerPatchCard(item.card);
         }
         const paceMs = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 500 : 250;
         await interruptibleSleep(paceMs, () => abortedByCooldown || isCancelled(signal, shouldCancelFn), signal);
@@ -17145,11 +17187,15 @@ const SHADOW_MODAL_STYLES = `
     } finally {
       scanState.batchScanningPids.clear();
       Object.assign(scanState, { currentlyScanningPid: null });
+      flushSightingsWrites();
     }
 
-    triggerProcessListings();
     const meta = { abortedByCooldown };
-    if (onComplete) onComplete(completed, total, newlyVerified, meta);
+    if (onComplete) {
+      onComplete(completed, total, newlyVerified, meta);
+    } else {
+      triggerProcessListings();
+    }
     return { completed, total, newlyVerified, abortedByCooldown };
   }
 
@@ -17162,6 +17208,7 @@ const SHADOW_MODAL_STYLES = `
     Object.assign(scanState, { isBatchChecking: true, batchCancelRequested: false });
     batchController = new AbortController();
 
+    let completedCallbackRan = false;
     try {
       const isFeed = isNeueToppreisePage();
       await runProductScanner({
@@ -17170,12 +17217,18 @@ const SHADOW_MODAL_STYLES = `
         sortByDiscount: false,
         shouldCancelFn: (() => scanState.batchCancelRequested),
         onProgress,
-        onComplete,
+        onComplete: onComplete
+          ? (completed, total, newlyVerified, meta) => {
+              Object.assign(scanState, { isBatchChecking: false, batchCancelRequested: false });
+              completedCallbackRan = true;
+              onComplete(completed, total, newlyVerified, meta);
+            }
+          : null,
         signal: batchController.signal
       });
     } finally {
       Object.assign(scanState, { isBatchChecking: false, batchCancelRequested: false });
-      triggerProcessListings();
+      if (!completedCallbackRan) triggerProcessListings();
     }
   }
 
@@ -27736,7 +27789,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.618';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.619';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -27804,6 +27857,28 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
     }
   }
   registerDomMutationLock(withDomMutationLock);
+
+  function patchScannedCard(card) {
+    if (!card || !card.isConnected || isProductDetailPage()) return;
+    withDomMutationLock(() => {
+      try {
+        const isNeueFeed = isNeueToppreisePage();
+        const termsList = parseNegativeTerms();
+        const activeStores = extractActiveStores();
+        const cd = extractCardData(card);
+        const pageHasOffers = cd.offerCount > 0 || !!document.querySelector('.Plugin_DealerRelProdPriceInfo');
+        cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers);
+        cd.filters.isDealerLoser = dealerLoserFor(card, activeStores);
+        renderCardEffects(cd, cd.filters, isNeueFeed, activeStores);
+      } catch (err) {
+        if (CONFIG.DEBUG) console.warn('[Toppreise-Suite] patchScannedCard error:', err);
+      }
+    });
+  }
+  registerCardPatcher(patchScannedCard);
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => flushSightingsWrites());
+  }
 
   function processListings() {
     const dismissChrome = () => { const staleBar = document.getElementById('tp-suite-filter-bar'); if (staleBar) staleBar.remove(); hideFloatingCTA(); };

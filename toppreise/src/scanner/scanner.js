@@ -9,8 +9,8 @@ import { isIdbAvailable } from '../state/idb.js';
 import { analyzePriceTimeSeries, parsePriceStatsFromHtml, extractCanonicalPrice } from '../domain/price.js';
 import { getProductCards, getCardProductId, extractCardData, extractActiveStores, extractOfferCount, scanEligibility } from '../page/cards.js';
 import { dealerLoserFor, applyCardFilters, parseNegativeTerms, scanCandidateState } from '../page/card-filters.js';
-import { isShippingPriceActive, isNeueToppreisePage, triggerProcessListings } from '../page/adapter.js';
-import { recordPriceVerification } from '../state/sightings.js';
+import { isShippingPriceActive, isNeueToppreisePage, triggerProcessListings, triggerPatchCard } from '../page/adapter.js';
+import { recordPriceVerification, flushSightingsWrites } from '../state/sightings.js';
 import { CONFIG } from '../state/config.js';
 import { scanState } from '../state/store.js';
 import { setHtmlIfChanged } from '../ui/badges/dom-helpers.js';
@@ -160,7 +160,7 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
               setCachedPriceStats(productId, { noShippingSeries: true }, true, undefined, true, gen);
             }
           }
-          recordPriceVerification(productId, currentPrice, useShipping ? 's' : 'p');
+          recordPriceVerification(productId, currentPrice, useShipping ? 's' : 'p', Date.now(), { deferPersist: scanState.isBatchChecking });
           return analysis;
         }
       } else if (!pick.isShipping && useShipping) {
@@ -223,7 +223,7 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
       stats.isShippingPrice = false;
       if (!stats.medianPrice && prev && !prev.unavailable && prev.medianPrice) return prev;
       setCachedPriceStats(productId, stats, false, undefined, false, gen);
-      recordPriceVerification(productId, currentPrice, 'p');
+      recordPriceVerification(productId, currentPrice, 'p', Date.now(), { deferPersist: scanState.isBatchChecking });
       return stats;
     } else {
       if (!hasUsablePriceStats(prev)) setCachedPriceStats(productId, null, true, undefined, false, gen);
@@ -300,7 +300,6 @@ export async function runProductScanner(options = {}) {
   const pidInFlightCount = new Map();
   const cooldownRetries = new Map();
   let consecutiveCooldowns = 0;
-  let lastRenderAt = 0;
 
   async function worker() {
     while (!abortedByCooldown && !isCancelled(signal, shouldCancelFn)) {
@@ -393,7 +392,7 @@ export async function runProductScanner(options = {}) {
 
       const postCooldownMs = getOriginCooldownUntil() - Date.now();
       if (!stats && cardValid && postCooldownMs > 0) {
-        triggerProcessListings();
+        if (item.card?.isConnected) triggerPatchCard(item.card);
         const itemRetries = (cooldownRetries.get(idx) || 0) + 1;
         cooldownRetries.set(idx, itemRetries);
         consecutiveCooldowns++;
@@ -414,11 +413,9 @@ export async function runProductScanner(options = {}) {
       completed++;
       Object.assign(scanState, { progress: { completed, total } });
       if (onProgress) onProgress(completed, total);
-      // Progressive paint throttled during batch scan; completion always flushes.
-      const now = Date.now();
-      if (now - lastRenderAt >= 250) {
-        lastRenderAt = now;
-        triggerProcessListings();
+      // Incremental single-card paint during batch scan; full sort/reconcile runs once at completion.
+      if (item.card?.isConnected) {
+        triggerPatchCard(item.card);
       }
       const paceMs = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 500 : 250;
       await interruptibleSleep(paceMs, () => abortedByCooldown || isCancelled(signal, shouldCancelFn), signal);
@@ -437,11 +434,15 @@ export async function runProductScanner(options = {}) {
   } finally {
     scanState.batchScanningPids.clear();
     Object.assign(scanState, { currentlyScanningPid: null });
+    flushSightingsWrites();
   }
 
-  triggerProcessListings();
   const meta = { abortedByCooldown };
-  if (onComplete) onComplete(completed, total, newlyVerified, meta);
+  if (onComplete) {
+    onComplete(completed, total, newlyVerified, meta);
+  } else {
+    triggerProcessListings();
+  }
   return { completed, total, newlyVerified, abortedByCooldown };
 }
 
@@ -454,6 +455,7 @@ async function runScan({ minDiscount = 30, onProgress = null, onComplete = null 
   Object.assign(scanState, { isBatchChecking: true, batchCancelRequested: false });
   batchController = new AbortController();
 
+  let completedCallbackRan = false;
   try {
     const isFeed = isNeueToppreisePage();
     await runProductScanner({
@@ -462,12 +464,18 @@ async function runScan({ minDiscount = 30, onProgress = null, onComplete = null 
       sortByDiscount: false,
       shouldCancelFn: (() => scanState.batchCancelRequested),
       onProgress,
-      onComplete,
+      onComplete: onComplete
+        ? (completed, total, newlyVerified, meta) => {
+            Object.assign(scanState, { isBatchChecking: false, batchCancelRequested: false });
+            completedCallbackRan = true;
+            onComplete(completed, total, newlyVerified, meta);
+          }
+        : null,
       signal: batchController.signal
     });
   } finally {
     Object.assign(scanState, { isBatchChecking: false, batchCancelRequested: false });
-    triggerProcessListings();
+    if (!completedCallbackRan) triggerProcessListings();
   }
 }
 

@@ -8,7 +8,7 @@ import {
 } from './domain/price.js';
 import { computeDealScore } from './domain/deal-score.js';
 import { memoryCache, statsKey, trimMemoryCache, getSharedDeal, ensurePriceCacheHydrated, isPriceCacheHydrated, setPriceCacheChangeListener } from './scanner/cache.js';
-import { hydrateSightings } from './state/sightings.js';
+import { hydrateSightings, flushSightingsWrites } from './state/sightings.js';
 import { isIdbAvailable } from './state/idb.js';
 import {
   getProductCards,
@@ -31,6 +31,7 @@ import {
   isProductDetailPage,
   clearCardCache,
   registerDomMutationLock,
+  registerCardPatcher,
   triggerProcessListings,
   scheduleProcessListings,
   getPageProfileType,
@@ -97,7 +98,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.618
+// @version      2.18.619
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -128,7 +129,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.618';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.619';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -196,6 +197,28 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
     }
   }
   registerDomMutationLock(withDomMutationLock);
+
+  function patchScannedCard(card) {
+    if (!card || !card.isConnected || isProductDetailPage()) return;
+    withDomMutationLock(() => {
+      try {
+        const isNeueFeed = isNeueToppreisePage();
+        const termsList = parseNegativeTerms();
+        const activeStores = extractActiveStores();
+        const cd = extractCardData(card);
+        const pageHasOffers = cd.offerCount > 0 || !!document.querySelector('.Plugin_DealerRelProdPriceInfo');
+        cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers);
+        cd.filters.isDealerLoser = dealerLoserFor(card, activeStores);
+        renderCardEffects(cd, cd.filters, isNeueFeed, activeStores);
+      } catch (err) {
+        if (CONFIG.DEBUG) console.warn('[Toppreise-Suite] patchScannedCard error:', err);
+      }
+    });
+  }
+  registerCardPatcher(patchScannedCard);
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => flushSightingsWrites());
+  }
 
   function processListings() {
     const dismissChrome = () => { const staleBar = document.getElementById('tp-suite-filter-bar'); if (staleBar) staleBar.remove(); hideFloatingCTA(); };

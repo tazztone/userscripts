@@ -18,6 +18,34 @@ let sightingsChangeListener = null;
 let sightingsChannel = null;
 let sightingsRetryTimer = null;
 let sessionStartedAt = Date.now();
+const pendingVerificationWrites = new Map();
+let verificationFlushTimer = null;
+
+export function flushSightingsWrites() {
+  if (verificationFlushTimer) {
+    clearTimeout(verificationFlushTimer);
+    verificationFlushTimer = null;
+  }
+  if (pendingVerificationWrites.size === 0) return 0;
+  const batch = Array.from(pendingVerificationWrites.values());
+  pendingVerificationWrites.clear();
+  if (isIdbAvailable()) {
+    idbPutBatch(IDB_STORES.SIGHTINGS, batch).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
+  } else {
+    writeLsSightings();
+  }
+  broadcastSightings({ type: 'upsert', records: batch });
+  return batch.length;
+}
+
+function scheduleVerificationFlush() {
+  if (verificationFlushTimer) return;
+  verificationFlushTimer = setTimeout(() => {
+    verificationFlushTimer = null;
+    flushSightingsWrites();
+  }, 500);
+  verificationFlushTimer.unref?.();
+}
 
 export function getSessionStartedAt() {
   return sessionStartedAt;
@@ -224,7 +252,7 @@ export function recordFeedSightings(entries, now = Date.now(), priceBasis = '') 
   return { freshCount, droppedCount };
 }
 
-export function recordPriceVerification(pid, price = 0, priceBasis = '', now = Date.now()) {
+export function recordPriceVerification(pid, price = 0, priceBasis = '', now = Date.now(), { deferPersist = false } = {}) {
   if (!pid) return null;
   const pidStr = String(pid);
   const numPrice = Number(price) > 0 ? Number(price) : 0;
@@ -261,12 +289,17 @@ export function recordPriceVerification(pid, price = 0, priceBasis = '', now = D
     }
   }
   sightingsMap.set(pidStr, next);
-  if (isIdbAvailable()) {
-    idbPutBatch(IDB_STORES.SIGHTINGS, [next]).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
+  if (deferPersist) {
+    pendingVerificationWrites.set(pidStr, next);
+    scheduleVerificationFlush();
   } else {
-    writeLsSightings();
+    if (isIdbAvailable()) {
+      idbPutBatch(IDB_STORES.SIGHTINGS, [next]).then(n => { if (n === 0) writeLsSightings(); }).catch(() => writeLsSightings());
+    } else {
+      writeLsSightings();
+    }
+    broadcastSightings({ type: 'upsert', records: [next] });
   }
-  broadcastSightings({ type: 'upsert', records: [next] });
   return next;
 }
 
@@ -274,6 +307,8 @@ export function clearSightings() {
   const count = sightingsMap.size;
   sightingsMap.clear();
   sightingsHydrated = false;
+  pendingVerificationWrites.clear();
+  if (verificationFlushTimer) { clearTimeout(verificationFlushTimer); verificationFlushTimer = null; }
   if (sightingsRetryTimer) { clearTimeout(sightingsRetryTimer); sightingsRetryTimer = null; }
   if (isIdbAvailable()) {
     idbClear(IDB_STORES.SIGHTINGS);

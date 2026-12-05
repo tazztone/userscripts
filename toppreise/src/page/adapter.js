@@ -36,6 +36,16 @@ export function runWithDomMutationLock(fn) {
   return fn();
 }
 
+let cardPatcherFn = null;
+export function registerCardPatcher(fn) {
+  cardPatcherFn = typeof fn === 'function' ? fn : null;
+}
+export function triggerPatchCard(card) {
+  if (!card || !cardPatcherFn) return false;
+  cardPatcherFn(card);
+  return true;
+}
+
 export function getPageLang() {
   if (typeof document !== 'undefined') {
     const menuLang = document.querySelector?.('.Plugin_CategoryMenu')?.getAttribute?.('data-lang');
