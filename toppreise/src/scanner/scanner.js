@@ -319,7 +319,15 @@ export async function runProductScanner(options = {}) {
       // count it done without a fetch, spinner flash or pacing sleep.
       if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
         const { price: qPrice, basis: qBasis } = extractCanonicalPrice(item.card);
-        const qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+        let qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+        // RAM-evicted but fresh on disk: recover before spinner/fetch/pacing.
+        if (qElig.state === 'unchecked' && isIdbAvailable()) {
+          const qKey = statsKey(item.pid, qBasis === 'shipping');
+          if (hasKnownIdbKey(qKey)) {
+            await hydrateKeyFromIdb(qKey);
+            qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+          }
+        }
         if ((qElig.state === 'verified' && qElig.reason === null) || qElig.state === 'unavailable') {
           completed++;
           Object.assign(scanState, { progress: { completed, total } });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.614
+// @version      2.18.615
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -6451,6 +6451,51 @@ const SHADOW_MODAL_STYLES = `
   const TOUCH_FLUSH_MIN_MS = 30 * 60 * 1000;
 
   const isPriceCacheHydrated = () => idbHistoryHydrated;
+  const isPriceCacheHydrating = () => hydratePromise !== null;
+
+  // localStorage key indexes: once IDB is hydrated, RAM-miss lookups must not
+  // probe localStorage per card. Re-scanned only when storage.length changes
+  // (or another tab fires a 'storage' event).
+  const lsStatsKeys = new Set();
+  let lsStatsLen = -1;
+  const sharedDealMem = new Map();
+  let sharedLsLen = -1;
+  let storageListenerBound = false;
+  function bindStorageInvalidation() {
+    if (storageListenerBound) return;
+    try {
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('storage', () => { lsStatsLen = -1; sharedLsLen = -1; });
+        storageListenerBound = true;
+      }
+    } catch {}
+  }
+  function syncLsStatsIndex(storage) {
+    if (!storage || storage.length === lsStatsLen) return;
+    lsStatsKeys.clear();
+    try {
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (k && k.startsWith(STATS_CACHE_PREFIX)) lsStatsKeys.add(k);
+      }
+      lsStatsLen = storage.length;
+    } catch { lsStatsLen = -1; }
+  }
+  function syncSharedDealsIndex(storage) {
+    if (!storage || storage.length === sharedLsLen) return;
+    sharedDealMem.clear();
+    try {
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (!k || !k.startsWith(SHARED_CACHE_PREFIX)) continue;
+        try {
+          const parsed = JSON.parse(storage.getItem(k));
+          if (parsed && typeof parsed === 'object') sharedDealMem.set(k.slice(SHARED_CACHE_PREFIX.length), parsed);
+        } catch {}
+      }
+      sharedLsLen = storage.length;
+    } catch { sharedLsLen = -1; }
+  }
   const hasKnownIdbKey = key => knownIdbKeys.has(key);
   function setPriceCacheChangeListener(fn) {
     priceCacheChangeListener = typeof fn === 'function' ? fn : null;
@@ -6469,6 +6514,10 @@ const SHADOW_MODAL_STYLES = `
     lastAccessMap.clear();
     dirtyTouches.clear();
     touchFlushedAt.clear();
+    lsStatsKeys.clear();
+    lsStatsLen = -1;
+    sharedDealMem.clear();
+    sharedLsLen = -1;
   }
 
   // Negative entries expire fast (retry soon) — except "no shipping series"
@@ -6630,6 +6679,8 @@ const SHADOW_MODAL_STYLES = `
       for (const [k, v] of preExisting) lruSet(memoryCache, k, v);
       idbHistoryHydrated = true;
       idbHistoryCount = loaded;
+      bindStorageInvalidation();
+      syncLsStatsIndex(resolveStorage(null));
       pruneIdbHistory();
       return loaded;
     } catch {
@@ -6777,6 +6828,8 @@ const SHADOW_MODAL_STYLES = `
       }
 
       keysToRemove.forEach(k => storage.removeItem(k));
+      lsStatsLen = -1;
+      sharedLsLen = -1;
 
       let active = entries;
       if (totalBytes > MAX_CACHE_BYTES && active.length > 0) {
@@ -6846,9 +6899,15 @@ const SHADOW_MODAL_STYLES = `
         }
       }
 
-      let raw = storage?.getItem(key);
+      // Hydrated IDB + no matching localStorage key: skip both probes entirely.
+      let skipLs = false;
+      if (!explicitStorage && idbHistoryHydrated && storage) {
+        syncLsStatsIndex(storage);
+        skipLs = lsStatsLen >= 0 && !lsStatsKeys.has(key) && !lsStatsKeys.has(STATS_CACHE_PREFIX + productId);
+      }
+      let raw = skipLs ? null : storage?.getItem(key);
       let migratedLegacy = false;
-      if (!raw) {
+      if (!raw && !skipLs) {
         try {
           const legacyKey = STATS_CACHE_PREFIX + productId;
           const legacy = storage?.getItem(legacyKey);
@@ -6942,9 +7001,12 @@ const SHADOW_MODAL_STYLES = `
           if (writeGen !== cacheGeneration) return;
           if (res !== null) {
             try { storage?.removeItem?.(key); } catch {}
+            lsStatsKeys.delete(key);
+            lsStatsLen = storage?.length ?? -1;
           } else {
             knownIdbKeys.delete(key);
             safeStorageSet(storage, key, JSON.stringify(persistPayload));
+            lsStatsLen = -1;
           }
         })
         .catch(() => {});
@@ -7000,6 +7062,8 @@ const SHADOW_MODAL_STYLES = `
       dirtyTouches.clear();
       touchFlushedAt.clear();
       pendingIdbReads.clear();
+      lsStatsKeys.clear();
+      lsStatsLen = -1;
       if (touchFlushTimer) { clearTimeout(touchFlushTimer); touchFlushTimer = null; }
       if (!explicitStorage && isIdbAvailable()) {
         idbHistoryCount = 0;
@@ -7008,6 +7072,9 @@ const SHADOW_MODAL_STYLES = `
       }
     }
     storage = resolveStorage(storage);
+    sharedDealMem.clear();
+    sharedLsLen = -1;
+    lsStatsLen = -1;
     let lsStatsRemoved = 0;
     let lsOtherRemoved = 0;
     try {
@@ -7147,7 +7214,14 @@ const SHADOW_MODAL_STYLES = `
   // CACHE_PREFIXES mit — kein eigener Lifecycle.
   function getSharedDeal(productId, priceCents, storage = null) {
     if (!productId) return false;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
+    if (!explicitStorage && storage) {
+      bindStorageInvalidation();
+      syncSharedDealsIndex(storage);
+      const mem = sharedDealMem.get(String(productId));
+      return !!mem && isCacheEntryFresh(mem) && mem.priceCents === priceCents;
+    }
     try {
       const raw = storage?.getItem(SHARED_CACHE_PREFIX + productId);
       if (!raw) return false;
@@ -7159,8 +7233,15 @@ const SHADOW_MODAL_STYLES = `
 
   function setSharedDeal(productId, priceCents, storage = null) {
     if (!productId || priceCents == null) return;
+    const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
-    safeStorageSet(storage, SHARED_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), priceCents }));
+    const entry = { time: Date.now(), priceCents };
+    if (!explicitStorage && storage) { bindStorageInvalidation(); syncSharedDealsIndex(storage); }
+    safeStorageSet(storage, SHARED_CACHE_PREFIX + productId, JSON.stringify(entry));
+    if (!explicitStorage && storage) {
+      sharedDealMem.set(String(productId), entry);
+      sharedLsLen = storage.length;
+    }
   }
 
   function getCachedAsin(productId, storage = null) {
@@ -9947,6 +10028,10 @@ const SHADOW_MODAL_STYLES = `
     if (preStats && preStats.unavailable && basisMatchesFor(preStats, cardBasis)) {
       return { state: 'unavailable', canScan: false, retryAt: (preStats.time || Date.now()) + cacheTtlMsFor(preStats), reason: 'negative-cache' };
     }
+    if (pre?._statsChecked && !preStats) {
+      if (pre.hasBasisMismatch) return { state: 'basis-mismatch', canScan: true, retryAt: null, reason: 'basis-mismatch' };
+      return { state: 'unchecked', canScan: true, retryAt: null, reason: null };
+    }
     const stats = getCardStats(pid, cardBasis, true);
     if (stats && !basisMatchesFor(stats, cardBasis)) {
       return { state: 'basis-mismatch', canScan: true, retryAt: null, reason: 'basis-mismatch' };
@@ -9963,10 +10048,14 @@ const SHADOW_MODAL_STYLES = `
     const cardPriceEl = priceData.el;
     const cardPrice = priceData.price;
     const cardPriceBasis = priceData.basis;
-    const stats = getCardStats(pid, cardPriceBasis);
+    // One cache probe per card: cross-basis fallback is resolved once and reused by scanEligibility.
+    const rawStats = getCardStats(pid, cardPriceBasis, true);
+    const basisOk = basisMatchesFor(rawStats, cardPriceBasis);
+    const stats = basisOk ? rawStats : null;
+    const hasBasisMismatch = Boolean(rawStats && !basisOk);
+    const basisMatches = basisMatchesFor(stats, cardPriceBasis);
     const diffVal = extractCardDiff(card);
     const discountVal = diffVal === null ? null : (diffVal === 0 ? 0 : -diffVal);
-    const basisMatches = basisMatchesFor(stats, cardPriceBasis);
     const dealScore = (basisMatches && hasUsablePriceStats(stats) && cardPrice > 0) ? computeDealScore(stats, cardPrice) : null;
     // Display delta never gates on history quality: with just {tiefstpreis} +
     // card price the badge/heat still tell the verified truth.
@@ -9993,6 +10082,8 @@ const SHADOW_MODAL_STYLES = `
       cardPriceBasis,
       basisMatches,
       stats,
+      hasBasisMismatch,
+      _statsChecked: true,
       verifiedStats: basisMatches ? stats : null,
       diffVal,
       discountVal,
@@ -13395,7 +13486,7 @@ const SHADOW_MODAL_STYLES = `
         const payload = JSON.stringify(entry);
         try {
           store.setItem(prefix + key, payload);
-          if (++writeCount % 10 === 0 || store.length > maxDisk) prune(maxDisk, store);
+          if (++writeCount % 10 === 0) prune(maxDisk, store);
         } catch {
           prune(Math.min(50, Math.floor(maxDisk / 2)), store);
           try {
@@ -16697,7 +16788,15 @@ const SHADOW_MODAL_STYLES = `
         // count it done without a fetch, spinner flash or pacing sleep.
         if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
           const { price: qPrice, basis: qBasis } = extractCanonicalPrice(item.card);
-          const qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+          let qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+          // RAM-evicted but fresh on disk: recover before spinner/fetch/pacing.
+          if (qElig.state === 'unchecked' && isIdbAvailable()) {
+            const qKey = statsKey(item.pid, qBasis === 'shipping');
+            if (hasKnownIdbKey(qKey)) {
+              await hydrateKeyFromIdb(qKey);
+              qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+            }
+          }
           if ((qElig.state === 'verified' && qElig.reason === null) || qElig.state === 'unavailable') {
             completed++;
             Object.assign(scanState, { progress: { completed, total } });
@@ -26441,6 +26540,8 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+  const cacheHydratingNow = () => isIdbAvailable() && !isPriceCacheHydrated() && isPriceCacheHydrating();
+
   const FLOATING_CTA_ID = 'tp-floating-check-cta';
 
   let collapsedForSession = false;
@@ -26458,6 +26559,7 @@ const SHADOW_MODAL_STYLES = `
     unchecked = 0,
     isScanning = false,
     isRefreshing = false,
+    isHydrating = false,
     completed = 0,
     total = 0,
     refreshStage = null,
@@ -26478,6 +26580,9 @@ const SHADOW_MODAL_STYLES = `
           ? 'Gleiche ab...'
           : 'Feed wird aktualisiert';
       return { mode: 'refreshing', mainLabel, subLabel: `${stageLabel} · Klicken = Abbrechen` };
+    }
+    if (isHydrating) {
+      return { mode: 'hydrating', mainLabel: '⏳ Lade Cache...', subLabel: 'Preishistorie wird geladen' };
     }
     if (unchecked > 0) {
       return { mode: 'idle', mainLabel: `💰 ${unchecked} verifizieren`, subLabel: 'Preishistorie abgleichen' };
@@ -26540,6 +26645,7 @@ const SHADOW_MODAL_STYLES = `
     }
     const unchecked = lastCounts.uncheckedDeals || 0;
     if (unchecked <= 0) {
+      if (cacheHydratingNow()) return;
       if (isCustomFeedPage()) {
         showToast('Alle Deals bereits verifiziert');
         return;
@@ -26684,6 +26790,7 @@ const SHADOW_MODAL_STYLES = `
       unchecked,
       isScanning: state.isBatchChecking,
       isRefreshing: refreshing,
+      isHydrating: cacheHydratingNow(),
       completed: state.progress?.completed || 0,
       total: state.progress?.total || 0,
       refreshStage: refreshState?.stage ?? null,
@@ -26721,7 +26828,7 @@ const SHADOW_MODAL_STYLES = `
     el.classList.toggle('tp-collapsed', collapsedForSession);
     setTextIfChanged(
       el.querySelector('#tp-floating-check-count'),
-      mode === 'scanning'
+      mode === 'hydrating' ? '⏳' : mode === 'scanning'
         ? (total > 0 ? `⏳${completed}/${total}` : '⏳')
         : (mode === 'refreshing'
           ? (refreshState?.elapsedSec >= 1 ? `⏳${refreshState.elapsedSec}s` : '⏳')
@@ -27301,7 +27408,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.614';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.615';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -27331,6 +27438,12 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       ensurePriceCacheHydrated().then(n => { if (n > 0) scheduleProcessListings(); }).catch(() => {});
     }
   });
+  let initialListingsPainted = false;
+  const paintInitialListings = () => {
+    if (initialListingsPainted) return;
+    initialListingsPainted = true;
+    triggerProcessListings();
+  };
   Promise.all([ensurePriceCacheHydrated(), hydrateSightings()])
     .then(([hCount, sCount]) => {
       if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
@@ -27339,9 +27452,10 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       }
       ensureNavbarFeedLink();
       if (isCustomFeedPage()) mountCustomFeedView();
+      else if (!initialListingsPainted) paintInitialListings();
       else if (hCount > 0 || sCount > 0) triggerProcessListings();
     })
-    .catch(() => {});
+    .catch(() => { paintInitialListings(); });
 
   let isModifyingDOM = false;
   let mainObserver = null;
@@ -27813,5 +27927,8 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
   if (isCustomFeedPage()) {
     mountCustomFeedView({ deferSnapshot: true });
   }
-  triggerProcessListings();
+  // Real pages: let IDB hydrate (<=80ms) before the first paint so cached cards
+  // never flash as unverified. No IDB / already hydrated: paint synchronously.
+  if (!isIdbAvailable() || isPriceCacheHydrated()) paintInitialListings();
+  else setTimeout(paintInitialListings, 80);
 })();

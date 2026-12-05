@@ -97,6 +97,51 @@ const touchFlushedAt = new Map();
 const TOUCH_FLUSH_MIN_MS = 30 * 60 * 1000;
 
 export const isPriceCacheHydrated = () => idbHistoryHydrated;
+export const isPriceCacheHydrating = () => hydratePromise !== null;
+
+// localStorage key indexes: once IDB is hydrated, RAM-miss lookups must not
+// probe localStorage per card. Re-scanned only when storage.length changes
+// (or another tab fires a 'storage' event).
+const lsStatsKeys = new Set();
+let lsStatsLen = -1;
+const sharedDealMem = new Map();
+let sharedLsLen = -1;
+let storageListenerBound = false;
+function bindStorageInvalidation() {
+  if (storageListenerBound) return;
+  try {
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('storage', () => { lsStatsLen = -1; sharedLsLen = -1; });
+      storageListenerBound = true;
+    }
+  } catch {}
+}
+function syncLsStatsIndex(storage) {
+  if (!storage || storage.length === lsStatsLen) return;
+  lsStatsKeys.clear();
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(STATS_CACHE_PREFIX)) lsStatsKeys.add(k);
+    }
+    lsStatsLen = storage.length;
+  } catch { lsStatsLen = -1; }
+}
+function syncSharedDealsIndex(storage) {
+  if (!storage || storage.length === sharedLsLen) return;
+  sharedDealMem.clear();
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (!k || !k.startsWith(SHARED_CACHE_PREFIX)) continue;
+      try {
+        const parsed = JSON.parse(storage.getItem(k));
+        if (parsed && typeof parsed === 'object') sharedDealMem.set(k.slice(SHARED_CACHE_PREFIX.length), parsed);
+      } catch {}
+    }
+    sharedLsLen = storage.length;
+  } catch { sharedLsLen = -1; }
+}
 export const hasKnownIdbKey = key => knownIdbKeys.has(key);
 export function setPriceCacheChangeListener(fn) {
   priceCacheChangeListener = typeof fn === 'function' ? fn : null;
@@ -115,6 +160,10 @@ export function resetCacheHydrationForTesting() {
   lastAccessMap.clear();
   dirtyTouches.clear();
   touchFlushedAt.clear();
+  lsStatsKeys.clear();
+  lsStatsLen = -1;
+  sharedDealMem.clear();
+  sharedLsLen = -1;
 }
 
 // Negative entries expire fast (retry soon) — except "no shipping series"
@@ -276,6 +325,8 @@ export async function hydratePriceCacheFromIdb() {
     for (const [k, v] of preExisting) lruSet(memoryCache, k, v);
     idbHistoryHydrated = true;
     idbHistoryCount = loaded;
+    bindStorageInvalidation();
+    syncLsStatsIndex(resolveStorage(null));
     pruneIdbHistory();
     return loaded;
   } catch {
@@ -423,6 +474,8 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
     }
 
     keysToRemove.forEach(k => storage.removeItem(k));
+    lsStatsLen = -1;
+    sharedLsLen = -1;
 
     let active = entries;
     if (totalBytes > MAX_CACHE_BYTES && active.length > 0) {
@@ -492,9 +545,15 @@ export function getCachedPriceStats(productId, ignoreNegativeCache = false, stor
       }
     }
 
-    let raw = storage?.getItem(key);
+    // Hydrated IDB + no matching localStorage key: skip both probes entirely.
+    let skipLs = false;
+    if (!explicitStorage && idbHistoryHydrated && storage) {
+      syncLsStatsIndex(storage);
+      skipLs = lsStatsLen >= 0 && !lsStatsKeys.has(key) && !lsStatsKeys.has(STATS_CACHE_PREFIX + productId);
+    }
+    let raw = skipLs ? null : storage?.getItem(key);
     let migratedLegacy = false;
-    if (!raw) {
+    if (!raw && !skipLs) {
       try {
         const legacyKey = STATS_CACHE_PREFIX + productId;
         const legacy = storage?.getItem(legacyKey);
@@ -588,9 +647,12 @@ export function setCachedPriceStats(productId, stats, isUnavailable = false, sto
         if (writeGen !== cacheGeneration) return;
         if (res !== null) {
           try { storage?.removeItem?.(key); } catch {}
+          lsStatsKeys.delete(key);
+          lsStatsLen = storage?.length ?? -1;
         } else {
           knownIdbKeys.delete(key);
           safeStorageSet(storage, key, JSON.stringify(persistPayload));
+          lsStatsLen = -1;
         }
       })
       .catch(() => {});
@@ -646,6 +708,8 @@ export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
     dirtyTouches.clear();
     touchFlushedAt.clear();
     pendingIdbReads.clear();
+    lsStatsKeys.clear();
+    lsStatsLen = -1;
     if (touchFlushTimer) { clearTimeout(touchFlushTimer); touchFlushTimer = null; }
     if (!explicitStorage && isIdbAvailable()) {
       idbHistoryCount = 0;
@@ -654,6 +718,9 @@ export function clearPriceStatsCache(storage = null, onlyPrefixes = null) {
     }
   }
   storage = resolveStorage(storage);
+  sharedDealMem.clear();
+  sharedLsLen = -1;
+  lsStatsLen = -1;
   let lsStatsRemoved = 0;
   let lsOtherRemoved = 0;
   try {
@@ -793,7 +860,14 @@ export function setCachedDealer(productId, useShipping, dealer, url, storage = n
 // CACHE_PREFIXES mit — kein eigener Lifecycle.
 export function getSharedDeal(productId, priceCents, storage = null) {
   if (!productId) return false;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
+  if (!explicitStorage && storage) {
+    bindStorageInvalidation();
+    syncSharedDealsIndex(storage);
+    const mem = sharedDealMem.get(String(productId));
+    return !!mem && isCacheEntryFresh(mem) && mem.priceCents === priceCents;
+  }
   try {
     const raw = storage?.getItem(SHARED_CACHE_PREFIX + productId);
     if (!raw) return false;
@@ -805,8 +879,15 @@ export function getSharedDeal(productId, priceCents, storage = null) {
 
 export function setSharedDeal(productId, priceCents, storage = null) {
   if (!productId || priceCents == null) return;
+  const explicitStorage = storage !== null && storage !== undefined;
   storage = resolveStorage(storage);
-  safeStorageSet(storage, SHARED_CACHE_PREFIX + productId, JSON.stringify({ time: Date.now(), priceCents }));
+  const entry = { time: Date.now(), priceCents };
+  if (!explicitStorage && storage) { bindStorageInvalidation(); syncSharedDealsIndex(storage); }
+  safeStorageSet(storage, SHARED_CACHE_PREFIX + productId, JSON.stringify(entry));
+  if (!explicitStorage && storage) {
+    sharedDealMem.set(String(productId), entry);
+    sharedLsLen = storage.length;
+  }
 }
 
 export function getCachedAsin(productId, storage = null) {

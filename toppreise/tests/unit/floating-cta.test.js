@@ -136,3 +136,16 @@ describe('setHtmlIfChanged / setTextIfChanged round-trip', () => {
     assert.equal(s.subLabel, 'Feed wird aktualisiert · Klicken = Abbrechen');
   });
 });
+
+describe('Floating CTA hydrating state', () => {
+  it('shows cache-loading label and sits below scanning/refreshing in precedence', () => {
+    assert.deepEqual(ctaStateFor({ unchecked: 9, isHydrating: true }), {
+      mode: 'hydrating',
+      mainLabel: '⏳ Lade Cache...',
+      subLabel: 'Preishistorie wird geladen'
+    });
+    assert.equal(ctaStateFor({ isHydrating: true, isScanning: true }).mode, 'scanning');
+    assert.equal(ctaStateFor({ isHydrating: true, isRefreshing: true }).mode, 'refreshing');
+    assert.equal(ctaStateFor({ unchecked: 0, isHydrating: false }).mode, 'done');
+  });
+});

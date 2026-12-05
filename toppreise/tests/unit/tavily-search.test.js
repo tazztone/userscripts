@@ -355,3 +355,22 @@ describe('tavily-search: fetchTavilySummary', () => {
     assert.equal(getCachedTavily('Whitespace Snippet'), null);
   });
 });
+
+describe('ai-cache: write path', () => {
+  it('does not scan foreign localStorage keys on every write', async () => {
+    const { createPersistentAiCache } = await import('../../src/utils/ai-cache.js');
+    const m = new Map();
+    for (let i = 0; i < 150; i++) m.set('foreign_' + i, 'x');
+    let gets = 0;
+    const store = {
+      getItem: k => { gets++; return m.has(k) ? m.get(k) : null; },
+      setItem: (k, v) => { m.set(k, String(v)); },
+      removeItem: k => { m.delete(k); },
+      key: i => [...m.keys()][i] ?? null,
+      get length() { return m.size; }
+    };
+    const c = createPersistentAiCache({ prefix: 'zz_', ttlMs: 1e9 });
+    for (let i = 0; i < 5; i++) c.set('k' + i, { answer: 'a', timestamp: Date.now() }, store);
+    assert.equal(gets, 0);
+  });
+});

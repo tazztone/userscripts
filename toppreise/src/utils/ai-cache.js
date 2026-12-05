@@ -95,7 +95,7 @@ export function createPersistentAiCache({
       const payload = JSON.stringify(entry);
       try {
         store.setItem(prefix + key, payload);
-        if (++writeCount % 10 === 0 || store.length > maxDisk) prune(maxDisk, store);
+        if (++writeCount % 10 === 0) prune(maxDisk, store);
       } catch {
         prune(Math.min(50, Math.floor(maxDisk / 2)), store);
         try {

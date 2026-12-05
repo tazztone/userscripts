@@ -394,3 +394,84 @@ test('cache: cross-tab put/clear broadcasts sync memoryCache', () => {
   assert.equal(memoryCache.size, 0);
   resetCacheHydrationForTesting();
 });
+
+// ── Perf: hydrated cache must not probe localStorage per card ───────────────
+import { getCachedPriceStats } from '../../src/scanner/cache.js';
+
+test('cache: hydrated IDB skips localStorage probes but still finds new localStorage entries', async () => {
+  const h = makeIdbHarness();
+  h.install();
+  resetCacheHydrationForTesting();
+  memoryCache.clear();
+  const store = new Map();
+  let gets = 0;
+  const ls = { getItem: k => { gets++; return store.get(k) ?? null; }, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), key: i => [...store.keys()][i] ?? null, get length() { return store.size; } };
+  const prevWin = globalThis.window;
+  const prevBC = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class { postMessage() {} close() {} };
+  globalThis.window = { localStorage: ls };
+  try {
+    await ensurePriceCacheHydrated();
+    assert.equal(isPriceCacheHydrated(), true);
+    gets = 0;
+    for (let i = 0; i < 10; i++) assert.equal(getCachedPriceStats('nope' + i, false, null, false), null);
+    assert.equal(gets, 0, 'no localStorage reads on misses');
+    const time = Date.now();
+    store.set(statsKey('late', false), JSON.stringify({ time, tiefstpreis: 5, medianPrice: 6 }));
+    assert.equal(getCachedPriceStats('late', false, null, false)?.tiefstpreis, 5);
+  } finally {
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+    globalThis.BroadcastChannel = prevBC;
+    memoryCache.clear(); resetCacheHydrationForTesting(); h.restore();
+  }
+});
+
+import { runProductScanner } from '../../src/scanner/scanner.js';
+
+test('scanner: worker recovers a RAM-evicted IDB entry without fetch', async () => {
+  const h = makeIdbHarness();
+  h.install();
+  resetCacheHydrationForTesting();
+  memoryCache.clear();
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevShip = CONFIG.USE_SHIPPING_PRICE;
+  CONFIG.USE_SHIPPING_PRICE = false;
+  let fetches = 0;
+  globalThis.fetch = async () => { fetches++; return { ok: false, status: 404, headers: { get: () => null } }; };
+  const priceEl = { textContent: 'CHF 99.00' };
+  const card = {
+    isConnected: true,
+    dataset: { entityId: 'rec1' },
+    classList: { contains: () => false, add() {}, remove() {} },
+    closest: () => null,
+    querySelector: sel => (sel.includes('productPrice') ? priceEl : null),
+    querySelectorAll: () => [],
+    textContent: '-40%'
+  };
+  globalThis.document = {
+    body: { getAttribute: () => null, appendChild() {}, classList: { contains: () => false } },
+    head: { appendChild() {} },
+    visibilityState: 'visible',
+    getElementById: () => null,
+    createElement: () => ({ id: '', style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {} }),
+    querySelectorAll: sel => (sel.includes('Plugin_Product') ? [card] : []),
+    querySelector: () => null
+  };
+  try {
+    await idbPut('history', freshRow(statsKey('rec1', false)));
+    await ensurePriceCacheHydrated();
+    memoryCache.delete(statsKey('rec1', false));
+    const t0 = Date.now();
+    const res = await runProductScanner({ isFeed: false });
+    assert.equal(fetches, 0);
+    assert.equal(res.newlyVerified.length, 0);
+    assert.ok(Date.now() - t0 < 200, 'no pacing sleep');
+    assert.equal(memoryCache.has(statsKey('rec1', false)), true);
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+    CONFIG.USE_SHIPPING_PRICE = prevShip;
+    memoryCache.clear(); resetCacheHydrationForTesting(); h.restore();
+  }
+});

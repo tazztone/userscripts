@@ -9,6 +9,7 @@ import {
 import { computeDealScore } from './domain/deal-score.js';
 import { memoryCache, statsKey, trimMemoryCache, getSharedDeal, ensurePriceCacheHydrated, isPriceCacheHydrated, setPriceCacheChangeListener } from './scanner/cache.js';
 import { hydrateSightings } from './state/sightings.js';
+import { isIdbAvailable } from './state/idb.js';
 import {
   getProductCards,
   extractCardData,
@@ -95,7 +96,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.614
+// @version      2.18.615
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -126,7 +127,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.614';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.615';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -156,6 +157,12 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       ensurePriceCacheHydrated().then(n => { if (n > 0) scheduleProcessListings(); }).catch(() => {});
     }
   });
+  let initialListingsPainted = false;
+  const paintInitialListings = () => {
+    if (initialListingsPainted) return;
+    initialListingsPainted = true;
+    triggerProcessListings();
+  };
   Promise.all([ensurePriceCacheHydrated(), hydrateSightings()])
     .then(([hCount, sCount]) => {
       if (isSearchPage() && !isCustomFeedPage() && isPendingCustomFeedFresh()) {
@@ -164,9 +171,10 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       }
       ensureNavbarFeedLink();
       if (isCustomFeedPage()) mountCustomFeedView();
+      else if (!initialListingsPainted) paintInitialListings();
       else if (hCount > 0 || sCount > 0) triggerProcessListings();
     })
-    .catch(() => {});
+    .catch(() => { paintInitialListings(); });
 
   let isModifyingDOM = false;
   let mainObserver = null;
@@ -638,5 +646,8 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   if (isCustomFeedPage()) {
     mountCustomFeedView({ deferSnapshot: true });
   }
-  triggerProcessListings();
+  // Real pages: let IDB hydrate (<=80ms) before the first paint so cached cards
+  // never flash as unverified. No IDB / already hydrated: paint synchronously.
+  if (!isIdbAvailable() || isPriceCacheHydrated()) paintInitialListings();
+  else setTimeout(paintInitialListings, 80);
 })();

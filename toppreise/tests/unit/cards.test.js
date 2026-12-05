@@ -835,3 +835,27 @@ describe('Min-Rabatt threshold filter core', () => {
     assert.equal(matchesNegativeTerms(card, ['clean']), true);
   });
 });
+
+describe('extractCardData single cache probe', () => {
+  const stub = { mainPriceInfo: null, mainShipping: null, mainProduct: null, fallbackShipping: null, fallbackProduct: { textContent: 'CHF 100' } };
+  const mk = pid => ({ dataset: { entityId: pid }, _tpPriceInfo: stub, querySelector: () => null, textContent: '' });
+  it('flags basis mismatch / unchecked without a second lookup in scanEligibility', () => {
+    withConfig('USE_SHIPPING_PRICE', false, () => {
+      setCachedPriceStats('sp-mm', { tiefstpreis: 50, isShippingPrice: true }, false, null, true);
+      const mm = extractCardData(mk('sp-mm'));
+      assert.equal(mm.hasBasisMismatch, true);
+      assert.equal(mm.stats, null);
+      assert.equal(scanEligibility(mm.card, mm).state, 'basis-mismatch');
+
+      const un = extractCardData(mk('sp-none'));
+      assert.equal(un._statsChecked, true);
+      assert.equal(scanEligibility(un.card, un).state, 'unchecked');
+
+      setCachedPriceStats('sp-ok', { tiefstpreis: 50 }, false, null);
+      const ok = extractCardData(mk('sp-ok'));
+      assert.equal(scanEligibility(ok.card, ok).state, 'verified');
+      for (const pid of ['sp-ok']) memoryCache.delete(statsKey(pid));
+      memoryCache.delete(statsKey('sp-mm', true));
+    });
+  });
+});

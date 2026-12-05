@@ -282,6 +282,10 @@ export function scanEligibility(card, pre = null) {
   if (preStats && preStats.unavailable && basisMatchesFor(preStats, cardBasis)) {
     return { state: 'unavailable', canScan: false, retryAt: (preStats.time || Date.now()) + cacheTtlMsFor(preStats), reason: 'negative-cache' };
   }
+  if (pre?._statsChecked && !preStats) {
+    if (pre.hasBasisMismatch) return { state: 'basis-mismatch', canScan: true, retryAt: null, reason: 'basis-mismatch' };
+    return { state: 'unchecked', canScan: true, retryAt: null, reason: null };
+  }
   const stats = getCardStats(pid, cardBasis, true);
   if (stats && !basisMatchesFor(stats, cardBasis)) {
     return { state: 'basis-mismatch', canScan: true, retryAt: null, reason: 'basis-mismatch' };
@@ -298,10 +302,14 @@ export function extractCardData(card) {
   const cardPriceEl = priceData.el;
   const cardPrice = priceData.price;
   const cardPriceBasis = priceData.basis;
-  const stats = getCardStats(pid, cardPriceBasis);
+  // One cache probe per card: cross-basis fallback is resolved once and reused by scanEligibility.
+  const rawStats = getCardStats(pid, cardPriceBasis, true);
+  const basisOk = basisMatchesFor(rawStats, cardPriceBasis);
+  const stats = basisOk ? rawStats : null;
+  const hasBasisMismatch = Boolean(rawStats && !basisOk);
+  const basisMatches = basisMatchesFor(stats, cardPriceBasis);
   const diffVal = extractCardDiff(card);
   const discountVal = diffVal === null ? null : (diffVal === 0 ? 0 : -diffVal);
-  const basisMatches = basisMatchesFor(stats, cardPriceBasis);
   const dealScore = (basisMatches && hasUsablePriceStats(stats) && cardPrice > 0) ? computeDealScore(stats, cardPrice) : null;
   // Display delta never gates on history quality: with just {tiefstpreis} +
   // card price the badge/heat still tell the verified truth.
@@ -328,6 +336,8 @@ export function extractCardData(card) {
     cardPriceBasis,
     basisMatches,
     stats,
+    hasBasisMismatch,
+    _statsChecked: true,
     verifiedStats: basisMatches ? stats : null,
     diffVal,
     discountVal,

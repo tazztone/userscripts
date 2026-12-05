@@ -34,6 +34,10 @@ import { refreshFeed, isFeedRefreshing, cancelFeedRefresh, getFeedRefreshState }
 import { getBatchScopeCounts } from "../features/batch-actions.js";
 import { getActiveBatchJob } from "../features/batch-runners.js";
 import { toggleBatchPopover, closeBatchPopover, syncBatchPopover } from "./batch-popover.js";
+import { isPriceCacheHydrated, isPriceCacheHydrating } from "../scanner/cache.js";
+import { isIdbAvailable } from "../state/idb.js";
+
+const cacheHydratingNow = () => isIdbAvailable() && !isPriceCacheHydrated() && isPriceCacheHydrating();
 
 export const FLOATING_CTA_ID = 'tp-floating-check-cta';
 
@@ -52,6 +56,7 @@ export function ctaStateFor({
   unchecked = 0,
   isScanning = false,
   isRefreshing = false,
+  isHydrating = false,
   completed = 0,
   total = 0,
   refreshStage = null,
@@ -72,6 +77,9 @@ export function ctaStateFor({
         ? 'Gleiche ab...'
         : 'Feed wird aktualisiert';
     return { mode: 'refreshing', mainLabel, subLabel: `${stageLabel} · Klicken = Abbrechen` };
+  }
+  if (isHydrating) {
+    return { mode: 'hydrating', mainLabel: '⏳ Lade Cache...', subLabel: 'Preishistorie wird geladen' };
   }
   if (unchecked > 0) {
     return { mode: 'idle', mainLabel: `💰 ${unchecked} verifizieren`, subLabel: 'Preishistorie abgleichen' };
@@ -134,6 +142,7 @@ export function startBatchCheck() {
   }
   const unchecked = lastCounts.uncheckedDeals || 0;
   if (unchecked <= 0) {
+    if (cacheHydratingNow()) return;
     if (isCustomFeedPage()) {
       showToast('Alle Deals bereits verifiziert');
       return;
@@ -278,6 +287,7 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
     unchecked,
     isScanning: state.isBatchChecking,
     isRefreshing: refreshing,
+    isHydrating: cacheHydratingNow(),
     completed: state.progress?.completed || 0,
     total: state.progress?.total || 0,
     refreshStage: refreshState?.stage ?? null,
@@ -315,7 +325,7 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   el.classList.toggle('tp-collapsed', collapsedForSession);
   setTextIfChanged(
     el.querySelector('#tp-floating-check-count'),
-    mode === 'scanning'
+    mode === 'hydrating' ? '⏳' : mode === 'scanning'
       ? (total > 0 ? `⏳${completed}/${total}` : '⏳')
       : (mode === 'refreshing'
         ? (refreshState?.elapsedSec >= 1 ? `⏳${refreshState.elapsedSec}s` : '⏳')

@@ -744,3 +744,38 @@ describe('Bounded Cache Module', () => {
     });
   });
 });
+
+describe('getSharedDeal RAM memo', () => {
+  it('reads localStorage once, follows setSharedDeal, and rescans when storage length changes', () => {
+    const real = globalThis.window;
+    const m = new Map();
+    let gets = 0;
+    const ls = {
+      getItem: k => { gets++; return m.has(k) ? m.get(k) : null; },
+      setItem: (k, v) => { m.set(k, String(v)); },
+      removeItem: k => { m.delete(k); },
+      key: i => [...m.keys()][i] ?? null,
+      get length() { return m.size; },
+    };
+    globalThis.window = { localStorage: ls };
+    try {
+      clearPriceStatsCache();
+      m.set(SHARED_CACHE_PREFIX + 'a1', JSON.stringify({ time: Date.now(), priceCents: 1000 }));
+      assert.equal(getSharedDeal('a1', 1000), true);
+      const after = gets;
+      for (let i = 0; i < 20; i++) getSharedDeal('a1', 1000);
+      assert.equal(gets, after, 'no further storage reads');
+      assert.equal(getSharedDeal('a1', 999), false);
+      setSharedDeal('b2', 500);
+      assert.equal(getSharedDeal('b2', 500), true);
+      assert.equal(getSharedDeal('a1', 1000), true, 'earlier entries survive the first write');
+      m.set(SHARED_CACHE_PREFIX + 'c3', JSON.stringify({ time: Date.now(), priceCents: 7 }));
+      assert.equal(getSharedDeal('c3', 7), true, 'external write is picked up via length change');
+      clearPriceStatsCache();
+      assert.equal(getSharedDeal('a1', 1000), false);
+    } finally {
+      if (real === undefined) delete globalThis.window; else globalThis.window = real;
+      clearPriceStatsCache();
+    }
+  });
+});
