@@ -211,4 +211,61 @@ describe('UI modal & controls', () => {
       if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
     }
   });
+
+  it('ensureSkeleton and syncHostTheme mirror documentElement[data-theme] onto #tp-root', async () => {
+    const { ensureSkeleton, syncHostTheme } = await import('../../src/ui/shell.js');
+    const prevDoc = globalThis.document;
+    const prevMO = globalThis.MutationObserver;
+    const elementsById = new Map();
+    const docEl = createMockNode('html');
+    const body = createMockNode('body');
+    const mk = tag => {
+      const n = createMockNode(tag);
+      let realId = '';
+      Object.defineProperty(n, 'id', {
+        get: () => realId,
+        set: v => {
+          if (realId) elementsById.delete(realId);
+          realId = v;
+          if (v) elementsById.set(v, n);
+        },
+      });
+      n.attachShadow = () => {
+        const s = createMockNode('shadow');
+        s.getElementById = () => null;
+        n.shadowRoot = s;
+        return s;
+      };
+      return n;
+    };
+    let observerCb = null;
+    globalThis.MutationObserver = class {
+      constructor(cb) { observerCb = cb; }
+      observe() {}
+      disconnect() {}
+    };
+    globalThis.document = {
+      documentElement: docEl,
+      body,
+      createElement: mk,
+      getElementById: id => elementsById.get(id) || null,
+    };
+    try {
+      docEl.setAttribute('data-theme', 'dark');
+      ensureSkeleton();
+      const host = elementsById.get('tp-root');
+      assert.equal(host.getAttribute('data-theme'), 'dark');
+
+      docEl.setAttribute('data-theme', 'light');
+      observerCb?.();
+      assert.equal(host.getAttribute('data-theme'), 'light');
+
+      docEl.setAttribute('data-theme', 'dark');
+      syncHostTheme(host);
+      assert.equal(host.getAttribute('data-theme'), 'dark');
+    } finally {
+      if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+      if (prevMO === undefined) delete globalThis.MutationObserver; else globalThis.MutationObserver = prevMO;
+    }
+  });
 });

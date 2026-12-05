@@ -1,10 +1,13 @@
 /** Cards part (split from ui/styles.js): heat/fresh/cheapest/filter-dim primitives, deal-badge core, card harmonize. */
 
-import { TP_TOKEN_VARS } from './tokens.js';
+import { TP_TOKEN_VARS, TP_DARK_TOKEN_VARS } from './tokens.js';
 
 export const STYLES_CARDS = `
   :root {
     ${TP_TOKEN_VARS}
+  }
+  :root[data-theme="dark"] {
+    ${TP_DARK_TOKEN_VARS}
   }
   /* ─── GLOW-ONLY DEAL HEAT (no border, no fill: card keeps the site background, signal is box-shadow only) ─── */
   html body .tp-heat-blend,
@@ -260,17 +263,17 @@ export const STYLES_CARDS = `
     margin: 12px 0 6px 0 !important;
     padding: 7px 12px !important;
     border-radius: var(--tp-r-md, 8px) !important;
-    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.14)) !important;
-    background: rgba(15, 23, 42, 0.045) !important;
-    color: var(--tp-txt, #0f172a) !important;
+    border: 1px solid var(--tp-line) !important;
+    background: var(--tp-tint) !important;
+    color: var(--tp-txt) !important;
     font: 700 12.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
     text-align: left !important;
     cursor: pointer !important;
     transition: background 0.15s ease, border-color 0.15s ease !important;
   }
   .tp-cat-group-header:hover {
-    background: rgba(15, 23, 42, 0.08) !important;
-    border-color: rgba(15, 23, 42, 0.24) !important;
+    background: var(--tp-tint-hover) !important;
+    border-color: var(--tp-line-soft) !important;
   }
   .tp-cat-group-header:focus-visible {
     outline: 2px solid var(--tp-focus, #3b82f6) !important;

@@ -121,7 +121,7 @@ function renderLayoutPreview(els) {
     const notice = !error ? getLayoutRecipeNotice(recipe) : null;
     if (els.discordLayoutError) {
       els.discordLayoutError.textContent = error || notice || '';
-      els.discordLayoutError.style.color = error ? '#ef4444' : notice ? '#d97706' : '';
+      els.discordLayoutError.style.color = error ? 'var(--tp-danger-txt, #ef4444)' : notice ? 'var(--tp-warn-txt, #d97706)' : '';
     }
     const rendered = renderLayout({
       ...LAYOUT_SAMPLE,

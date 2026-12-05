@@ -18,7 +18,7 @@ export const STYLES_BADGES = `
     text-align: center !important;
     z-index: 5 !important;
     box-sizing: border-box !important;
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     backdrop-filter: blur(8px) !important;
     -webkit-backdrop-filter: blur(8px) !important;
     border: 1px solid var(--tp-line-soft) !important;
@@ -62,7 +62,7 @@ export const STYLES_BADGES = `
     cursor: pointer !important;
     text-align: center !important;
     gap: 4px !important;
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     border: 1.5px solid rgba(56, 189, 248, 0.6) !important;
     color: var(--tp-txt) !important;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 0 6px rgba(56, 189, 248, 0.25) !important;
@@ -102,9 +102,9 @@ export const STYLES_BADGES = `
      DOM as logic hooks but must not paint — otherwise a -3% at-low glows the
      same green as a -60% one and depth stops being readable. */
   .badge.badge-dif.tp-deal-pill.tp-deal-loading {
-    background: rgba(255, 255, 255, 0.95) !important;
-    border-color: #0369a1 !important;
-    color: #0369a1 !important;
+    background: var(--tp-glass) !important;
+    border-color: var(--tp-sky) !important;
+    color: var(--tp-sky) !important;
   }
   .price-availability {
     align-items: center !important;
@@ -155,7 +155,7 @@ export const STYLES_BADGES = `
     justify-content: center !important;
     font-size: 13px !important;
     line-height: 1 !important;
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     border: 1px solid rgba(88, 101, 242, 0.7) !important;
     border-radius: 8px !important;
     cursor: pointer !important;
@@ -243,7 +243,7 @@ export const STYLES_BADGES = `
      Always on, no heat dependency. */
   .badge.badge-dif.tp-is-unverified,
   .badge-dif.tp-is-unverified {
-    background: repeating-linear-gradient(135deg, #e2e8f0 0 6px, #cbd5e1 6px 12px) !important;
+    background: repeating-linear-gradient(135deg, var(--tp-stripe-a) 0 6px, var(--tp-stripe-b) 6px 12px) !important;
     border: 1.5px dashed var(--tp-line-soft) !important;
     color: var(--tp-txt-dim) !important;
     box-shadow: 0 2px 8px rgba(0,0,0,0.4) !important;
@@ -260,14 +260,14 @@ export const STYLES_BADGES = `
      neutral slate text. Red and amber are strictly reserved for discounts. */
   .badge.badge-dif.tp-deal-not-low,
   .badge-dif.tp-deal-not-low {
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     border: 1.5px solid var(--tp-line-soft, #cbd5e1) !important;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
-    color: #475569 !important;
+    color: var(--tp-txt-dim) !important;
   }
   .badge.badge-dif.tp-deal-not-low .text,
   .badge-dif.tp-deal-not-low .text {
-    color: #64748b !important;
+    color: var(--tp-mut) !important;
   }
   .badge.badge-dif.tp-deal-not-low p.tp-markup-val,
   .badge-dif.tp-deal-not-low p.tp-markup-val,
@@ -278,7 +278,7 @@ export const STYLES_BADGES = `
     font-weight: 800 !important;
     margin: 0 !important;
     line-height: 1.1 !important;
-    color: #334155 !important;
+    color: var(--tp-txt-mid) !important;
   }
   .badge.badge-dif.tp-deal-pill.tp-deal-not-low p.tp-markup-val {
     font-size: 11px !important;
@@ -293,12 +293,12 @@ export const STYLES_BADGES = `
     display: block !important;
     line-height: 1 !important;
     margin-top: 1px !important;
-    color: #64748b !important;
+    color: var(--tp-mut) !important;
   }
   .tp-card-historical-price {
     font: 500 8.5px/1.15 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
     letter-spacing: -0.35px !important;
-    color: #64748b !important;
+    color: var(--tp-mut) !important;
     text-align: right !important;
     margin: 0 !important;
     display: flex !important;
@@ -313,17 +313,17 @@ export const STYLES_BADGES = `
     pointer-events: auto !important;
   }
   .tp-card-historical-price.tp-is-record-low {
-    color: #0f172a !important;
+    color: var(--tp-txt) !important;
     font-weight: 700 !important;
   }
   .tp-card-historical-price.tp-is-at-low {
-    color: #047857 !important;
+    color: var(--tp-acc-txt) !important;
   }
   .tp-card-historical-price.tp-with-prev {
     font-weight: 700 !important;
   }
   .tp-card-historical-price.tp-is-markup {
-    color: #b45309 !important;
+    color: var(--tp-warn-txt) !important;
   }
   .tp-card-historical-price .tp-subline-pill {
     display: inline-flex !important;

@@ -9,6 +9,15 @@ import { SHADOW_MODAL_STYLES } from "./styles.js";
 
 export let uiShadowRoot = null;
 
+let themeObserver = null;
+let observedDocEl = null;
+
+export function syncHostTheme(host = typeof document !== 'undefined' ? document.getElementById('tp-root') : null) {
+  if (!host || typeof host.setAttribute !== 'function' || typeof document === 'undefined') return;
+  const next = document.documentElement?.getAttribute?.('data-theme') === 'dark' ? 'dark' : 'light';
+  if (host.getAttribute?.('data-theme') !== next) host.setAttribute('data-theme', next);
+}
+
 export function ensureSkeleton() {
   let host = document.getElementById('tp-root');
   if (!host) {
@@ -18,6 +27,14 @@ export function ensureSkeleton() {
   }
   const shadow = host.shadowRoot || host.attachShadow({ mode: 'open' });
   uiShadowRoot = shadow;
+  syncHostTheme(host);
+  const docEl = document.documentElement;
+  if (docEl && typeof MutationObserver === 'function' && observedDocEl !== docEl) {
+    try { themeObserver?.disconnect(); } catch {}
+    themeObserver = new MutationObserver(() => syncHostTheme());
+    themeObserver.observe(docEl, { attributes: true, attributeFilter: ['data-theme'] });
+    observedDocEl = docEl;
+  }
 
   if (!shadow.getElementById('tp-settings-fab')) {
     shadow.innerHTML = `

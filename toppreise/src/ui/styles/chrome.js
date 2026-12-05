@@ -43,19 +43,19 @@ export const STYLES_CHROME = `
     align-items: center !important;
     justify-content: center !important;
     gap: 6px !important;
-    background: #ffffff !important;
-    border: 1px solid #cbd5e1 !important;
+    background: var(--tp-bg) !important;
+    border: 1px solid var(--tp-ctrl-bdr) !important;
     border-radius: var(--tp-r-md) !important;
     padding: 0 9px !important;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
     height: 24px !important;
     box-sizing: border-box !important;
-    color: #334155 !important;
+    color: var(--tp-txt-dim) !important;
     line-height: 1 !important;
     flex-shrink: 0 !important;
   }
   .tp-weight-label, #tp-bar-horizon-label {
-    color: #475569 !important;
+    color: var(--tp-txt-dim) !important;
     font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
     white-space: nowrap !important;
     cursor: default !important;
@@ -81,7 +81,7 @@ export const STYLES_CHROME = `
   }
   .tp-threshold-wrapper .tp-stepper-label {
     font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
-    color: #475569 !important;
+    color: var(--tp-txt-dim) !important;
     display: inline-flex !important;
     align-items: center !important;
     height: 100% !important;
@@ -149,7 +149,7 @@ export const STYLES_CHROME = `
     text-align: center !important;
     font-variant-numeric: tabular-nums !important;
     white-space: nowrap !important;
-    color: #475569 !important;
+    color: var(--tp-txt-dim) !important;
     font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
     display: inline-flex !important;
     align-items: center !important;
@@ -164,9 +164,9 @@ export const STYLES_CHROME = `
     align-items: center !important;
     justify-content: center !important;
     gap: 12px !important;
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     backdrop-filter: blur(12px) !important;
-    border: 1px dashed rgba(15, 23, 42, 0.2) !important;
+    border: 1px dashed var(--tp-line-soft) !important;
     border-radius: var(--tp-r-lg) !important;
     padding: 24px 20px !important;
     margin: 16px auto !important;
@@ -184,7 +184,7 @@ export const STYLES_CHROME = `
     justify-content: center !important;
   }
   .tp-empty-state-btn {
-    background: rgba(255, 255, 255, 0.9) !important;
+    background: var(--tp-bg) !important;
     border: 1px solid var(--tp-line-soft) !important;
     color: var(--tp-txt) !important;
     min-height: 30px !important;
@@ -203,6 +203,10 @@ export const STYLES_CHROME = `
   .tp-empty-state-btn:focus-visible {
     outline: 2px solid var(--tp-focus) !important;
     outline-offset: 2px !important;
+  }
+  #tp-empty-check-deals-btn {
+    border-color: var(--tp-blue) !important;
+    color: var(--tp-blue-soft) !important;
   }
 
   #tp-detail-subline,
@@ -238,14 +242,14 @@ export const STYLES_CHROME = `
   .tp-detail-subline.tp-is-record-low .tp-subline-pill {
     background: rgba(16, 185, 129, 0.12) !important;
     border-color: rgba(16, 185, 129, 0.35) !important;
-    color: #065f46 !important;
+    color: var(--tp-acc-txt) !important;
     font-weight: 700 !important;
   }
   #tp-detail-subline.tp-is-markup .tp-subline-pill,
   .tp-detail-subline.tp-is-markup .tp-subline-pill {
     background: rgba(245, 158, 11, 0.12) !important;
     border-color: rgba(245, 158, 11, 0.35) !important;
-    color: #92400e !important;
+    color: var(--tp-warn-deep) !important;
   }
   .tp-detail-share-btn {
     position: relative !important;
@@ -338,7 +342,7 @@ export const STYLES_CHROME = `
     margin: 8px auto 12px !important;
     width: 100% !important;
     box-sizing: border-box !important;
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     backdrop-filter: blur(14px) !important;
     -webkit-backdrop-filter: blur(14px) !important;
     border: 1px solid var(--tp-line) !important;
@@ -389,7 +393,7 @@ export const STYLES_CHROME = `
     width: 1px !important;
     height: 20px !important;
     align-self: center !important;
-    background: rgba(15,23,42,0.10) !important;
+    background: var(--tp-line) !important;
     border-radius: 1px !important;
     flex-shrink: 0 !important;
   }
@@ -416,7 +420,7 @@ export const STYLES_CHROME = `
   #tp-inline-negative-input {
     width: 100% !important;
     height: 32px !important;
-    background: rgba(255,255,255,0.95) !important;
+    background: var(--tp-glass) !important;
     border: 1px solid var(--tp-line) !important;
     border-radius: var(--tp-r-md) !important;
     color: var(--tp-txt) !important;
@@ -443,8 +447,8 @@ export const STYLES_CHROME = `
   #tp-clear-neg-btn:hover { color: var(--tp-rose) !important; }
   #tp-clear-neg-btn:focus-visible { outline: 2px solid var(--tp-focus) !important; outline-offset: 1px !important; }
   .tp-bar-btn {
-    background: rgba(15, 23, 42, 0.05) !important;
-    border: 1px solid rgba(15, 23, 42, 0.1) !important;
+    background: var(--tp-tint) !important;
+    border: 1px solid var(--tp-line) !important;
     color: var(--tp-txt-dim) !important;
     padding: 0 10px !important;
     height: 32px !important;
@@ -462,8 +466,8 @@ export const STYLES_CHROME = `
     transition: all 0.15s ease !important;
     box-sizing: border-box !important;
   }
-  .tp-bar-btn:hover { background: rgba(15, 23, 42, 0.08) !important; color: var(--tp-txt) !important; }
-  .tp-bar-btn[aria-expanded="true"] { background: rgba(99,102,241,.12) !important; border-color: rgba(99,102,241,.45) !important; color: #4338ca !important; }
+  .tp-bar-btn:hover { background: var(--tp-tint-hover) !important; color: var(--tp-txt) !important; }
+  .tp-bar-btn[aria-expanded="true"] { background: rgba(99,102,241,.12) !important; border-color: rgba(99,102,241,.45) !important; color: var(--tp-indigo-txt) !important; }
   .tp-bar-btn:focus-visible { outline: 2px solid var(--tp-focus) !important; outline-offset: 2px !important; }
   .tp-bar-btn.tp-active {
     background: var(--tp-acc-soft) !important;
@@ -542,7 +546,7 @@ export const STYLES_CHROME = `
     display: inline-flex;
     align-items: center !important;
     justify-content: center !important;
-    background: rgba(15, 23, 42, 0.08) !important;
+    background: var(--tp-tint-hover) !important;
     color: var(--tp-txt-dim) !important;
     font-variant-numeric: tabular-nums !important;
     box-sizing: border-box !important;

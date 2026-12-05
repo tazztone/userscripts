@@ -59,7 +59,7 @@ export const STYLES_CUSTOM_FEED = `
 
   /* ─── WORKSPACE HEADER (SINGLE-ROW LIGHT SUITE LOOK) ─── */
   #tp-custom-feed-header {
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     backdrop-filter: blur(14px) !important;
     -webkit-backdrop-filter: blur(14px) !important;
     border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
@@ -97,7 +97,7 @@ export const STYLES_CUSTOM_FEED = `
     padding: 0 8px !important;
     border-radius: var(--tp-r-md, 8px) !important;
     border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.14)) !important;
-    background: rgba(15, 23, 42, 0.04) !important;
+    background: var(--tp-bg-sub) !important;
     color: var(--tp-txt, #0f172a) !important;
     font: 700 12px/1 var(--tp-font, system-ui, sans-serif) !important;
     cursor: pointer !important;
@@ -110,8 +110,8 @@ export const STYLES_CUSTOM_FEED = `
     height: 30px !important;
     padding: 0 10px !important;
     border-radius: var(--tp-r-md, 8px) !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
-    background: rgba(15, 23, 42, 0.05) !important;
+    border: 1px solid var(--tp-line) !important;
+    background: var(--tp-tint) !important;
     color: var(--tp-txt-dim, #334155) !important;
     font: 600 11.5px/1 var(--tp-font, system-ui, sans-serif) !important;
     cursor: pointer !important;
@@ -122,9 +122,9 @@ export const STYLES_CUSTOM_FEED = `
     display: none !important;
   }
   .tp-cf-btn:hover {
-    background: rgba(15, 23, 42, 0.09) !important;
+    background: var(--tp-tint-hover) !important;
     color: var(--tp-txt, #0f172a) !important;
-    border-color: rgba(15, 23, 42, 0.2) !important;
+    border-color: var(--tp-line-soft) !important;
   }
   .tp-cf-btn:disabled {
     opacity: 0.45 !important;
@@ -141,13 +141,13 @@ export const STYLES_CUSTOM_FEED = `
     color: #fff !important;
   }
   .tp-cf-btn-danger {
-    color: #dc2626 !important;
+    color: var(--tp-danger-txt) !important;
     border-color: rgba(220, 38, 38, 0.3) !important;
   }
   .tp-cf-btn-danger:hover {
     background: rgba(220, 38, 38, 0.08) !important;
     border-color: #dc2626 !important;
-    color: #b91c1c !important;
+    color: var(--tp-danger-txt) !important;
   }
   .tp-cf-status {
     display: inline-flex !important;
@@ -158,11 +158,11 @@ export const STYLES_CUSTOM_FEED = `
     color: var(--tp-mut, #64748b) !important;
   }
   .tp-cf-stat-new {
-    color: #047857 !important;
+    color: var(--tp-acc-txt) !important;
     font-weight: 700 !important;
   }
   .tp-cf-stat-drop {
-    color: #b45309 !important;
+    color: var(--tp-warn-txt) !important;
     font-weight: 700 !important;
   }
   .tp-cf-stat-seen {
@@ -188,7 +188,7 @@ export const STYLES_CUSTOM_FEED = `
     color: var(--tp-txt, #0f172a) !important;
   }
   .tp-cf-stat-stale {
-    color: #b45309 !important;
+    color: var(--tp-warn-txt) !important;
     font-weight: 600 !important;
   }
 
@@ -219,12 +219,12 @@ export const STYLES_CUSTOM_FEED = `
     background: transparent !important;
     border: none !important;
     padding: 0 !important;
-    color: #047857 !important;
+    color: var(--tp-acc-txt) !important;
     font-weight: 700 !important;
   }
   .tp-sighting-dropped {
     background: rgba(245, 158, 11, 0.16) !important;
-    color: #92400e !important;
+    color: var(--tp-warn-deep) !important;
     border: 1px solid rgba(245, 158, 11, 0.45) !important;
     padding: 1px 7px !important;
     border-radius: 999px !important;
@@ -239,7 +239,7 @@ export const STYLES_CUSTOM_FEED = `
   }
   .tp-sighting-double {
     background: rgba(3, 105, 161, 0.1) !important;
-    color: #0369a1 !important;
+    color: var(--tp-sky) !important;
     border: 1px solid rgba(3, 105, 161, 0.32) !important;
     padding: 1px 6px !important;
     border-radius: 999px !important;
@@ -251,7 +251,7 @@ export const STYLES_CUSTOM_FEED = `
     padding: 0 !important;
     border: 1px solid var(--tp-bdr, rgba(15, 23, 42, 0.16)) !important;
     border-radius: 14px !important;
-    background: #ffffff !important;
+    background: var(--tp-bg) !important;
     color: var(--tp-txt, #0f172a) !important;
     max-width: 580px !important;
     width: calc(100vw - 24px) !important;
@@ -261,7 +261,7 @@ export const STYLES_CUSTOM_FEED = `
     font-family: var(--tp-font, system-ui, sans-serif) !important;
   }
   #tp-custom-feed-config-dialog::backdrop {
-    background: rgba(15, 23, 42, 0.45) !important;
+    background: var(--tp-backdrop) !important;
     backdrop-filter: blur(3px) !important;
   }
   .tp-cfc-head {
@@ -295,8 +295,8 @@ export const STYLES_CUSTOM_FEED = `
   .tp-cfc-input, .tp-cfc-select {
     padding: 6px 9px !important;
     border-radius: var(--tp-r-md, 8px) !important;
-    border: 1px solid rgba(15, 23, 42, 0.18) !important;
-    background: #f8fafc !important;
+    border: 1px solid var(--tp-line-soft) !important;
+    background: var(--tp-surf-sub) !important;
     color: var(--tp-txt, #0f172a) !important;
     font-size: 12.5px !important;
   }
@@ -329,8 +329,8 @@ export const STYLES_CUSTOM_FEED = `
     gap: 5px !important;
     padding: 4px 8px !important;
     border-radius: var(--tp-r-md, 8px) !important;
-    background: #f8fafc !important;
-    border: 1px solid rgba(15, 23, 42, 0.16) !important;
+    background: var(--tp-surf-sub) !important;
+    border: 1px solid var(--tp-line-soft) !important;
     color: var(--tp-txt, #0f172a) !important;
     cursor: pointer !important;
     font-size: 12px !important;
@@ -343,8 +343,8 @@ export const STYLES_CUSTOM_FEED = `
     overflow-y: auto !important;
     padding: 6px !important;
     border-radius: var(--tp-r-md, 8px) !important;
-    background: #f8fafc !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    background: var(--tp-surf-sub) !important;
+    border: 1px solid var(--tp-line) !important;
   }
   .tp-cfc-search-wrap {
     position: relative !important;
@@ -356,7 +356,7 @@ export const STYLES_CUSTOM_FEED = `
     max-height: 150px !important;
     overflow-y: auto !important;
     border-radius: var(--tp-r-md, 8px) !important;
-    background: #ffffff !important;
+    background: var(--tp-bg) !important;
     border: 1px solid rgba(3, 105, 161, 0.4) !important;
     display: flex !important;
     flex-direction: column !important;
@@ -368,7 +368,7 @@ export const STYLES_CUSTOM_FEED = `
     text-align: left !important;
     padding: 6px 9px !important;
     border: 0 !important;
-    border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
     background: transparent !important;
     color: var(--tp-txt, #0f172a) !important;
     font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
@@ -390,14 +390,14 @@ export const STYLES_CUSTOM_FEED = `
     border-radius: 999px !important;
     background: rgba(3, 105, 161, 0.1) !important;
     border: 1px solid rgba(3, 105, 161, 0.32) !important;
-    color: #0369a1 !important;
+    color: var(--tp-sky) !important;
     font-size: 11.5px !important;
     font-weight: 600 !important;
   }
   .tp-cfc-subcat-rm {
     border: 0 !important;
     background: transparent !important;
-    color: #0369a1 !important;
+    color: var(--tp-sky) !important;
     font-weight: 700 !important;
     cursor: pointer !important;
     padding: 0 2px !important;
@@ -407,10 +407,10 @@ export const STYLES_CUSTOM_FEED = `
     color: var(--tp-txt, #0f172a) !important;
   }
   .tp-cfc-advanced {
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    border: 1px solid var(--tp-line) !important;
     border-radius: 10px !important;
     padding: 8px 10px !important;
-    background: rgba(15, 23, 42, 0.025) !important;
+    background: var(--tp-bg-sub) !important;
   }
   .tp-cfc-advanced > summary {
     cursor: pointer !important;
@@ -427,7 +427,7 @@ export const STYLES_CUSTOM_FEED = `
   }
   .tp-cfc-hint {
     font-size: 11.5px !important;
-    color: #b45309 !important;
+    color: var(--tp-warn-txt) !important;
     background: rgba(245, 158, 11, 0.12) !important;
     border: 1px solid rgba(245, 158, 11, 0.3) !important;
     border-radius: var(--tp-r-md, 8px) !important;
@@ -455,8 +455,8 @@ export const STYLES_CUSTOM_FEED = `
     padding: 28px 16px !important;
     text-align: center !important;
     color: var(--tp-txt-mid, #1e293b) !important;
-    background: rgba(255, 255, 255, 0.95) !important;
-    border: 1px dashed rgba(15, 23, 42, 0.2) !important;
+    background: var(--tp-glass) !important;
+    border: 1px dashed var(--tp-line-soft) !important;
     border-radius: var(--tp-r-lg, 12px) !important;
     margin: 12px 0 !important;
     width: 100% !important;
@@ -470,7 +470,7 @@ export const STYLES_CUSTOM_FEED = `
     padding: 10px 14px !important;
     margin: 12px 0 16px 0 !important;
     border-radius: var(--tp-r-lg, 12px) !important;
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
     color: var(--tp-mut, #64748b) !important;
     font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
@@ -482,7 +482,7 @@ export const STYLES_CUSTOM_FEED = `
   }
   .tp-cf-load-more-ipp {
     font-size: 11px !important;
-    color: #b45309 !important;
+    color: var(--tp-warn-txt) !important;
   }
   .tp-cf-load-more-ipp[hidden] {
     display: none !important;

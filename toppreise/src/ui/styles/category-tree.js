@@ -6,10 +6,10 @@ export const STYLES_CATEGORY_TREE = `
   .tp-cat-search-input {
     width: 100% !important; height: 32px !important; padding: 4px 30px 4px 8px !important;
     font: 500 12px var(--tp-font) !important; border-radius: var(--tp-r-sm) !important;
-    border: 1px solid var(--tp-line-soft) !important; background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid var(--tp-line-soft) !important; background: var(--tp-bg-sub) !important;
     color: inherit !important; box-sizing: border-box !important; outline: none !important;
   }
-  .tp-cat-search-input:focus { border-color: var(--tp-blue-soft) !important; background: rgba(255, 255, 255, 0.14) !important; }
+  .tp-cat-search-input:focus { border-color: var(--tp-blue-soft) !important; background: var(--tp-bg) !important; }
   .tp-cat-search-clear {
     position: absolute !important; right: 4px !important; top: 50% !important; transform: translateY(-50%) !important;
     display: inline-flex !important; align-items: center !important; justify-content: center !important;

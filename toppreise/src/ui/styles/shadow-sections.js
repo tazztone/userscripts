@@ -49,7 +49,7 @@ export const SHADOW_SECTION_STYLES = `
   }
   .tp-preview-warn {
     font-size: 11px;
-    color: #b45309;
+    color: var(--tp-warn-txt);
     background: rgba(245, 158, 11, 0.12);
     border: 1px solid rgba(245, 158, 11, 0.35);
     border-radius: 4px;
@@ -62,7 +62,7 @@ export const SHADOW_SECTION_STYLES = `
     width: 92%;
     max-width: 520px;
     max-height: 85vh;
-    background: rgba(255, 255, 255, 0.98);
+    background: var(--tp-glass-hi);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     border: 1px solid var(--tp-line-soft);
@@ -78,7 +78,7 @@ export const SHADOW_SECTION_STYLES = `
   }
   dialog#tp-modal-share-preview:not([open]) { display: none; }
   dialog#tp-modal-share-preview::backdrop {
-    background: rgba(15, 23, 42, 0.6);
+    background: var(--tp-backdrop);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
   }
@@ -134,7 +134,7 @@ export const SHADOW_SECTION_STYLES = `
   .tp-share-preview-error {
     background: rgba(239, 68, 68, 0.1);
     border: 1px solid rgba(239, 68, 68, 0.35);
-    color: #dc2626;
+    color: var(--tp-danger-txt);
     padding: 8px 12px;
     border-radius: 8px;
     font-size: 12px;

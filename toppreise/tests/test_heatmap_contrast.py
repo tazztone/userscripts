@@ -253,3 +253,121 @@ def test_suite_text_contrast_on_light(page: Page):
     page.wait_for_selector('#tp-empty-check-deals-btn')
     btn = _dump(page, '#tp-empty-check-deals-btn')
     assert _pair_ratio(btn['color'], btn['backgroundColor']) >= 4.5
+
+
+def test_native_dark_mode_sync_and_contrast(page: Page):
+    # Starts in light mode: #tp-root mirrors html[data-theme]
+    assert page.evaluate("() => document.getElementById('tp-root')?.getAttribute('data-theme')") == 'light'
+    bar_light = _parse_rgba(_dump(page, '#tp-suite-filter-bar')['backgroundColor'])
+    assert all(c >= 230 for c in bar_light[:3]), f'Expected light toolbar, got {bar_light}'
+
+    # Seed verified deals + open batch popover before/after toggling native dark mode
+    seed_verified_deal(page, '797571', {
+        'tiefstpreis': 1800, 'hoechstpreis': 2600, 'medianPrice': 2400,
+        'previousLow': 2200, 'isNewAllTimeLow': True,
+        'realDiscountVsPrevLow': 18, 'dataPointCount': 10})
+    seed_verified_deal(page, '797573', {
+        'tiefstpreis': 10, 'hoechstpreis': 25,
+        'isNewAllTimeLow': False, 'dataPointCount': 10}, clear=False)
+    page.wait_for_selector('#card-cheapest .tp-card-historical-price.tp-is-record-low')
+
+    # Simulate Toppreise native Darstellung -> Dunkel (sets html[data-theme="dark"])
+    page.evaluate("() => document.documentElement.setAttribute('data-theme', 'dark')")
+    page.wait_for_function("() => document.getElementById('tp-root')?.getAttribute('data-theme') === 'dark'")
+
+    dark_bg = (27, 30, 33)  # Toppreise native --tp-bg-surface (#1b1e21)
+
+    # Toolbar, floating CTA, and batch popover flip to dark glass
+    for sel in ('#tp-suite-filter-bar', '#tp-floating-check-cta'):
+        bg = _parse_rgba(_dump(page, sel)['backgroundColor'])
+        assert bg and all(c <= 50 for c in bg[:3]), f'Expected dark surface on {sel}, got {bg}'
+
+    page.click('#tp-floating-batch-btn')
+    pop_bg = _parse_rgba(_dump(page, '#tp-batch-popover')['backgroundColor'])
+    assert pop_bg and all(c <= 50 for c in pop_bg[:3]), f'Expected dark batch popover, got {pop_bg}'
+    page.keyboard.press('Escape')
+
+    # Historical sublines maintain WCAG AA on dark card surface
+    rec = _dump(page, '#card-cheapest .tp-card-historical-price')
+    assert _pair_ratio(rec['color'], rec['backgroundColor'], page_bg=dark_bg) >= 7.0
+
+    page.evaluate("""() => {
+        const el = document.querySelector('#card-cheapest .tp-card-historical-price');
+        el.classList.remove('tp-is-record-low');
+        el.classList.add('tp-is-at-low');
+    }""")
+    low = _dump(page, '#card-cheapest .tp-card-historical-price')
+    assert _pair_ratio(low['color'], low['backgroundColor'], page_bg=dark_bg) >= 4.5
+
+    mark = _dump(page, '#card-negative .tp-card-historical-price.tp-is-markup')
+    assert mark and _pair_ratio(mark['color'], mark['backgroundColor'], page_bg=dark_bg) >= 4.5
+
+    # Unverified striped badge maintains AA on dark stripes
+    unv = _dump(page, '#card-low-offers .badge-dif p')
+    stripe_bg = page.evaluate("""() => {
+        const b = document.querySelector('#card-low-offers .badge-dif');
+        return b ? getComputedStyle(b).backgroundImage : 'none';
+    }""")
+    assert _pair_ratio(unv['color'], 'rgba(0, 0, 0, 0)', stripe_bg, page_bg=dark_bg) >= 4.5
+
+    # Markup badge maintains AA on dark glass
+    notlow_bg = _dump(page, '#card-negative .tp-deal-not-low')
+    fake = _dump(page, '#card-negative .tp-deal-not-low .tp-fake-discount')
+    if fake:
+        assert _pair_ratio(fake['color'], notlow_bg['backgroundColor'], page_bg=dark_bg) >= 4.5
+    markup = _dump(page, '#card-negative .tp-deal-not-low p.tp-markup-val')
+    if markup:
+        assert _pair_ratio(markup['color'], notlow_bg['backgroundColor'], page_bg=dark_bg) >= 4.5
+
+    # Loading pill maintains AA on dark glass
+    page.evaluate("""() => {
+        const b = document.querySelector('#card-low-offers .badge-dif');
+        b.classList.add('tp-deal-pill', 'tp-deal-loading');
+    }""")
+    loading = _dump(page, '#card-low-offers .badge-dif.tp-deal-loading .text')
+    assert _pair_ratio(loading['color'], loading['backgroundColor'], page_bg=dark_bg) >= 4.5
+
+    # Shadow DOM settings dialog: dark surface, AA headers, >= 3:1 focus ring
+    open_settings(page)
+    dlg_bg = _parse_rgba(page.evaluate("() => getComputedStyle(document.getElementById('tp-root').shadowRoot.getElementById('tp-settings-dialog')).backgroundColor"))
+    assert dlg_bg and all(c <= 50 for c in dlg_bg[:3]), f'Expected dark dialog, got {dlg_bg}'
+    headers = page.evaluate("""() => {
+        const root = document.getElementById('tp-root').shadowRoot;
+        return [...root.querySelectorAll('.tp-section-header')].map(el => ({
+            text: el.innerText.slice(0, 24), color: getComputedStyle(el).color,
+        }));
+    }""")
+    assert len(headers) >= 4
+    for h in headers:
+        assert _pair_ratio(h['color'], 'rgb(27, 30, 33)') >= 4.5, h
+
+    page.evaluate("""() => {
+        const fab = document.getElementById('tp-root').shadowRoot.getElementById('tp-settings-fab');
+        fab.style.transition = 'none';
+        fab.focus({focusVisible: true});
+    }""")
+    fab_ring = page.evaluate("() => getComputedStyle(document.getElementById('tp-root').shadowRoot.getElementById('tp-settings-fab')).outlineColor")
+    assert _pair_ratio(fab_ring, 'rgb(27, 30, 33)') >= 3.0, fab_ring
+
+    # Empty-state check-deals button maintains AA on dark surface
+    page.keyboard.press('Escape')
+    seed_verified_deal(page, '797572', {'tiefstpreis': 500, 'hoechstpreis': 600,
+        'medianPrice': 550, 'isNewAllTimeLow': False, 'dataPointCount': 10})
+    page.evaluate("""() => {
+        window.ToppreiseSuite.updateConfig('HIDE_UNCHECKED_MODE', 'hide');
+        window.ToppreiseSuite.updateConfig('FILTER_NEG_MODE', 'hide');
+        window.ToppreiseSuite.updateConfig('BESTPREISE_MODE_ACTIVE', true);
+        window.ToppreiseSuite.updateConfig('BESTPREISE_HIDE_UNCHECKED', true);
+        window.ToppreiseSuite.updateConfig('NEGATIVE_TERMS', '4080');
+        window.ToppreiseSuite.updateConfig('DEALER_MODE', 'hide');
+        window.ToppreiseSuite.processListings();
+    }""")
+    page.wait_for_selector('#tp-empty-check-deals-btn')
+    btn = _dump(page, '#tp-empty-check-deals-btn')
+    assert _pair_ratio(btn['color'], btn['backgroundColor'], page_bg=dark_bg) >= 4.5
+
+    # Toggle back to light mode: #tp-root and toolbar sync back immediately
+    page.evaluate("() => document.documentElement.setAttribute('data-theme', 'light')")
+    page.wait_for_function("() => document.getElementById('tp-root')?.getAttribute('data-theme') === 'light'")
+    bar_back = _parse_rgba(_dump(page, '#tp-suite-filter-bar')['backgroundColor'])
+    assert all(c >= 230 for c in bar_back[:3]), f'Expected light toolbar after toggle back, got {bar_back}'

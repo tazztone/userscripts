@@ -15,7 +15,7 @@ export const STYLES_FLOATING_CTA = `
     gap: 3px !important;
     max-width: none !important;
     height: 34px !important;
-    background: rgba(255, 255, 255, 0.95) !important;
+    background: var(--tp-glass) !important;
     backdrop-filter: blur(16px) !important;
     -webkit-backdrop-filter: blur(16px) !important;
     border: 1px solid var(--tp-line-soft) !important;
@@ -36,12 +36,12 @@ export const STYLES_FLOATING_CTA = `
     opacity: 1 !important;
   }
   #tp-floating-check-cta.tp-empty #tp-floating-check-btn {
-    background: rgba(15, 23, 42, 0.06) !important;
+    background: var(--tp-tint) !important;
     color: var(--tp-txt-dim) !important;
     box-shadow: none !important;
   }
   #tp-floating-check-cta.tp-empty #tp-floating-check-btn:hover {
-    background: rgba(15, 23, 42, 0.12) !important;
+    background: var(--tp-tint-strong) !important;
     color: var(--tp-txt) !important;
   }
   #tp-floating-check-cta.tp-hidden { display: none !important; }
@@ -104,8 +104,8 @@ export const STYLES_FLOATING_CTA = `
     width: 44px !important;
     height: 28px !important;
     padding: 0 4px !important;
-    background: rgba(15, 23, 42, 0.05) !important;
-    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    background: var(--tp-tint) !important;
+    border: 1px solid var(--tp-line-soft) !important;
     border-radius: 999px !important;
     font-family: inherit !important;
     font-size: 11px !important;
@@ -117,11 +117,11 @@ export const STYLES_FLOATING_CTA = `
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
   }
   #tp-floating-threshold-input:hover {
-    background: rgba(15, 23, 42, 0.08) !important;
+    background: var(--tp-tint-hover) !important;
     color: var(--tp-txt) !important;
   }
   #tp-floating-threshold-input:focus {
-    background: rgba(15, 23, 42, 0.08) !important;
+    background: var(--tp-tint-hover) !important;
     border-color: var(--tp-acc) !important;
     color: var(--tp-txt) !important;
   }
@@ -153,7 +153,7 @@ export const STYLES_FLOATING_CTA = `
   #tp-floating-refresh-btn:hover,
   #tp-floating-cta-collapse:hover {
     color: var(--tp-txt) !important;
-    background: rgba(15, 23, 42, 0.06) !important;
+    background: var(--tp-tint) !important;
   }
   #tp-floating-refresh-btn.tp-spinning {
     animation: tp-spin 0.9s linear infinite !important;
@@ -180,7 +180,7 @@ export const STYLES_FLOATING_CTA = `
   #tp-floating-check-cta.tp-collapsed #tp-floating-refresh-btn,
   #tp-floating-check-cta.tp-collapsed #tp-floating-threshold-input { display: none !important; }
   #tp-floating-check-cta.tp-collapsed #tp-floating-check-count { display: inline !important; }
-  #tp-floating-check-cta.tp-collapsed #tp-floating-cta-collapse { border-radius: 50% !important; border: 1px solid rgba(15,23,42,0.12) !important; width: 24px !important; height: 24px !important; min-width: 24px !important; min-height: 24px !important; padding: 0 !important; }
+  #tp-floating-check-cta.tp-collapsed #tp-floating-cta-collapse { border-radius: 50% !important; border: 1px solid var(--tp-line) !important; width: 24px !important; height: 24px !important; min-width: 24px !important; min-height: 24px !important; padding: 0 !important; }
   .tp-label-short { display: none !important; }
   .tp-label-full { display: inline !important; }
   @media (max-width: 600px) {

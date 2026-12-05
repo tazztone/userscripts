@@ -10,8 +10,8 @@ export const STYLES_BATCH = `
     gap: 3px !important;
     height: 28px !important;
     padding: 0 8px !important;
-    background: rgba(15, 23, 42, 0.06) !important;
-    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    background: var(--tp-tint) !important;
+    border: 1px solid var(--tp-line-soft) !important;
     border-radius: 999px !important;
     color: var(--tp-txt) !important;
     font-family: inherit !important;
@@ -30,7 +30,7 @@ export const STYLES_BATCH = `
   #tp-floating-batch-btn.tp-batch-running {
     background: rgba(245, 158, 11, 0.16) !important;
     border-color: rgba(217, 119, 6, 0.5) !important;
-    color: #92400e !important;
+    color: var(--tp-warn-deep) !important;
   }
   #tp-floating-batch-btn .tp-batch-caret {
     display: inline-block !important;
@@ -57,13 +57,13 @@ export const STYLES_BATCH = `
     max-height: calc(100vh - 84px) !important;
     overflow-y: auto !important;
     overscroll-behavior: contain !important;
-    background: rgba(255, 255, 255, 0.97) !important;
+    background: var(--tp-glass-hi) !important;
     backdrop-filter: blur(16px) !important;
     -webkit-backdrop-filter: blur(16px) !important;
     color: var(--tp-txt, #0f172a) !important;
     border: 1px solid var(--tp-line-soft, rgba(15, 23, 42, 0.14)) !important;
     border-radius: 14px !important;
-    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18) !important;
+    box-shadow: var(--tp-shadow-pop) !important;
     padding: 10px 12px !important;
     font-family: var(--tp-font) !important;
     font-size: 12px !important;
@@ -84,7 +84,7 @@ export const STYLES_BATCH = `
     display: flex !important;
     flex-direction: column !important;
     gap: 7px !important;
-    border-bottom: 1px solid rgba(15, 23, 42, 0.1) !important;
+    border-bottom: 1px solid var(--tp-line) !important;
     padding-bottom: 8px !important;
   }
   .tp-bp-title-row {
@@ -113,7 +113,7 @@ export const STYLES_BATCH = `
     justify-content: center !important;
   }
   .tp-bp-close:hover {
-    background: rgba(15, 23, 42, 0.06) !important;
+    background: var(--tp-tint) !important;
     color: var(--tp-txt, #0f172a) !important;
   }
   .tp-bp-scopes {
@@ -123,7 +123,7 @@ export const STYLES_BATCH = `
     background: var(--tp-bg-sub, #f1f5f9) !important;
     padding: 2px !important;
     border-radius: 9px !important;
-    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    border: 1px solid var(--tp-divider) !important;
   }
   .tp-bp-scope {
     padding: 5px 4px !important;
@@ -142,7 +142,7 @@ export const STYLES_BATCH = `
     transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease !important;
   }
   .tp-bp-scope.tp-active {
-    background: #ffffff !important;
+    background: var(--tp-bg) !important;
     color: var(--tp-acc2, #6d28d9) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12) !important;
   }
@@ -171,8 +171,8 @@ export const STYLES_BATCH = `
     min-height: 34px !important;
     padding: 6px 9px !important;
     border-radius: 8px !important;
-    border: 1px solid rgba(15, 23, 42, 0.1) !important;
-    background: rgba(255, 255, 255, 0.72) !important;
+    border: 1px solid var(--tp-line) !important;
+    background: var(--tp-card) !important;
     color: var(--tp-txt, #0f172a) !important;
     font-family: inherit !important;
     font-size: 12px !important;
@@ -207,7 +207,7 @@ export const STYLES_BATCH = `
     font-size: 10.5px !important;
     font-weight: 600 !important;
     color: var(--tp-txt-soft, #64748b) !important;
-    background: rgba(15, 23, 42, 0.05) !important;
+    background: var(--tp-tint) !important;
     padding: 2px 6px !important;
     border-radius: 999px !important;
     white-space: nowrap !important;
@@ -217,7 +217,7 @@ export const STYLES_BATCH = `
     min-height: 34px !important;
     padding: 0 10px !important;
     border-radius: 8px !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    border: 1px solid var(--tp-line) !important;
     background: var(--tp-bg-sub, #f1f5f9) !important;
     color: var(--tp-txt, #0f172a) !important;
     font-family: inherit !important;
@@ -239,7 +239,7 @@ export const STYLES_BATCH = `
     gap: 5px !important;
     padding: 0 9px !important;
     border-radius: 8px !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    border: 1px solid var(--tp-line) !important;
     background: var(--tp-bg-sub, #f1f5f9) !important;
     color: var(--tp-txt-mid, #334155) !important;
     font-size: 11px !important;
@@ -259,7 +259,7 @@ export const STYLES_BATCH = `
     justify-content: space-between !important;
     gap: 8px !important;
     padding-top: 6px !important;
-    border-top: 1px solid rgba(15, 23, 42, 0.1) !important;
+    border-top: 1px solid var(--tp-line) !important;
     font-size: 11px !important;
     color: var(--tp-txt-soft, #64748b) !important;
   }
@@ -268,7 +268,7 @@ export const STYLES_BATCH = `
     width: 26px !important;
     height: 26px !important;
     border-radius: 7px !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    border: 1px solid var(--tp-line) !important;
     background: var(--tp-bg-sub, #f1f5f9) !important;
     color: var(--tp-txt, #0f172a) !important;
     cursor: pointer !important;
@@ -295,9 +295,9 @@ export const STYLES_BATCH = `
     flex-direction: column !important;
     gap: 6px !important;
     padding-top: 6px !important;
-    border-top: 1px solid rgba(15, 23, 42, 0.1) !important;
+    border-top: 1px solid var(--tp-line) !important;
     font-size: 11.5px !important;
-    color: #92400e !important;
+    color: var(--tp-warn-deep) !important;
     font-weight: 600 !important;
   }
   .tp-bp-progress[hidden] { display: none !important; }
@@ -311,7 +311,7 @@ export const STYLES_BATCH = `
     height: 5px !important;
     width: 100% !important;
     border-radius: 999px !important;
-    background: rgba(15, 23, 42, 0.08) !important;
+    background: var(--tp-tint-hover) !important;
     overflow: hidden !important;
   }
   .tp-bp-progress-fill {
@@ -336,7 +336,7 @@ export const STYLES_BATCH = `
     border-radius: 8px !important;
     background: rgba(245, 158, 11, 0.12) !important;
     border: 1px solid rgba(217, 119, 6, 0.45) !important;
-    color: #92400e !important;
+    color: var(--tp-warn-deep) !important;
     font-size: 12px !important;
   }
   .tp-batch-dialog-row {
@@ -383,7 +383,7 @@ export const STYLES_BATCH = `
     padding: 6px 8px !important;
     border-radius: 8px !important;
     background: var(--tp-bg-sub, #f1f5f9) !important;
-    border: 1px solid rgba(15, 23, 42, 0.1) !important;
+    border: 1px solid var(--tp-line) !important;
     font-size: 12px !important;
     display: flex !important;
     flex-direction: column !important;
@@ -431,7 +431,7 @@ export const STYLES_BATCH = `
     font-size: 11px !important;
     line-height: 1.4 !important;
     background: var(--tp-bg-sub, #f1f5f9) !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    border: 1px solid var(--tp-line) !important;
     border-radius: 8px !important;
     color: var(--tp-txt, #0f172a) !important;
   }
@@ -452,13 +452,13 @@ export const STYLES_BATCH = `
     max-width: calc(100vw - 16px) !important;
     max-height: calc(100vh - 16px) !important;
     overflow-y: auto !important;
-    background: rgba(255, 255, 255, 0.98) !important;
+    background: var(--tp-glass-hi) !important;
     backdrop-filter: blur(16px) !important;
     -webkit-backdrop-filter: blur(16px) !important;
     color: var(--tp-txt, #0f172a) !important;
     border: 1px solid var(--tp-line-soft, rgba(15, 23, 42, 0.16)) !important;
     border-radius: 14px !important;
-    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22) !important;
+    box-shadow: var(--tp-shadow-pop) !important;
     padding: 10px 12px !important;
     font-family: var(--tp-font) !important;
     font-size: 12px !important;
@@ -473,7 +473,7 @@ export const STYLES_BATCH = `
     align-items: flex-start !important;
     justify-content: space-between !important;
     gap: 8px !important;
-    border-bottom: 1px solid rgba(15, 23, 42, 0.1) !important;
+    border-bottom: 1px solid var(--tp-line) !important;
     padding-bottom: 7px !important;
   }
   .tp-launcher-title-wrap {
@@ -507,7 +507,7 @@ export const STYLES_BATCH = `
     padding: 8px !important;
     border-radius: 10px !important;
     background: var(--tp-bg-sub, #f8fafc) !important;
-    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    border: 1px solid var(--tp-divider) !important;
   }
   .tp-launcher-or-head {
     display: flex !important;
@@ -518,7 +518,7 @@ export const STYLES_BATCH = `
   .tp-launcher-cache-badge {
     font-size: 10px !important;
     font-weight: 700 !important;
-    color: #047857 !important;
+    color: var(--tp-acc-txt) !important;
     background: rgba(16, 185, 129, 0.14) !important;
     border: 1px solid rgba(16, 185, 129, 0.32) !important;
     border-radius: 999px !important;
@@ -532,8 +532,8 @@ export const STYLES_BATCH = `
     min-height: 30px !important;
     padding: 4px 8px !important;
     border-radius: 7px !important;
-    border: 1px solid rgba(15, 23, 42, 0.16) !important;
-    background: #ffffff !important;
+    border: 1px solid var(--tp-line-soft) !important;
+    background: var(--tp-bg) !important;
     color: var(--tp-txt, #0f172a) !important;
     font-family: inherit !important;
     font-size: 11.5px !important;
@@ -544,8 +544,8 @@ export const STYLES_BATCH = `
     min-height: 32px !important;
     padding: 6px 10px !important;
     border-radius: 8px !important;
-    border: 1px solid rgba(15, 23, 42, 0.14) !important;
-    background: #ffffff !important;
+    border: 1px solid var(--tp-line-soft) !important;
+    background: var(--tp-bg) !important;
     color: var(--tp-txt, #0f172a) !important;
     font-family: inherit !important;
     font-size: 11.5px !important;
@@ -575,7 +575,7 @@ export const STYLES_BATCH = `
     width: 100% !important;
     background: rgba(245, 158, 11, 0.12) !important;
     border-color: rgba(217, 119, 6, 0.45) !important;
-    color: #92400e !important;
+    color: var(--tp-warn-deep) !important;
   }
   .tp-launcher-btn-subtle {
     width: 100% !important;
@@ -594,8 +594,8 @@ export const STYLES_BATCH = `
     width: 72px !important;
     padding: 3px 6px !important;
     border-radius: 6px !important;
-    border: 1px solid rgba(15, 23, 42, 0.18) !important;
-    background: #ffffff !important;
+    border: 1px solid var(--tp-line-soft) !important;
+    background: var(--tp-bg) !important;
     color: var(--tp-txt, #0f172a) !important;
     font-size: 12px !important;
   }
@@ -609,7 +609,7 @@ export const STYLES_BATCH = `
     flex: 1 1 auto !important;
     padding: 4px 8px !important;
     border-radius: 999px !important;
-    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    border: 1px solid var(--tp-line-soft) !important;
     background: var(--tp-bg-sub, #f1f5f9) !important;
     color: var(--tp-txt-mid, #334155) !important;
     font-family: inherit !important;

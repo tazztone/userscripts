@@ -3,7 +3,7 @@
  * stylesheet; app.js and shell.js imports stay untouched.
  */
 
-import { TP_TOKEN_VARS } from './styles/tokens.js';
+import { TP_TOKEN_VARS, TP_DARK_TOKEN_VARS } from './styles/tokens.js';
 import { STYLES_CARDS } from './styles/cards.js';
 import { STYLES_BADGES } from './styles/badges.js';
 import { STYLES_CHROME } from './styles/chrome.js';
@@ -15,4 +15,4 @@ import { STYLES_CUSTOM_FEED } from './styles/custom-feed.js';
 import { SHADOW_MODAL_STYLES } from './styles/shadow-modal.js';
 
 export const STYLES = STYLES_CARDS + STYLES_BADGES + STYLES_CHROME + STYLES_CATEGORY_TREE + STYLES_OVERLAYS + STYLES_FLOATING_CTA + STYLES_BATCH + STYLES_CUSTOM_FEED;
-export { TP_TOKEN_VARS, SHADOW_MODAL_STYLES };
+export { TP_TOKEN_VARS, TP_DARK_TOKEN_VARS, SHADOW_MODAL_STYLES };
