@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.611
+// @version      2.18.612
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -6150,6 +6150,9 @@ const SHADOW_MODAL_STYLES = `
             try { db.close(); } catch {}
             idbPromise = null;
           };
+          // Browser-initiated close (sleep, tab freeze, storage pressure): drop the
+          // dead handle so the next op re-opens instead of throwing forever.
+          db.onclose = () => { idbPromise = null; };
           resolve(db);
         };
         req.onerror = () => {
@@ -6170,7 +6173,12 @@ const SHADOW_MODAL_STYLES = `
     return idbPromise;
   }
 
-  function runTx(storeName, mode, op) {
+  const isStaleHandleError = err => {
+    const msg = String(err?.message || '').toLowerCase();
+    return err?.name === 'InvalidStateError' || msg.includes('closing') || msg.includes('closed');
+  };
+
+  function runTx(storeName, mode, op, retried = false) {
     return openIdb().then(db => {
       if (!db) return null;
       return new Promise(resolve => {
@@ -6201,7 +6209,13 @@ const SHADOW_MODAL_STYLES = `
             req.onsuccess = () => done(req.result ?? null);
             req.onerror = () => done(null);
           }
-        } catch {
+        } catch (err) {
+          if (!retried && isStaleHandleError(err)) {
+            idbPromise = null;
+            settled = true;
+            resolve(runTx(storeName, mode, op, true));
+            return;
+          }
           done(null);
         }
       });
@@ -6218,7 +6232,7 @@ const SHADOW_MODAL_STYLES = `
     return runTx(storeName, 'readwrite', s => s.put(record));
   }
 
-  async function idbPutBatch(storeName, records) {
+  async function idbPutBatch(storeName, records, retried = false) {
     if (!Array.isArray(records) || records.length === 0) return 0;
     const db = await openIdb();
     if (!db) return 0;
@@ -6242,7 +6256,13 @@ const SHADOW_MODAL_STYLES = `
         tx.oncomplete = () => done(written);
         tx.onerror = () => done(0);
         tx.onabort = () => done(0);
-      } catch {
+      } catch (err) {
+        if (!retried && isStaleHandleError(err)) {
+          idbPromise = null;
+          settled = true;
+          resolve(idbPutBatch(storeName, records, true));
+          return;
+        }
         done(0);
       }
     });
@@ -6253,48 +6273,81 @@ const SHADOW_MODAL_STYLES = `
     return runTx(storeName, 'readwrite', s => s.delete(key));
   }
 
+  // ok:false = open/tx failure (blocked, closed, quota) — distinct from an empty store.
+  function idbGetAllResult(storeName) {
+    return runTx(storeName, 'readonly', s => s.getAll()).then(res =>
+      (Array.isArray(res) ? { ok: true, rows: res } : { ok: false, rows: [] }));
+  }
+
   function idbGetAll(storeName) {
-    return runTx(storeName, 'readonly', s => s.getAll()).then(res => (Array.isArray(res) ? res : []));
+    return idbGetAllResult(storeName).then(r => r.rows);
   }
 
   function idbClear(storeName) {
     return runTx(storeName, 'readwrite', s => s.clear()).then(res => res !== null);
   }
 
-  async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 86400000, timeField = 't', keyField = 'k' } = {}) {
-    const all = await idbGetAll(storeName);
-    if (!all.length) return 0;
-    const now = Date.now();
-    const toDelete = [];
-    const kept = [];
-    for (const row of all) {
-      const ts = Number(row?.[timeField]) || 0;
-      if (!ts || (maxAgeMs > 0 && now - ts > maxAgeMs)) {
-        if (row?.[keyField] != null) toDelete.push(row[keyField]);
-      } else {
-        kept.push(row);
-      }
-    }
-    if (maxEntries > 0 && kept.length > maxEntries) {
-      kept.sort((a, b) => (Number(a?.[timeField]) || 0) - (Number(b?.[timeField]) || 0));
-      const target = Math.max(50, Math.round(maxEntries * 0.85));
-      const excess = kept.length - target;
-      for (let i = 0; i < excess; i++) {
-        if (kept[i]?.[keyField] != null) toDelete.push(kept[i][keyField]);
-      }
-    }
-    if (!toDelete.length) return 0;
+  // Atomic prune: read, partition and delete inside ONE readwrite transaction,
+  // so a concurrent idbPut can never be deleted by a stale snapshot.
+  // isExpired(row, now) / evictOrder(a, b) let callers apply entry-aware TTL
+  // and priority; defaults keep timestamp-age + oldest-first semantics.
+  async function idbPrune(storeName, { maxEntries = 2000, maxAgeMs = 14 * 86400000, timeField = 't', keyField = 'k', isExpired = null, evictOrder = null } = {}, retried = false) {
     const db = await openIdb();
     if (!db) return 0;
     return new Promise(resolve => {
+      let settled = false;
+      const done = val => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
       try {
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
-        for (const k of toDelete) store.delete(k);
-        tx.oncomplete = () => resolve(toDelete.length);
-        tx.onerror = () => resolve(0);
-      } catch {
-        resolve(0);
+        let deleted = 0;
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const all = Array.isArray(req.result) ? req.result : [];
+          if (!all.length) return;
+          const now = Date.now();
+          const toDelete = [];
+          const kept = [];
+          for (const row of all) {
+            const ts = Number(row?.[timeField]) || 0;
+            const expired = typeof isExpired === 'function'
+              ? isExpired(row, now)
+              : (!ts || (maxAgeMs > 0 && now - ts > maxAgeMs));
+            if (expired) {
+              if (row?.[keyField] != null) toDelete.push(row[keyField]);
+            } else {
+              kept.push(row);
+            }
+          }
+          if (maxEntries > 0 && kept.length > maxEntries) {
+            kept.sort(typeof evictOrder === 'function'
+              ? evictOrder
+              : (a, b) => (Number(a?.[timeField]) || 0) - (Number(b?.[timeField]) || 0));
+            const target = Math.max(50, Math.round(maxEntries * 0.85));
+            const excess = kept.length - target;
+            for (let i = 0; i < excess; i++) {
+              if (kept[i]?.[keyField] != null) toDelete.push(kept[i][keyField]);
+            }
+          }
+          for (const k of toDelete) store.delete(k);
+          deleted = toDelete.length;
+        };
+        req.onerror = () => done(0);
+        tx.oncomplete = () => done(deleted);
+        tx.onerror = () => done(0);
+        tx.onabort = () => done(0);
+      } catch (err) {
+        if (!retried && isStaleHandleError(err)) {
+          idbPromise = null;
+          settled = true;
+          resolve(idbPrune(storeName, { maxEntries, maxAgeMs, timeField, keyField, isExpired, evictOrder }, true));
+          return;
+        }
+        done(0);
       }
     });
   }
@@ -26969,7 +27022,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.611';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.612';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
