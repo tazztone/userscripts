@@ -381,6 +381,10 @@ export function extractCategorySlugFromUrl(href) {
 }
 
 export function resolveCardCategory(urlOrCard, tree = getCachedCategoryTree()) {
+  const isCardObj = Boolean(urlOrCard && typeof urlOrCard === 'object');
+  if (isCardObj && urlOrCard._tpCatInfo && urlOrCard._tpCatInfo.tree === tree) {
+    return urlOrCard._tpCatInfo.res;
+  }
   let href = '';
   if (typeof urlOrCard === 'string') {
     href = urlOrCard;
@@ -392,27 +396,32 @@ export function resolveCardCategory(urlOrCard, tree = getCachedCategoryTree()) {
       '';
   }
   const slug = extractCategorySlugFromUrl(href);
+  let res;
   if (!slug) {
-    return { rootId: '__other__', rootTitle: 'Sonstige', subcatId: '', subcatTitle: '', slug: '' };
+    res = { rootId: '__other__', rootTitle: 'Sonstige', subcatId: '', subcatTitle: '', slug: '' };
+  } else {
+    const node = tree?.bySlug?.get(slug.toLowerCase()) || null;
+    if (node) {
+      res = {
+        rootId: node.rootId || node.id,
+        rootTitle: node.rootTitle || node.title,
+        subcatId: node.id,
+        subcatTitle: node.title,
+        slug
+      };
+    } else {
+      const humanized = slug.replace(/-/g, ' ');
+      res = {
+        rootId: `slug:${slug.toLowerCase()}`,
+        rootTitle: humanized,
+        subcatId: '',
+        subcatTitle: humanized,
+        slug
+      };
+    }
   }
-  const node = tree?.bySlug?.get(slug.toLowerCase()) || null;
-  if (node) {
-    return {
-      rootId: node.rootId || node.id,
-      rootTitle: node.rootTitle || node.title,
-      subcatId: node.id,
-      subcatTitle: node.title,
-      slug
-    };
-  }
-  const humanized = slug.replace(/-/g, ' ');
-  return {
-    rootId: `slug:${slug.toLowerCase()}`,
-    rootTitle: humanized,
-    subcatId: '',
-    subcatTitle: humanized,
-    slug
-  };
+  if (isCardObj) urlOrCard._tpCatInfo = { tree, res };
+  return res;
 }
 
 export function getAncestorsWithIgnored(tree, ignoredIds) {

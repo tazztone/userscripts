@@ -18,7 +18,7 @@ import {
 import { classifySighting, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import { loadNativeCategoryTree } from '../features/category-tree-model.js';
-import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcessListings } from '../page/adapter.js';
+import { isCustomFeedPage, isSearchPage, triggerProcessListings, scheduleProcessListings, runWithDomMutationLock } from '../page/adapter.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
 import { extractCanonicalPrice } from '../domain/price.js';
 import { cancelBatchDealCheck } from '../scanner/scanner.js';
@@ -156,19 +156,19 @@ export function ensureNavbarFeedLink() {
   return link;
 }
 
-export function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot) {
+export function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot, precomputedCards = null) {
   let fresh = 0;
   let dropped = 0;
   let filtered = 0;
   const visiblePids = [];
-  if (!listRoot) {
+  if (!listRoot && !precomputedCards) {
     return { fresh, dropped, filtered, visible: 0, visiblePids };
   }
   const priceByPid = new Map();
   for (const it of snapshot?.items || []) {
     if (it?.pid) priceByPid.set(String(it.pid), Number(it.price) || 0);
   }
-  const cards = getProductCards(listRoot);
+  const cards = Array.isArray(precomputedCards) ? precomputedCards : getProductCards(listRoot);
   for (const card of cards) {
     if (card.classList?.contains('tp-filtered')) {
       filtered++;
@@ -385,7 +385,7 @@ function renderLoadMoreBar(progress = null) {
   }
 }
 
-export function renderCustomFeedHeader(progress = null) {
+export function renderCustomFeedHeader(progress = null, opts = null) {
   if (typeof document === 'undefined') return;
   const header = document.getElementById(FEED_HEADER_ID);
   if (!header) return;
@@ -393,7 +393,7 @@ export function renderCustomFeedHeader(progress = null) {
 
   const profiles = getFeedProfiles();
   const active = getActiveFeedProfile();
-  const counts = computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot);
+  const counts = opts?.counts || computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot, opts?.cards || null);
   const fetching = isCustomFeedFetching();
   const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
 
@@ -549,7 +549,7 @@ export function renderSnapshotIntoFeedList(snapshot) {
     }
   }
 
-  row.replaceChildren(frag);
+  runWithDomMutationLock(() => row.replaceChildren(frag));
   triggerProcessListings();
   return rendered;
 }
@@ -575,6 +575,7 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
   renderCustomFeedHeader();
   showToast(`🔄 Lade „${active.name}“…`);
 
+  let syncedHeader = false;
   try {
     const res = await refreshCustomFeed(active, {
       customFetch,
@@ -585,6 +586,7 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
     });
     if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
     renderSnapshotIntoFeedList(res.snapshot);
+    syncedHeader = true;
     const { freshCount, droppedCount } = res.sightingsSummary;
     const msg = freshCount > 0 || droppedCount > 0
       ? `✨ ${res.snapshot.items.length} Deals (${freshCount} neu, ${droppedCount} gefallen)`
@@ -597,7 +599,7 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
     }
     return null;
   } finally {
-    renderCustomFeedHeader();
+    if (!syncedHeader) renderCustomFeedHeader();
     onEnd?.();
   }
 }
@@ -621,6 +623,7 @@ export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, o
   onStart?.();
   renderCustomFeedHeader();
 
+  let syncedHeader = false;
   try {
     const res = await loadCustomFeedPage(active, pageIdx, currentSnapshot, {
       customFetch,
@@ -631,6 +634,7 @@ export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, o
     });
     if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
     renderSnapshotIntoFeedList(res.snapshot);
+    syncedHeader = true;
     if (scrollTop && typeof document !== 'undefined') {
       const hdr = document.getElementById(FEED_HEADER_ID);
       if (hdr?.getBoundingClientRect && hdr.getBoundingClientRect().top < 0) {
@@ -649,7 +653,7 @@ export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, o
     }
     return null;
   } finally {
-    renderCustomFeedHeader();
+    if (!syncedHeader) renderCustomFeedHeader();
     onEnd?.();
   }
 }

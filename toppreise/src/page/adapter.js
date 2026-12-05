@@ -14,12 +14,26 @@ export function clearCardCache(card) {
   delete card._tpTextLower;
   delete card._tpPriceInfo;
   delete card._tpUseShipping;
+  delete card._tpShareData;
+  delete card._tpDistinctPids;
+  delete card._tpSinglePidCard;
+  delete card._tpCatInfo;
   if (card.dataset) {
     delete card.dataset.tpOfferCount;
     delete card.dataset.tpDiff;
     delete card.dataset.tpProductId;
     delete card.dataset.tpAppliedHeat;
   }
+}
+
+let domMutationLockRunner = null;
+export function registerDomMutationLock(fn) {
+  domMutationLockRunner = typeof fn === 'function' ? fn : null;
+}
+export function runWithDomMutationLock(fn) {
+  if (typeof fn !== 'function') return;
+  if (domMutationLockRunner) return domMutationLockRunner(fn);
+  return fn();
 }
 
 export function getPageLang() {
@@ -58,6 +72,10 @@ export function isShippingPriceActive(card = null) {
         if (shpContainer.style?.display === 'none' || shpContainer.classList?.contains('d-none')) {
           card._tpUseShipping = false;
           return false;
+        }
+        if (typeof document !== 'undefined' && document.body?.classList?.contains('showshippingprice')) {
+          card._tpUseShipping = true;
+          return true;
         }
         if (typeof shpContainer.offsetParent !== 'undefined') {
           if (shpContainer.offsetParent === null && prdContainer?.offsetParent !== null) {
@@ -304,10 +322,11 @@ export function triggerProcessListings() {
       processProductDetailPage();
     }
   }
+  const skipBellDecor = !isProductDetailPage();
   if (typeof window !== 'undefined' && typeof window.ToppreiseSuite?.processPriceAlarmModal === 'function') {
-    window.ToppreiseSuite.processPriceAlarmModal();
+    window.ToppreiseSuite.processPriceAlarmModal(null, { skipBellDecor });
   } else if (typeof processPriceAlarmModal === 'function') {
-    processPriceAlarmModal();
+    processPriceAlarmModal(null, { skipBellDecor });
   }
 }
 

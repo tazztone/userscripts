@@ -138,12 +138,20 @@ export async function syncIgnoredCatsFromServer(customFetch = undefined, { signa
 export async function saveCustomFeedSnapshot(snapshot) {
   if (!snapshot?.profileId) return;
   if (isIdbAvailable()) {
-    const ok = await idbPut(IDB_STORES.FEED_SNAPSHOTS, snapshot);
+    const pageKey = feedPageIdbKey(snapshot.profileId, snapshot.feedPage);
+    const ok = await idbPut(IDB_STORES.FEED_SNAPSHOTS, {
+      ...snapshot,
+      profileId: pageKey,
+      baseProfileId: snapshot.profileId
+    });
     if (ok !== null) {
       await idbPut(IDB_STORES.FEED_SNAPSHOTS, {
-        ...snapshot,
-        profileId: feedPageIdbKey(snapshot.profileId, snapshot.feedPage),
-        baseProfileId: snapshot.profileId
+        profileId: snapshot.profileId,
+        isPointer: true,
+        activePage: Number(snapshot.feedPage) || 0,
+        activeKey: pageKey,
+        updatedAt: snapshot.updatedAt,
+        feedGen: snapshot.feedGen
       });
       return;
     }
@@ -159,8 +167,17 @@ export async function saveCustomFeedSnapshot(snapshot) {
 export async function loadCustomFeedSnapshot(profileId) {
   if (!profileId) return null;
   if (isIdbAvailable()) {
-    const row = await idbGet(IDB_STORES.FEED_SNAPSHOTS, profileId);
-    if (row) {
+    let row = await idbGet(IDB_STORES.FEED_SNAPSHOTS, profileId);
+    if (row?.isPointer && row.activeKey) {
+      const target = await idbGet(IDB_STORES.FEED_SNAPSHOTS, row.activeKey);
+      if (target && Array.isArray(target.items)) {
+        row = { ...target, profileId };
+        delete row.baseProfileId;
+      } else {
+        row = null;
+      }
+    }
+    if (row && Array.isArray(row.items)) {
       setCachedFeedPage(profileId, Number(row.feedPage) || 0, row);
       return row;
     }

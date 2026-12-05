@@ -47,7 +47,10 @@ export function getProductCards(root = (typeof document !== 'undefined' ? docume
   const standardCards = rawCards.filter(c => {
     if (c.closest(SELECTORS.cards.excludedParents)) return false;
     if (c.closest(SELECTORS.cards.hiddenStyles)) return false;
-    if (getDistinctProductIds(c).length > 1) return false;
+    if (c._tpSinglePidCard === undefined) {
+      c._tpSinglePidCard = getDistinctProductIds(c).length <= 1;
+    }
+    if (!c._tpSinglePidCard) return false;
     return true;
   });
   if (standardCards.length > 0) {

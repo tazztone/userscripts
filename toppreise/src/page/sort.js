@@ -144,6 +144,7 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
     });
     minInitialOrder = startOrder;
   }
+  const sepByParent = new Map();
   list.forEach(c => {
     if (!c.dataset.tpInitialOrder) {
       c.dataset.tpInitialOrder = String(nextInitialOrder++);
@@ -152,7 +153,15 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
     if (!c.dataset.tpSection) {
       const targetEl = item || c;
       const sepParent = targetEl.parentElement;
-      const sep = sepParent?.querySelector?.('.fillUpSeparator');
+      let sep = null;
+      if (sepParent) {
+        if (sepByParent.has(sepParent)) {
+          sep = sepByParent.get(sepParent);
+        } else {
+          sep = sepParent.querySelector?.('.fillUpSeparator') || null;
+          sepByParent.set(sepParent, sep);
+        }
+      }
       if (sep) {
         let isAfter = false;
         if (typeof targetEl.compareDocumentPosition === 'function') {
@@ -171,9 +180,10 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
       if (!item.dataset.tpInitialOrder) item.dataset.tpInitialOrder = c.dataset.tpInitialOrder;
       if (!item.dataset.tpSection) item.dataset.tpSection = c.dataset.tpSection;
       if (!origPlacement.has(item) && item.parentElement) {
-        // Non-DOM harnesses (unit tests) have no Comment nodes: record the
-        // parent anyway; restore falls back to appendChild order.
-        const placeholder = typeof document?.createComment === 'function' ? document.createComment('tp-orig') : null;
+        // Non-DOM harnesses (unit tests) have no Comment nodes, and single-row
+        // custom feed restores by tpInitialOrder without needing 900+ comments.
+        const inCustomFeed = Boolean(item.closest?.('#tp-custom-feed-list'));
+        const placeholder = (!inCustomFeed && typeof document?.createComment === 'function') ? document.createComment('tp-orig') : null;
         if (placeholder) item.after(placeholder);
         origPlacement.set(item, { parent: item.parentElement, placeholder });
       }

@@ -30,6 +30,7 @@ import {
   isCustomFeedPage,
   isProductDetailPage,
   clearCardCache,
+  registerDomMutationLock,
   triggerProcessListings,
   scheduleProcessListings,
   getPageProfileType,
@@ -96,7 +97,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.617
+// @version      2.18.618
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -127,7 +128,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.617';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.618';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -194,6 +195,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       }
     }
   }
+  registerDomMutationLock(withDomMutationLock);
 
   function processListings() {
     const dismissChrome = () => { const staleBar = document.getElementById('tp-suite-filter-bar'); if (staleBar) staleBar.remove(); hideFloatingCTA(); };
@@ -293,7 +295,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       renderFloatingCTA(counts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
-      if (isCustomFeed) renderCustomFeedHeader();
+      if (isCustomFeed) renderCustomFeedHeader(null, { cards });
       if (isNeueFeed) enhanceCategorySidebar();
       const mig = migrateFilterSplit();
       if (mig.hadMode || mig.modeWasActive) showToast(mig.modeWasActive ? '💎 sortiert jetzt nur noch — Filtern entfernt, Ansicht dimmt (👁️ zeigt sie)' : 'Neu: Filtern entfernt Karten, Ansicht dimmt nur (👁️ zeigt sie)');

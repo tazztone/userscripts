@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.617
+// @version      2.18.618
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -9518,12 +9518,26 @@ const SHADOW_MODAL_STYLES = `
     delete card._tpTextLower;
     delete card._tpPriceInfo;
     delete card._tpUseShipping;
+    delete card._tpShareData;
+    delete card._tpDistinctPids;
+    delete card._tpSinglePidCard;
+    delete card._tpCatInfo;
     if (card.dataset) {
       delete card.dataset.tpOfferCount;
       delete card.dataset.tpDiff;
       delete card.dataset.tpProductId;
       delete card.dataset.tpAppliedHeat;
     }
+  }
+
+  let domMutationLockRunner = null;
+  function registerDomMutationLock(fn) {
+    domMutationLockRunner = typeof fn === 'function' ? fn : null;
+  }
+  function runWithDomMutationLock(fn) {
+    if (typeof fn !== 'function') return;
+    if (domMutationLockRunner) return domMutationLockRunner(fn);
+    return fn();
   }
 
   function getPageLang() {
@@ -9562,6 +9576,10 @@ const SHADOW_MODAL_STYLES = `
           if (shpContainer.style?.display === 'none' || shpContainer.classList?.contains('d-none')) {
             card._tpUseShipping = false;
             return false;
+          }
+          if (typeof document !== 'undefined' && document.body?.classList?.contains('showshippingprice')) {
+            card._tpUseShipping = true;
+            return true;
           }
           if (typeof shpContainer.offsetParent !== 'undefined') {
             if (shpContainer.offsetParent === null && prdContainer?.offsetParent !== null) {
@@ -9808,10 +9826,11 @@ const SHADOW_MODAL_STYLES = `
         processProductDetailPage();
       }
     }
+    const skipBellDecor = !isProductDetailPage();
     if (typeof window !== 'undefined' && typeof window.ToppreiseSuite?.processPriceAlarmModal === 'function') {
-      window.ToppreiseSuite.processPriceAlarmModal();
+      window.ToppreiseSuite.processPriceAlarmModal(null, { skipBellDecor });
     } else if (typeof processPriceAlarmModal === 'function') {
-      processPriceAlarmModal();
+      processPriceAlarmModal(null, { skipBellDecor });
     }
   }
 
@@ -9873,7 +9892,10 @@ const SHADOW_MODAL_STYLES = `
     const standardCards = rawCards.filter(c => {
       if (c.closest(SELECTORS.cards.excludedParents)) return false;
       if (c.closest(SELECTORS.cards.hiddenStyles)) return false;
-      if (getDistinctProductIds(c).length > 1) return false;
+      if (c._tpSinglePidCard === undefined) {
+        c._tpSinglePidCard = getDistinctProductIds(c).length <= 1;
+      }
+      if (!c._tpSinglePidCard) return false;
       return true;
     });
     if (standardCards.length > 0) {
@@ -10339,12 +10361,13 @@ const SHADOW_MODAL_STYLES = `
       const tab = card.closest?.('.f_tab');
       if (tab && !tab.classList.contains('selected')) return true;
       if (!forScan) {
-        if (card.hidden || card.classList?.contains('d-none') || card.closest?.('.d-none')) return true;
-        if (typeof card.checkVisibility === 'function') {
-          if (!card.checkVisibility()) return true;
-        } else if (card.offsetParent === null && typeof window !== 'undefined' && window.getComputedStyle?.(card)?.display === 'none') {
-          return true;
-        }
+        if (
+          card.hidden ||
+          card.classList?.contains('d-none') ||
+          card.classList?.contains('tp-filtered') ||
+          card.style?.display === 'none' ||
+          card.closest?.('.d-none, [hidden], .tp-col-filtered')
+        ) return true;
       }
       return false;
     };
@@ -10474,6 +10497,11 @@ const SHADOW_MODAL_STYLES = `
   // Titel + Produktlink aus der Karte oder Produktseite ziehen (tolerant, Layout-wechsel-sicher).
   function extractShareData(card) {
     if (!card?.querySelector) return { title: '', url: '', imageUrl: '' };
+    const isMemoizableCard = Boolean(
+      card.classList?.contains?.('Plugin_Product') ||
+      card.classList?.contains?.('mixedBrowsingListProduct')
+    );
+    if (isMemoizableCard && card._tpShareData) return card._tpShareData;
     const titleEl = findCardTitleElement(card);
     // Review-Button / Badges (Schritt 9) hängen im Titel-Element: für Titelzwecke ausblenden,
     // sonst fressen sie sich bei jedem Re-Render in Titel, Query und Share-Text.
@@ -10511,7 +10539,9 @@ const SHADOW_MODAL_STYLES = `
       imageUrl = resolveHttpUrl(imageUrl);
     }
     if (url && !isToppreiseProductUrl(url)) url = '';
-    return { title, url, imageUrl };
+    const res = { title, url, imageUrl };
+    if (isMemoizableCard) card._tpShareData = res;
+    return res;
   }
 
   // Günstigste Händlerzeile auf Karten-Basis (Name + Link aus derselben Zeile):
@@ -11332,6 +11362,10 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function resolveCardCategory(urlOrCard, tree = getCachedCategoryTree()) {
+    const isCardObj = Boolean(urlOrCard && typeof urlOrCard === 'object');
+    if (isCardObj && urlOrCard._tpCatInfo && urlOrCard._tpCatInfo.tree === tree) {
+      return urlOrCard._tpCatInfo.res;
+    }
     let href = '';
     if (typeof urlOrCard === 'string') {
       href = urlOrCard;
@@ -11343,27 +11377,32 @@ const SHADOW_MODAL_STYLES = `
         '';
     }
     const slug = extractCategorySlugFromUrl(href);
+    let res;
     if (!slug) {
-      return { rootId: '__other__', rootTitle: 'Sonstige', subcatId: '', subcatTitle: '', slug: '' };
+      res = { rootId: '__other__', rootTitle: 'Sonstige', subcatId: '', subcatTitle: '', slug: '' };
+    } else {
+      const node = tree?.bySlug?.get(slug.toLowerCase()) || null;
+      if (node) {
+        res = {
+          rootId: node.rootId || node.id,
+          rootTitle: node.rootTitle || node.title,
+          subcatId: node.id,
+          subcatTitle: node.title,
+          slug
+        };
+      } else {
+        const humanized = slug.replace(/-/g, ' ');
+        res = {
+          rootId: `slug:${slug.toLowerCase()}`,
+          rootTitle: humanized,
+          subcatId: '',
+          subcatTitle: humanized,
+          slug
+        };
+      }
     }
-    const node = tree?.bySlug?.get(slug.toLowerCase()) || null;
-    if (node) {
-      return {
-        rootId: node.rootId || node.id,
-        rootTitle: node.rootTitle || node.title,
-        subcatId: node.id,
-        subcatTitle: node.title,
-        slug
-      };
-    }
-    const humanized = slug.replace(/-/g, ' ');
-    return {
-      rootId: `slug:${slug.toLowerCase()}`,
-      rootTitle: humanized,
-      subcatId: '',
-      subcatTitle: humanized,
-      slug
-    };
+    if (isCardObj) urlOrCard._tpCatInfo = { tree, res };
+    return res;
   }
 
   function getAncestorsWithIgnored(tree, ignoredIds) {
@@ -15033,6 +15072,7 @@ const SHADOW_MODAL_STYLES = `
       });
       minInitialOrder = startOrder;
     }
+    const sepByParent = new Map();
     list.forEach(c => {
       if (!c.dataset.tpInitialOrder) {
         c.dataset.tpInitialOrder = String(nextInitialOrder++);
@@ -15041,7 +15081,15 @@ const SHADOW_MODAL_STYLES = `
       if (!c.dataset.tpSection) {
         const targetEl = item || c;
         const sepParent = targetEl.parentElement;
-        const sep = sepParent?.querySelector?.('.fillUpSeparator');
+        let sep = null;
+        if (sepParent) {
+          if (sepByParent.has(sepParent)) {
+            sep = sepByParent.get(sepParent);
+          } else {
+            sep = sepParent.querySelector?.('.fillUpSeparator') || null;
+            sepByParent.set(sepParent, sep);
+          }
+        }
         if (sep) {
           let isAfter = false;
           if (typeof targetEl.compareDocumentPosition === 'function') {
@@ -15060,9 +15108,10 @@ const SHADOW_MODAL_STYLES = `
         if (!item.dataset.tpInitialOrder) item.dataset.tpInitialOrder = c.dataset.tpInitialOrder;
         if (!item.dataset.tpSection) item.dataset.tpSection = c.dataset.tpSection;
         if (!origPlacement.has(item) && item.parentElement) {
-          // Non-DOM harnesses (unit tests) have no Comment nodes: record the
-          // parent anyway; restore falls back to appendChild order.
-          const placeholder = typeof document?.createComment === 'function' ? document.createComment('tp-orig') : null;
+          // Non-DOM harnesses (unit tests) have no Comment nodes, and single-row
+          // custom feed restores by tpInitialOrder without needing 900+ comments.
+          const inCustomFeed = Boolean(item.closest?.('#tp-custom-feed-list'));
+          const placeholder = (!inCustomFeed && typeof document?.createComment === 'function') ? document.createComment('tp-orig') : null;
           if (placeholder) item.after(placeholder);
           origPlacement.set(item, { parent: item.parentElement, placeholder });
         }
@@ -15911,12 +15960,20 @@ const SHADOW_MODAL_STYLES = `
   async function saveCustomFeedSnapshot(snapshot) {
     if (!snapshot?.profileId) return;
     if (isIdbAvailable()) {
-      const ok = await idbPut(IDB_STORES.FEED_SNAPSHOTS, snapshot);
+      const pageKey = feedPageIdbKey(snapshot.profileId, snapshot.feedPage);
+      const ok = await idbPut(IDB_STORES.FEED_SNAPSHOTS, {
+        ...snapshot,
+        profileId: pageKey,
+        baseProfileId: snapshot.profileId
+      });
       if (ok !== null) {
         await idbPut(IDB_STORES.FEED_SNAPSHOTS, {
-          ...snapshot,
-          profileId: feedPageIdbKey(snapshot.profileId, snapshot.feedPage),
-          baseProfileId: snapshot.profileId
+          profileId: snapshot.profileId,
+          isPointer: true,
+          activePage: Number(snapshot.feedPage) || 0,
+          activeKey: pageKey,
+          updatedAt: snapshot.updatedAt,
+          feedGen: snapshot.feedGen
         });
         return;
       }
@@ -15932,8 +15989,17 @@ const SHADOW_MODAL_STYLES = `
   async function loadCustomFeedSnapshot(profileId) {
     if (!profileId) return null;
     if (isIdbAvailable()) {
-      const row = await idbGet(IDB_STORES.FEED_SNAPSHOTS, profileId);
-      if (row) {
+      let row = await idbGet(IDB_STORES.FEED_SNAPSHOTS, profileId);
+      if (row?.isPointer && row.activeKey) {
+        const target = await idbGet(IDB_STORES.FEED_SNAPSHOTS, row.activeKey);
+        if (target && Array.isArray(target.items)) {
+          row = { ...target, profileId };
+          delete row.baseProfileId;
+        } else {
+          row = null;
+        }
+      }
+      if (row && Array.isArray(row.items)) {
         setCachedFeedPage(profileId, Number(row.feedPage) || 0, row);
         return row;
       }
@@ -23737,27 +23803,32 @@ const SHADOW_MODAL_STYLES = `
     '.tp-card-alarm-btn',
   ];
 
+  const ALARM_BELL_SELECTOR_COMBINED = ALARM_BELL_SELECTORS.join(',');
+
   const alarmBellState = () => {
     if (CONFIG.ALARM_ENABLED === false) return 'off';
     return CONFIG.ALARM_AUTO_SUBMIT === false ? 'fill' : 'auto';
   };
 
-  const findAlarmBells = () => {
-    const seen = new Set();
-    for (const sel of ALARM_BELL_SELECTORS)
-      for (const el of document.querySelectorAll(sel))
-        if (!seen.has(el)) seen.add(el);
-    return [...seen];
+  const findAlarmBells = (root = document) => {
+    if (!root || typeof root.querySelectorAll !== 'function') return [];
+    return Array.from(root.querySelectorAll(ALARM_BELL_SELECTOR_COMBINED));
   };
 
   function ensureAlarmCog(bell) {
+    const nextSib = bell.nextElementSibling;
+    if (
+      nextSib?.classList?.contains('tp-alarm-cog') &&
+      !nextSib.nextElementSibling?.classList?.contains('tp-alarm-cog')
+    ) {
+      return nextSib;
+    }
     // One cog per bell: the site may insert nodes between bell and cog on
     // re-render, so a next-sibling check alone stacks duplicates flanking
     // the newcomer. Scan to the next bell, keep the first cog, drop extras.
-    const BELL_SEL = ALARM_BELL_SELECTORS.join(',');
     let first = null;
-    let sib = bell.nextElementSibling;
-    while (sib && !sib.matches?.(BELL_SEL)) {
+    let sib = nextSib;
+    while (sib && !sib.matches?.(ALARM_BELL_SELECTOR_COMBINED)) {
       const nxt = sib.nextElementSibling;
       if (sib.classList?.contains('tp-alarm-cog')) {
         if (!first) first = sib;
@@ -23784,29 +23855,30 @@ const SHADOW_MODAL_STYLES = `
     return cog;
   }
 
-  function refreshAlarmBellDecor() {
+  function refreshAlarmBellDecor(root = null) {
     try {
       if (typeof document === 'undefined') return;
-      const bells = findAlarmBells();
+      const scopeRoot = root || (isCustomFeedPage() ? document.getElementById('tp-custom-feed-list') : null) || document;
+      const bells = findAlarmBells(scopeRoot);
       if (!bells.length) return;
+      const state = alarmBellState();
+      const nextClass = `tp-alarm-${state}`;
+      const pct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100);
+      const dur = normalizeAlarmDuration(CONFIG.ALARM_DURATION_DAYS);
+      const durLabel = DURATION_LABELS[dur] || dur;
+      const nextTitle = state === 'off'
+        ? 'Preisalarm AUS — ⚙ für Einstellungen'
+        : state === 'fill'
+          ? `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`
+          : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`;
       for (const bell of bells) {
-        const state = alarmBellState();
         // Idempotent paint: the observer ignores [data-tp-alarm-state] owners,
         // but conditional writes keep unrelated attribute loops quiet too.
-        const nextClass = `tp-alarm-${state}`;
         if (!bell.classList.contains(nextClass)) {
           bell.classList.remove('tp-alarm-off', 'tp-alarm-fill', 'tp-alarm-auto');
           bell.classList.add(nextClass);
         }
         if (bell.getAttribute('data-tp-alarm-state') !== state) bell.setAttribute('data-tp-alarm-state', state);
-        const pct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100);
-        const dur = normalizeAlarmDuration(CONFIG.ALARM_DURATION_DAYS);
-        const durLabel = DURATION_LABELS[dur] || dur;
-        const nextTitle = state === 'off'
-          ? 'Preisalarm AUS — ⚙ für Einstellungen'
-          : state === 'fill'
-            ? `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`
-            : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`;
         if (bell.title !== nextTitle) bell.title = nextTitle;
         ensureAlarmCog(bell);
       }
@@ -23834,8 +23906,8 @@ const SHADOW_MODAL_STYLES = `
     return el;
   };
 
-  function processPriceAlarmModal(targetForm = null) {
-    refreshAlarmBellDecor();
+  function processPriceAlarmModal(targetForm = null, opts = null) {
+    if (!opts?.skipBellDecor) refreshAlarmBellDecor();
     const modalContainer = targetForm || document.querySelector(SELECTORS.alarm.form);
     if (!modalContainer) return;
     const batchOpts = modalContainer._tpBatchAlarmOpts || null;
@@ -26140,19 +26212,19 @@ const SHADOW_MODAL_STYLES = `
     return link;
   }
 
-  function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot) {
+  function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot, precomputedCards = null) {
     let fresh = 0;
     let dropped = 0;
     let filtered = 0;
     const visiblePids = [];
-    if (!listRoot) {
+    if (!listRoot && !precomputedCards) {
       return { fresh, dropped, filtered, visible: 0, visiblePids };
     }
     const priceByPid = new Map();
     for (const it of snapshot?.items || []) {
       if (it?.pid) priceByPid.set(String(it.pid), Number(it.price) || 0);
     }
-    const cards = getProductCards(listRoot);
+    const cards = Array.isArray(precomputedCards) ? precomputedCards : getProductCards(listRoot);
     for (const card of cards) {
       if (card.classList?.contains('tp-filtered')) {
         filtered++;
@@ -26369,7 +26441,7 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
-  function renderCustomFeedHeader(progress = null) {
+  function renderCustomFeedHeader(progress = null, opts = null) {
     if (typeof document === 'undefined') return;
     const header = document.getElementById(FEED_HEADER_ID);
     if (!header) return;
@@ -26377,7 +26449,7 @@ const SHADOW_MODAL_STYLES = `
 
     const profiles = getFeedProfiles();
     const active = getActiveFeedProfile();
-    const counts = computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot);
+    const counts = opts?.counts || computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot, opts?.cards || null);
     const fetching = isCustomFeedFetching();
     const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
 
@@ -26533,7 +26605,7 @@ const SHADOW_MODAL_STYLES = `
       }
     }
 
-    row.replaceChildren(frag);
+    runWithDomMutationLock(() => row.replaceChildren(frag));
     triggerProcessListings();
     return rendered;
   }
@@ -26559,6 +26631,7 @@ const SHADOW_MODAL_STYLES = `
     renderCustomFeedHeader();
     showToast(`🔄 Lade „${active.name}“…`);
 
+    let syncedHeader = false;
     try {
       const res = await refreshCustomFeed(active, {
         customFetch,
@@ -26569,6 +26642,7 @@ const SHADOW_MODAL_STYLES = `
       });
       if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
       renderSnapshotIntoFeedList(res.snapshot);
+      syncedHeader = true;
       const { freshCount, droppedCount } = res.sightingsSummary;
       const msg = freshCount > 0 || droppedCount > 0
         ? `✨ ${res.snapshot.items.length} Deals (${freshCount} neu, ${droppedCount} gefallen)`
@@ -26581,7 +26655,7 @@ const SHADOW_MODAL_STYLES = `
       }
       return null;
     } finally {
-      renderCustomFeedHeader();
+      if (!syncedHeader) renderCustomFeedHeader();
       onEnd?.();
     }
   }
@@ -26605,6 +26679,7 @@ const SHADOW_MODAL_STYLES = `
     onStart?.();
     renderCustomFeedHeader();
 
+    let syncedHeader = false;
     try {
       const res = await loadCustomFeedPage(active, pageIdx, currentSnapshot, {
         customFetch,
@@ -26615,6 +26690,7 @@ const SHADOW_MODAL_STYLES = `
       });
       if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
       renderSnapshotIntoFeedList(res.snapshot);
+      syncedHeader = true;
       if (scrollTop && typeof document !== 'undefined') {
         const hdr = document.getElementById(FEED_HEADER_ID);
         if (hdr?.getBoundingClientRect && hdr.getBoundingClientRect().top < 0) {
@@ -26633,7 +26709,7 @@ const SHADOW_MODAL_STYLES = `
       }
       return null;
     } finally {
-      renderCustomFeedHeader();
+      if (!syncedHeader) renderCustomFeedHeader();
       onEnd?.();
     }
   }
@@ -27660,7 +27736,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.617';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.618';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -27727,6 +27803,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       }
     }
   }
+  registerDomMutationLock(withDomMutationLock);
 
   function processListings() {
     const dismissChrome = () => { const staleBar = document.getElementById('tp-suite-filter-bar'); if (staleBar) staleBar.remove(); hideFloatingCTA(); };
@@ -27826,7 +27903,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       renderFloatingCTA(counts, isNeueFeed, batchCounts);
       refreshAlarmBellDecor();
       ensureNavbarFeedLink();
-      if (isCustomFeed) renderCustomFeedHeader();
+      if (isCustomFeed) renderCustomFeedHeader(null, { cards });
       if (isNeueFeed) enhanceCategorySidebar();
       const mig = migrateFilterSplit();
       if (mig.hadMode || mig.modeWasActive) showToast(mig.modeWasActive ? '💎 sortiert jetzt nur noch — Filtern entfernt, Ansicht dimmt (👁️ zeigt sie)' : 'Neu: Filtern entfernt Karten, Ansicht dimmt nur (👁️ zeigt sie)');

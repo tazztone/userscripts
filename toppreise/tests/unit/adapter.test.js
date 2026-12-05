@@ -40,6 +40,34 @@ describe('Page Adapter Layer', () => {
       });
     });
 
+    it('fast-paths body.showshippingprice without touching offsetParent or getComputedStyle', () => {
+      let layoutRead = false;
+      const origDoc = globalThis.document;
+      const origWin = globalThis.window;
+      globalThis.document = { body: { classList: { contains: c => c === 'showshippingprice' } } };
+      globalThis.window = { getComputedStyle: () => { layoutRead = true; return { display: 'block' }; } };
+      try {
+        const shpContainer = {
+          style: {},
+          classList: { contains: () => false },
+          get offsetParent() { layoutRead = true; return {}; }
+        };
+        const card = {
+          _tpPriceInfo: {
+            mainShipping: { closest: () => shpContainer },
+            mainProduct: { closest: () => ({ style: {} }) }
+          }
+        };
+        withConfig('USE_SHIPPING_PRICE', true, () => {
+          assert.equal(isShippingPriceActive(card), true);
+          assert.equal(layoutRead, false);
+        });
+      } finally {
+        if (origDoc === undefined) delete globalThis.document; else globalThis.document = origDoc;
+        if (origWin === undefined) delete globalThis.window; else globalThis.window = origWin;
+      }
+    });
+
     it('detects hidden shipping container via offsetParent without calling getComputedStyle', () => {
       let computedStyleCalled = false;
       const origGetComputedStyle = globalThis.window?.getComputedStyle;

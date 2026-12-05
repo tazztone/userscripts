@@ -75,6 +75,11 @@ export function findCardTitleElement(card) {
 // Titel + Produktlink aus der Karte oder Produktseite ziehen (tolerant, Layout-wechsel-sicher).
 export function extractShareData(card) {
   if (!card?.querySelector) return { title: '', url: '', imageUrl: '' };
+  const isMemoizableCard = Boolean(
+    card.classList?.contains?.('Plugin_Product') ||
+    card.classList?.contains?.('mixedBrowsingListProduct')
+  );
+  if (isMemoizableCard && card._tpShareData) return card._tpShareData;
   const titleEl = findCardTitleElement(card);
   // Review-Button / Badges (Schritt 9) hängen im Titel-Element: für Titelzwecke ausblenden,
   // sonst fressen sie sich bei jedem Re-Render in Titel, Query und Share-Text.
@@ -112,7 +117,9 @@ export function extractShareData(card) {
     imageUrl = resolveHttpUrl(imageUrl);
   }
   if (url && !isToppreiseProductUrl(url)) url = '';
-  return { title, url, imageUrl };
+  const res = { title, url, imageUrl };
+  if (isMemoizableCard) card._tpShareData = res;
+  return res;
 }
 
 // Günstigste Händlerzeile auf Karten-Basis (Name + Link aus derselben Zeile):

@@ -143,12 +143,13 @@ export function isCardFilteredOut(card, filters = null, opts = null) {
     const tab = card.closest?.('.f_tab');
     if (tab && !tab.classList.contains('selected')) return true;
     if (!forScan) {
-      if (card.hidden || card.classList?.contains('d-none') || card.closest?.('.d-none')) return true;
-      if (typeof card.checkVisibility === 'function') {
-        if (!card.checkVisibility()) return true;
-      } else if (card.offsetParent === null && typeof window !== 'undefined' && window.getComputedStyle?.(card)?.display === 'none') {
-        return true;
-      }
+      if (
+        card.hidden ||
+        card.classList?.contains('d-none') ||
+        card.classList?.contains('tp-filtered') ||
+        card.style?.display === 'none' ||
+        card.closest?.('.d-none, [hidden], .tp-col-filtered')
+      ) return true;
     }
     return false;
   };

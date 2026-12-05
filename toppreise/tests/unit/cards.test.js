@@ -781,6 +781,19 @@ describe('Min-Rabatt threshold filter core', () => {
     assert.deepEqual(getDistinctProductIds(card), ['567890']);
   });
 
+  it('isCardFilteredOut does not call checkVisibility (avoids forced layout thrash)', () => {
+    let checkVisCalled = false;
+    const card = {
+      hidden: false,
+      style: {},
+      classList: { contains: () => false },
+      closest: () => null,
+      checkVisibility: () => { checkVisCalled = true; return true; }
+    };
+    assert.equal(isCardFilteredOut(card, {}), false);
+    assert.equal(checkVisCalled, false);
+  });
+
   it('isCardFilteredOut works when window is undefined and filters is omitted', () => {
     const prevWin = globalThis.window;
     delete globalThis.window;

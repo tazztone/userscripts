@@ -94,27 +94,32 @@ const ALARM_BELL_SELECTORS = [
   '.tp-card-alarm-btn',
 ];
 
+const ALARM_BELL_SELECTOR_COMBINED = ALARM_BELL_SELECTORS.join(',');
+
 const alarmBellState = () => {
   if (CONFIG.ALARM_ENABLED === false) return 'off';
   return CONFIG.ALARM_AUTO_SUBMIT === false ? 'fill' : 'auto';
 };
 
-const findAlarmBells = () => {
-  const seen = new Set();
-  for (const sel of ALARM_BELL_SELECTORS)
-    for (const el of document.querySelectorAll(sel))
-      if (!seen.has(el)) seen.add(el);
-  return [...seen];
+const findAlarmBells = (root = document) => {
+  if (!root || typeof root.querySelectorAll !== 'function') return [];
+  return Array.from(root.querySelectorAll(ALARM_BELL_SELECTOR_COMBINED));
 };
 
 function ensureAlarmCog(bell) {
+  const nextSib = bell.nextElementSibling;
+  if (
+    nextSib?.classList?.contains('tp-alarm-cog') &&
+    !nextSib.nextElementSibling?.classList?.contains('tp-alarm-cog')
+  ) {
+    return nextSib;
+  }
   // One cog per bell: the site may insert nodes between bell and cog on
   // re-render, so a next-sibling check alone stacks duplicates flanking
   // the newcomer. Scan to the next bell, keep the first cog, drop extras.
-  const BELL_SEL = ALARM_BELL_SELECTORS.join(',');
   let first = null;
-  let sib = bell.nextElementSibling;
-  while (sib && !sib.matches?.(BELL_SEL)) {
+  let sib = nextSib;
+  while (sib && !sib.matches?.(ALARM_BELL_SELECTOR_COMBINED)) {
     const nxt = sib.nextElementSibling;
     if (sib.classList?.contains('tp-alarm-cog')) {
       if (!first) first = sib;
@@ -141,29 +146,30 @@ function ensureAlarmCog(bell) {
   return cog;
 }
 
-export function refreshAlarmBellDecor() {
+export function refreshAlarmBellDecor(root = null) {
   try {
     if (typeof document === 'undefined') return;
-    const bells = findAlarmBells();
+    const scopeRoot = root || (isCustomFeedPage() ? document.getElementById('tp-custom-feed-list') : null) || document;
+    const bells = findAlarmBells(scopeRoot);
     if (!bells.length) return;
+    const state = alarmBellState();
+    const nextClass = `tp-alarm-${state}`;
+    const pct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100);
+    const dur = normalizeAlarmDuration(CONFIG.ALARM_DURATION_DAYS);
+    const durLabel = DURATION_LABELS[dur] || dur;
+    const nextTitle = state === 'off'
+      ? 'Preisalarm AUS — ⚙ für Einstellungen'
+      : state === 'fill'
+        ? `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`
+        : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`;
     for (const bell of bells) {
-      const state = alarmBellState();
       // Idempotent paint: the observer ignores [data-tp-alarm-state] owners,
       // but conditional writes keep unrelated attribute loops quiet too.
-      const nextClass = `tp-alarm-${state}`;
       if (!bell.classList.contains(nextClass)) {
         bell.classList.remove('tp-alarm-off', 'tp-alarm-fill', 'tp-alarm-auto');
         bell.classList.add(nextClass);
       }
       if (bell.getAttribute('data-tp-alarm-state') !== state) bell.setAttribute('data-tp-alarm-state', state);
-      const pct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100);
-      const dur = normalizeAlarmDuration(CONFIG.ALARM_DURATION_DAYS);
-      const durLabel = DURATION_LABELS[dur] || dur;
-      const nextTitle = state === 'off'
-        ? 'Preisalarm AUS — ⚙ für Einstellungen'
-        : state === 'fill'
-          ? `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`
-          : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`;
       if (bell.title !== nextTitle) bell.title = nextTitle;
       ensureAlarmCog(bell);
     }
@@ -191,8 +197,8 @@ const ensureAlarmStatus = modal => {
   return el;
 };
 
-export function processPriceAlarmModal(targetForm = null) {
-  refreshAlarmBellDecor();
+export function processPriceAlarmModal(targetForm = null, opts = null) {
+  if (!opts?.skipBellDecor) refreshAlarmBellDecor();
   const modalContainer = targetForm || document.querySelector(SELECTORS.alarm.form);
   if (!modalContainer) return;
   const batchOpts = modalContainer._tpBatchAlarmOpts || null;
