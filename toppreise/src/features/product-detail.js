@@ -19,7 +19,8 @@ import { openAiLauncherPopover } from '../ui/ai-launcher-popover.js';
 import { openSparklinePopout, renderSparkline } from '../ui/sparkline.js';
 import { extractShareData, parseProductOffers, pickCheapestOffer } from '../page/product-offers.js';
 import { triggerDiscordShare } from '../ui/badges/card-share.js';
-import { getSharedDeal, fullSeries } from '../scanner/cache.js';
+import { getSharedDeal, fullSeries, isPriceCacheHydrated, ensurePriceCacheHydrated } from '../scanner/cache.js';
+import { isIdbAvailable } from '../state/idb.js';
 import { setHtmlIfChanged, setTitleIfChanged } from '../ui/badges/dom-helpers.js';
 
 let detailRun = 0;
@@ -460,6 +461,13 @@ export async function processProductDetailPage(domLock = fn => fn(), retryDepth 
       renderDetailReviewButton(h, title, currentPrice, pid);
     }
   });
+
+  // Cache may still be hydrating from IDB: await it so a cached product is
+  // not refetched on every page load. No await without IDB (sync order kept).
+  if (isIdbAvailable() && !isPriceCacheHydrated()) {
+    await ensurePriceCacheHydrated();
+    if (run !== detailRun) return;
+  }
 
   let stats = getCardStats(pid, priceBasis);
   if (!stats) {

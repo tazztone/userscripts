@@ -8,7 +8,7 @@ import { SELECTORS } from './selectors.js';
 import { CONFIG, clampIntensity01 } from '../state/config.js';
 import { extractCanonicalPrice, pctRise, priceToCents, recordRefForPrice, computeSavingsChf } from '../domain/price.js';
 import { computeDealScore, getDisplayDelta, vortiefDropPct } from '../domain/deal-score.js';
-import { getCachedPriceStats, hasUsablePriceStats } from '../scanner/cache.js';
+import { getCachedPriceStats, hasUsablePriceStats, cacheTtlMsFor } from '../scanner/cache.js';
 import { isCustomFeedPage } from './adapter.js';
 
 const normalizeName = name => name ? name.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
@@ -280,14 +280,14 @@ export function scanEligibility(card, pre = null) {
     return { state: 'verified', canScan: false, retryAt: null, reason: null };
   }
   if (preStats && preStats.unavailable && basisMatchesFor(preStats, cardBasis)) {
-    return { state: 'unavailable', canScan: false, retryAt: (preStats.time || Date.now()) + (CONFIG.NEGATIVE_CACHE_HOURS || 2) * 3600 * 1000, reason: 'negative-cache' };
+    return { state: 'unavailable', canScan: false, retryAt: (preStats.time || Date.now()) + cacheTtlMsFor(preStats), reason: 'negative-cache' };
   }
   const stats = getCardStats(pid, cardBasis, true);
   if (stats && !basisMatchesFor(stats, cardBasis)) {
     return { state: 'basis-mismatch', canScan: true, retryAt: null, reason: 'basis-mismatch' };
   }
   if (stats && stats.unavailable) {
-    return { state: 'unavailable', canScan: false, retryAt: (stats.time || Date.now()) + (CONFIG.NEGATIVE_CACHE_HOURS || 2) * 3600 * 1000, reason: 'negative-cache' };
+    return { state: 'unavailable', canScan: false, retryAt: (stats.time || Date.now()) + cacheTtlMsFor(stats), reason: 'negative-cache' };
   }
   if (hasUsablePriceStats(stats)) return { state: 'verified', canScan: false, retryAt: null, reason: null };
   return { state: 'unchecked', canScan: true, retryAt: null, reason: null };

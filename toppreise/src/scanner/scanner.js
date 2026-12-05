@@ -4,7 +4,8 @@
  * adaptive 429 rate-limit backoff, interruptible delays, and scan progress tracking.
  */
 
-import { getCachedPriceStats, setCachedPriceStats, currentCacheGen } from './cache.js';
+import { getCachedPriceStats, setCachedPriceStats, currentCacheGen, hasUsablePriceStats, isPriceCacheHydrated, ensurePriceCacheHydrated, hasKnownIdbKey, hydrateKeyFromIdb, statsKey } from './cache.js';
+import { isIdbAvailable } from '../state/idb.js';
 import { analyzePriceTimeSeries, parsePriceStatsFromHtml, extractCanonicalPrice } from '../domain/price.js';
 import { getProductCards, getCardProductId, extractCardData, extractActiveStores, extractOfferCount, scanEligibility } from '../page/cards.js';
 import { dealerLoserFor, applyCardFilters, parseNegativeTerms, scanCandidateState } from '../page/card-filters.js';
@@ -72,7 +73,17 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
   // Refresh bypass: always hit the network, but keep the good entry in
   // memory/localStorage until the fetch succeeds — a failed refresh must
   // not downgrade a full analysis to an unavailable marker.
-  const prev = getCachedPriceStats(productId, false, null, useShipping);
+  let prev = getCachedPriceStats(productId, false, null, useShipping);
+  // A miss may only mean IDB hydration / RAM eviction: consult disk before the network.
+  if (!forceFresh && !prev && isIdbAvailable()) {
+    if (!isPriceCacheHydrated()) {
+      await ensurePriceCacheHydrated();
+      prev = getCachedPriceStats(productId, false, null, useShipping);
+    } else if (hasKnownIdbKey(statsKey(productId, useShipping))) {
+      await hydrateKeyFromIdb(statsKey(productId, useShipping));
+      prev = getCachedPriceStats(productId, false, null, useShipping);
+    }
+  }
   if (!forceFresh && prev) {
     if (prev.unavailable) return null;
     return prev;
@@ -104,6 +115,7 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
   const consumer = { signal, shouldCancelFn };
   entry.consumers.add(consumer);
   let pick = null;
+  let receivedProductOnlyInShipping = false;
   try {
     pick = await raceSharedRaw(entry.promise, signal, shouldCancelFn);
   } catch (e) {
@@ -149,6 +161,7 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
         // Opportunistic product slot cache: we received a valid product-basis
         // series while querying in shipping mode. Guard against overwriting
         // existing richer/anchored product stats.
+        receivedProductOnlyInShipping = true;
         const existing = getCachedPriceStats(productId, false, null, false);
         if (!existing || !existing.medianPrice) {
           const prodAnalysis = analyzePriceTimeSeries(pick.series, null);
@@ -163,8 +176,13 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
     if (isCancelled(signal, shouldCancelFn)) return null;
 
     if (useShipping) {
-      // HTML modal dialog carries no shipping basis: skip request entirely
-      if (!prev || !prev.medianPrice) setCachedPriceStats(productId, null, true, undefined, true, gen);
+      // HTML modal dialog carries no shipping basis: skip request entirely.
+      // A product-only series means there is no shipping series: mark it so
+      // the negative slot shares the positive TTL instead of re-queueing
+      // the product every negative-TTL window.
+      if (!hasUsablePriceStats(prev)) {
+        setCachedPriceStats(productId, receivedProductOnlyInShipping ? { noShippingSeries: true } : null, true, undefined, true, gen);
+      }
       return null;
     }
 
@@ -202,13 +220,13 @@ export async function fetchSingleProductPriceStats(productId, retries = 1, force
       recordPriceVerification(productId, currentPrice, 'p');
       return stats;
     } else {
-      if (!prev || !prev.medianPrice) setCachedPriceStats(productId, null, true, undefined, false, gen);
+      if (!hasUsablePriceStats(prev)) setCachedPriceStats(productId, null, true, undefined, false, gen);
     }
   } catch (err) {
     // Cancelled/timeout: silent, no negative write. Genuine failures keep
     // the no-downgrade rule (prev with median survives).
     if (!err?.cancelled && !err?.timeout && CONFIG.DEBUG) console.warn('[Toppreise Suite] Failed fetching price stats for product', productId, err);
-    if (!err?.cancelled && !err?.timeout && (!prev || !prev.medianPrice)) setCachedPriceStats(productId, null, true, undefined, useShipping, gen);
+    if (!err?.cancelled && !err?.timeout && !hasUsablePriceStats(prev)) setCachedPriceStats(productId, null, true, undefined, useShipping, gen);
   }
   return null;
 }
@@ -223,6 +241,15 @@ export async function runProductScanner(options = {}) {
     onComplete = null,
     signal = null
   } = options;
+
+  // Hydration may still be in flight: scanning before it lands re-fetches
+  // everything that is already cached on disk.
+  if (isIdbAvailable() && !isPriceCacheHydrated()) {
+    await ensurePriceCacheHydrated();
+    if (isCancelled(signal, shouldCancelFn)) {
+      return { completed: 0, total: 0, newlyVerified: [], abortedByCooldown: false };
+    }
+  }
 
   const cards = getProductCards();
   const targets = [];
@@ -288,6 +315,18 @@ export async function runProductScanner(options = {}) {
       const idx = pendingIndices.shift();
       if (idx === undefined) break;
       const item = targets[idx];
+      // Became cached since queueing (hydration, other tab, single click):
+      // count it done without a fetch, spinner flash or pacing sleep.
+      if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
+        const { price: qPrice, basis: qBasis } = extractCanonicalPrice(item.card);
+        const qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+        if ((qElig.state === 'verified' && qElig.reason === null) || qElig.state === 'unavailable') {
+          completed++;
+          Object.assign(scanState, { progress: { completed, total } });
+          if (onProgress) onProgress(completed, total);
+          continue;
+        }
+      }
       pidInFlightCount.set(item.pid, (pidInFlightCount.get(item.pid) || 0) + 1);
       scanState.batchScanningPids.add(item.pid);
       scanState.currentlyScanningPid = item.pid;

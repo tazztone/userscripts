@@ -319,6 +319,38 @@ describe('fetchSingleProductPriceStats refresh semantics', () => {
     assert.equal(stats.isShippingPrice, true);
   });
 
+  it('failed refresh never downgrades usable median-less HTML-fallback stats to a negative entry', async () => {
+    const pid = 'test-pid-fallback-keep';
+    setCachedPriceStats(pid, { tiefstpreis: 80, hoechstpreis: 120 }, false, null, false);
+    globalThis.fetch = async (url, opts) => {
+      fetchCalls++;
+      if (opts?.method === 'POST') return { ok: true, json: async () => [] };
+      return { ok: true, text: async () => '<div>Kein Tiefstpreis gefunden</div>' };
+    };
+    const stats = await fetchSingleProductPriceStats(pid, 0, true);
+    assert.equal(stats, null);
+    const kept = getCachedPriceStats(pid, false, null, false);
+    assert.ok(!kept.unavailable);
+    assert.equal(kept.tiefstpreis, 80);
+  });
+
+  it('product-only series in shipping mode writes a long-lived noShippingSeries marker', async () => {
+    CONFIG.USE_SHIPPING_PRICE = true;
+    const pid = 'test-pid-no-ship-series';
+    globalThis.fetch = async (url, opts) => {
+      fetchCalls++;
+      if (opts?.method === 'POST') return { ok: true, json: async () => freshSeries };
+      return { ok: false, status: 404, headers: { get: () => null } };
+    };
+    assert.equal(await fetchSingleProductPriceStats(pid, 0, true), null);
+    const marker = memoryCache.get(statsKey(pid, true));
+    assert.equal(marker.unavailable, true);
+    assert.equal(marker.noShippingSeries, true);
+    // 3h later a plain negative would have expired (2h); the marker must not.
+    marker.time = Date.now() - 3 * 3600 * 1000;
+    assert.equal(getCachedPriceStats(pid, false, null, true)?.noShippingSeries, true);
+  });
+
   it('fetchSingleProductPriceStats cancels when shouldCancelFn returns true even if signal is provided', async () => {
     const pid = 'test-pid-combined-cancel';
     const ac = new AbortController();
@@ -446,6 +478,36 @@ describe('runProductScanner 429 cooldown & price filter', () => {
     assert.equal(res.abortedByCooldown, true);
     assert.equal(res.completed, 0);
     assert.equal(scanState.batchCancelRequested, false, 'runScan mirrors abortedByCooldown, not runProductScanner');
+  });
+
+  it('skips queued items that became cached meanwhile (no fetch, still counted)', async () => {
+    const c1 = makeScanCard('skip-p1');
+    const c2 = makeScanCard('skip-p2');
+    globalThis.document = {
+      body: { getAttribute: () => null, appendChild: () => {}, classList: { contains: () => false } },
+      head: { appendChild: () => {} },
+      visibilityState: 'visible',
+      getElementById: () => null,
+      createElement: () => ({ id: '', style: {}, classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, appendChild: () => {}, attachShadow: () => ({ innerHTML: '', getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], appendChild: () => {} }) }),
+      querySelectorAll: sel => (sel.includes('Plugin_Product') ? [c1, c2] : []),
+      querySelector: () => null
+    };
+    const fetchedPids = [];
+    globalThis.fetch = async (url, opts) => {
+      if (opts?.method === 'POST') {
+        const pid = decodeURIComponent(String(opts.body).match(/pcspagdpi=([^&]+)/)[1]);
+        fetchedPids.push(pid);
+        // another tab / hydration lands p2 while p1 is in flight
+        setCachedPriceStats('skip-p2', { tiefstpreis: 50, medianPrice: 100, isShippingPrice: false }, false, null, false);
+        return { ok: true, json: async () => freshSeries };
+      }
+      return { ok: false, status: 404, headers: { get: () => null } };
+    };
+    const res = await runProductScanner({ isFeed: false, shouldCancelFn: () => scanState.batchCancelRequested });
+    assert.equal(res.total, 2);
+    assert.equal(res.completed, 2);
+    assert.deepEqual(fetchedPids, ['skip-p1']);
+    assert.equal(res.newlyVerified.length, 1);
   });
 
   it('FILTER_PRICE_MODE hide excludes out-of-range cards from scanCandidateState', () => {

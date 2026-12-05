@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.613
+// @version      2.18.614
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -9945,14 +9945,14 @@ const SHADOW_MODAL_STYLES = `
       return { state: 'verified', canScan: false, retryAt: null, reason: null };
     }
     if (preStats && preStats.unavailable && basisMatchesFor(preStats, cardBasis)) {
-      return { state: 'unavailable', canScan: false, retryAt: (preStats.time || Date.now()) + (CONFIG.NEGATIVE_CACHE_HOURS || 2) * 3600 * 1000, reason: 'negative-cache' };
+      return { state: 'unavailable', canScan: false, retryAt: (preStats.time || Date.now()) + cacheTtlMsFor(preStats), reason: 'negative-cache' };
     }
     const stats = getCardStats(pid, cardBasis, true);
     if (stats && !basisMatchesFor(stats, cardBasis)) {
       return { state: 'basis-mismatch', canScan: true, retryAt: null, reason: 'basis-mismatch' };
     }
     if (stats && stats.unavailable) {
-      return { state: 'unavailable', canScan: false, retryAt: (stats.time || Date.now()) + (CONFIG.NEGATIVE_CACHE_HOURS || 2) * 3600 * 1000, reason: 'negative-cache' };
+      return { state: 'unavailable', canScan: false, retryAt: (stats.time || Date.now()) + cacheTtlMsFor(stats), reason: 'negative-cache' };
     }
     if (hasUsablePriceStats(stats)) return { state: 'verified', canScan: false, retryAt: null, reason: null };
     return { state: 'unchecked', canScan: true, retryAt: null, reason: null };
@@ -16398,6 +16398,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   const activeFetches = new Map();
 
   // Single-flight abort for the running batch scan. Next run replaces it.
@@ -16450,7 +16451,17 @@ const SHADOW_MODAL_STYLES = `
     // Refresh bypass: always hit the network, but keep the good entry in
     // memory/localStorage until the fetch succeeds — a failed refresh must
     // not downgrade a full analysis to an unavailable marker.
-    const prev = getCachedPriceStats(productId, false, null, useShipping);
+    let prev = getCachedPriceStats(productId, false, null, useShipping);
+    // A miss may only mean IDB hydration / RAM eviction: consult disk before the network.
+    if (!forceFresh && !prev && isIdbAvailable()) {
+      if (!isPriceCacheHydrated()) {
+        await ensurePriceCacheHydrated();
+        prev = getCachedPriceStats(productId, false, null, useShipping);
+      } else if (hasKnownIdbKey(statsKey(productId, useShipping))) {
+        await hydrateKeyFromIdb(statsKey(productId, useShipping));
+        prev = getCachedPriceStats(productId, false, null, useShipping);
+      }
+    }
     if (!forceFresh && prev) {
       if (prev.unavailable) return null;
       return prev;
@@ -16482,6 +16493,7 @@ const SHADOW_MODAL_STYLES = `
     const consumer = { signal, shouldCancelFn };
     entry.consumers.add(consumer);
     let pick = null;
+    let receivedProductOnlyInShipping = false;
     try {
       pick = await raceSharedRaw(entry.promise, signal, shouldCancelFn);
     } catch (e) {
@@ -16527,6 +16539,7 @@ const SHADOW_MODAL_STYLES = `
           // Opportunistic product slot cache: we received a valid product-basis
           // series while querying in shipping mode. Guard against overwriting
           // existing richer/anchored product stats.
+          receivedProductOnlyInShipping = true;
           const existing = getCachedPriceStats(productId, false, null, false);
           if (!existing || !existing.medianPrice) {
             const prodAnalysis = analyzePriceTimeSeries(pick.series, null);
@@ -16541,8 +16554,13 @@ const SHADOW_MODAL_STYLES = `
       if (isCancelled(signal, shouldCancelFn)) return null;
 
       if (useShipping) {
-        // HTML modal dialog carries no shipping basis: skip request entirely
-        if (!prev || !prev.medianPrice) setCachedPriceStats(productId, null, true, undefined, true, gen);
+        // HTML modal dialog carries no shipping basis: skip request entirely.
+        // A product-only series means there is no shipping series: mark it so
+        // the negative slot shares the positive TTL instead of re-queueing
+        // the product every negative-TTL window.
+        if (!hasUsablePriceStats(prev)) {
+          setCachedPriceStats(productId, receivedProductOnlyInShipping ? { noShippingSeries: true } : null, true, undefined, true, gen);
+        }
         return null;
       }
 
@@ -16580,13 +16598,13 @@ const SHADOW_MODAL_STYLES = `
         recordPriceVerification(productId, currentPrice, 'p');
         return stats;
       } else {
-        if (!prev || !prev.medianPrice) setCachedPriceStats(productId, null, true, undefined, false, gen);
+        if (!hasUsablePriceStats(prev)) setCachedPriceStats(productId, null, true, undefined, false, gen);
       }
     } catch (err) {
       // Cancelled/timeout: silent, no negative write. Genuine failures keep
       // the no-downgrade rule (prev with median survives).
       if (!err?.cancelled && !err?.timeout && CONFIG.DEBUG) console.warn('[Toppreise Suite] Failed fetching price stats for product', productId, err);
-      if (!err?.cancelled && !err?.timeout && (!prev || !prev.medianPrice)) setCachedPriceStats(productId, null, true, undefined, useShipping, gen);
+      if (!err?.cancelled && !err?.timeout && !hasUsablePriceStats(prev)) setCachedPriceStats(productId, null, true, undefined, useShipping, gen);
     }
     return null;
   }
@@ -16601,6 +16619,15 @@ const SHADOW_MODAL_STYLES = `
       onComplete = null,
       signal = null
     } = options;
+
+    // Hydration may still be in flight: scanning before it lands re-fetches
+    // everything that is already cached on disk.
+    if (isIdbAvailable() && !isPriceCacheHydrated()) {
+      await ensurePriceCacheHydrated();
+      if (isCancelled(signal, shouldCancelFn)) {
+        return { completed: 0, total: 0, newlyVerified: [], abortedByCooldown: false };
+      }
+    }
 
     const cards = getProductCards();
     const targets = [];
@@ -16666,6 +16693,18 @@ const SHADOW_MODAL_STYLES = `
         const idx = pendingIndices.shift();
         if (idx === undefined) break;
         const item = targets[idx];
+        // Became cached since queueing (hydration, other tab, single click):
+        // count it done without a fetch, spinner flash or pacing sleep.
+        if (item.card.isConnected && getCardProductId(item.card) === item.pid) {
+          const { price: qPrice, basis: qBasis } = extractCanonicalPrice(item.card);
+          const qElig = scanEligibility(item.card, { pid: item.pid, cardPrice: qPrice, cardPriceBasis: qBasis });
+          if ((qElig.state === 'verified' && qElig.reason === null) || qElig.state === 'unavailable') {
+            completed++;
+            Object.assign(scanState, { progress: { completed, total } });
+            if (onProgress) onProgress(completed, total);
+            continue;
+          }
+        }
         pidInFlightCount.set(item.pid, (pidInFlightCount.get(item.pid) || 0) + 1);
         scanState.batchScanningPids.add(item.pid);
         scanState.currentlyScanningPid = item.pid;
@@ -26761,6 +26800,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   let detailRun = 0;
 
   function removeStatsDecorations() {
@@ -27200,6 +27240,13 @@ const SHADOW_MODAL_STYLES = `
       }
     });
 
+    // Cache may still be hydrating from IDB: await it so a cached product is
+    // not refetched on every page load. No await without IDB (sync order kept).
+    if (isIdbAvailable() && !isPriceCacheHydrated()) {
+      await ensurePriceCacheHydrated();
+      if (run !== detailRun) return;
+    }
+
     let stats = getCardStats(pid, priceBasis);
     if (!stats) {
       await fetchSingleProductPriceStats(pid, 1, false, null, currentPrice, null, priceBasis);
@@ -27254,7 +27301,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.613';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.614';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
