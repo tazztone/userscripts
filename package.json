@@ -5,7 +5,7 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "dev": "node tools/dev-server.js",
+    "dev": "node tools/dev-server.js --port 3000 --host 0.0.0.0",
     "dev:chrome": "node tools/dev-server.js --chrome toppreise",
     "dev:chrome:tp": "node tools/dev-server.js --chrome toppreise",
     "dev:chrome:tp:install": "node tools/dev-server.js --chrome toppreise --install",

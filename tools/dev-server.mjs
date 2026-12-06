@@ -23,6 +23,22 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 const DEFAULT_PORT = 8765;
+const DEFAULT_HOST = '127.0.0.1';
+const SITE_DIR = path.join(REPO_ROOT, 'toppreise', 'site');
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf'
+};
 
 const SCRIPTS = {
   toppreise: {
@@ -280,6 +296,15 @@ export function createDevServer(options = {}) {
   <h1>⚡ Userscript Development Sync Server</h1>
   <p>Live session bridge active on <code>${hostUrl}</code>. Changes to source files rebuild instantly.</p>
 
+  <div class="card">
+    <div class="title">Interactive Preview &amp; Simulator</div>
+    <div class="meta">Preview the Toppreise.ch Suite landing page and offline interactive feed simulation using the live compiled bundle.</div>
+    <div class="links">
+      <a class="btn-setup" href="/site/">Open Demo Site (/site/)</a>
+      <a class="btn-track" href="/site/demo/">Open Feed Simulator (/site/demo/)</a>
+    </div>
+  </div>
+
   ${Object.entries(SCRIPTS).map(([key, meta]) => {
     const filename = path.basename(meta.bundleFile);
     return `
@@ -456,6 +481,55 @@ export function createDevServer(options = {}) {
       }
     }
 
+    // Interactive Toppreise demo & docs site: /site/
+    if (pathname === '/site' || pathname === '/site/demo') {
+      res.writeHead(302, { Location: `${pathname}/` });
+      res.end();
+      return;
+    }
+    if (pathname.startsWith('/site/')) {
+      if (pathname === '/site/demo/toppreise.user.js') {
+        const liveBundle = path.join(REPO_ROOT, SCRIPTS.toppreise.bundleFile);
+        try {
+          const stat = fs.statSync(liveBundle);
+          if (stat.isFile()) {
+            res.writeHead(200, {
+              'Content-Type': 'application/javascript; charset=utf-8',
+              'ETag': `file-${stat.mtimeMs}`
+            });
+            res.end(fs.readFileSync(liveBundle));
+            return;
+          }
+        } catch {}
+      }
+      let relSitePath;
+      try {
+        relSitePath = decodeURIComponent(pathname.slice('/site/'.length));
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Bad Request');
+        return;
+      }
+      if (!relSitePath || relSitePath.endsWith('/')) {
+        relSitePath += 'index.html';
+      }
+      const fullSitePath = path.resolve(SITE_DIR, relSitePath);
+      if (fullSitePath.startsWith(SITE_DIR + path.sep)) {
+        try {
+          const stat = fs.statSync(fullSitePath);
+          if (stat.isFile()) {
+            const ext = path.extname(fullSitePath).toLowerCase();
+            res.writeHead(200, {
+              'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+              'ETag': `file-${stat.mtimeMs}`
+            });
+            res.end(fs.readFileSync(fullSitePath));
+            return;
+          }
+        } catch {}
+      }
+    }
+
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
   });
@@ -623,6 +697,7 @@ async function runSelfTest() {
 
 function parseCliArgs(args) {
   let port = DEFAULT_PORT;
+  let host = DEFAULT_HOST;
   let browser = null;
   let targetScript = 'toppreise';
   let installRequested = false;
@@ -638,6 +713,8 @@ function parseCliArgs(args) {
       browser = args[++i];
     } else if (arg === '--port' && args[i + 1]) {
       port = parseInt(args[++i], 10) || DEFAULT_PORT;
+    } else if (arg === '--host' && args[i + 1]) {
+      host = args[++i] || DEFAULT_HOST;
     } else if (arg === '--install') {
       installRequested = true;
     } else if (arg === '--clean-profile') {
@@ -651,7 +728,7 @@ function parseCliArgs(args) {
     }
   }
 
-  return { port, browser, targetScript, installRequested, cleanProfileRequested };
+  return { port, host, browser, targetScript, installRequested, cleanProfileRequested };
 }
 
 export { parseCliArgs };
@@ -668,17 +745,17 @@ function main() {
     return;
   }
 
-  const { port, browser, targetScript, installRequested, cleanProfileRequested } = parseCliArgs(args);
+  const { port, host, browser, targetScript, installRequested, cleanProfileRequested } = parseCliArgs(args);
 
-  const server = createDevServer({ host: '127.0.0.1', port });
+  const server = createDevServer({ host, port });
   let browserChild = null;
 
   server.on('error', err => {
     console.error('❌ Server error:', err.message);
     process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`⚡ Userscript Sync Server running at http://127.0.0.1:${port}/`);
+  server.listen(port, host, () => {
+    console.log(`⚡ Userscript Sync Server running at http://${host}:${port}/`);
     if (targetScript === 'toppreise') {
       console.log(`📁 Tracking source changes across toppreise/src/ ...`);
     } else {
