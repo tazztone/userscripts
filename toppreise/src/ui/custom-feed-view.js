@@ -5,11 +5,15 @@
  * live multi-source refresh, and 1-click "Alle als gesehen" workflow.
  */
 
-import { DEFAULT_FEED_PROFILE, normalizeFeedProfile } from '../domain/custom-feed.js';
+import { DEFAULT_FEED_PROFILE, normalizeCatId, normalizeFeedProfile } from '../domain/custom-feed.js';
 import {
   refreshCustomFeed,
   loadCustomFeedPage,
+  loadMoreCustomFeed,
+  loadMoreCustomFeedCategory,
+  hasMoreCustomFeedPages,
   hasNextCustomFeedPage,
+  hasMoreCategoryPages,
   cancelCustomFeedFetch,
   isCustomFeedFetching,
   loadCustomFeedSnapshot,
@@ -18,8 +22,9 @@ import {
 import { CUSTOM_FEED_RENDER_WINDOW, evaluateFeedPool } from '../features/custom-feed-pool.js';
 import { classifySighting, setSightingsChangeListener, formatRelativeAge } from '../state/sightings.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
-import { loadNativeCategoryTree } from '../features/category-tree-model.js';
+import { loadNativeCategoryTree, resolveCardCategory } from '../features/category-tree-model.js';
 import { isCustomFeedPage, isSearchPage, isShippingPriceActive, triggerProcessListings, scheduleProcessListings, runWithDomMutationLock, registerFeedPoolProvider } from '../page/adapter.js';
+import { setCategoryGroupCollapsed } from '../page/sort.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
 import { parseNegativeTerms } from '../page/card-filters.js';
 import { extractCanonicalPrice } from '../domain/price.js';
@@ -46,6 +51,51 @@ let renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
 const mountedNodesByPid = new Map();
 let lastPoolEval = null;
 let lastBatchPromoteAt = 0;
+let activeFetchKind = null;
+let activeFetchCatId = null;
+let lastFetchProgress = null;
+
+function getCategoryMoreState(rootId, progressOverride = null) {
+  const catId = normalizeCatId(rootId);
+  if (!isCustomFeedPage() || !catId || !Array.isArray(currentSnapshot?.items) || currentSnapshot.items.length === 0) {
+    return { available: false, loading: false, exhausted: false, busy: false, progress: null };
+  }
+  const active = getActiveFeedProfile();
+  const fetching = isCustomFeedFetching();
+  const loading = fetching && activeFetchKind === 'category' && activeFetchCatId === catId;
+  const exhausted = !hasMoreCategoryPages(currentSnapshot, active, catId);
+  return {
+    available: true,
+    loading,
+    exhausted,
+    busy: fetching && !loading,
+    progress: loading ? (progressOverride || lastFetchProgress) : null
+  };
+}
+
+function syncCategoryMoreButtons(progress = null) {
+  if (typeof document === 'undefined') return;
+  const listWrap = document.getElementById(FEED_LIST_ID);
+  if (!listWrap) return;
+  for (const btn of listWrap.querySelectorAll('.tp-cat-group-more[data-tp-cat-more]')) {
+    const catId = btn.getAttribute('data-tp-cat-more');
+    const st = getCategoryMoreState(catId, progress);
+    if (!st.available) continue;
+    const label = st.loading
+      ? (st.progress ? `⏳ ${st.progress.step}/${st.progress.totalSteps}` : '⏳ …')
+      : (st.exhausted ? '✓ Alle' : '+ Mehr');
+    if (btn.textContent !== label) btn.textContent = label;
+    btn.disabled = st.loading ? false : Boolean(st.exhausted || st.busy);
+    btn.classList.toggle('tp-cat-more-loading', Boolean(st.loading));
+    if (st.loading) {
+      btn.title = 'Kategorie-Abruf abbrechen';
+    } else if (st.exhausted) {
+      btn.title = 'Alle verfügbaren Deals dieser Kategorie geladen';
+    } else {
+      btn.title = 'Weitere Deals dieser Kategorie laden';
+    }
+  }
+}
 
 function isWindowedSnapshotActive() {
   return Boolean(
@@ -405,10 +455,13 @@ function renderLoadMoreBar(progress = null) {
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-show-more-btn"></button>
         <button type="button" class="tp-cf-btn" id="tp-cf-show-all-btn"></button>
       </div>
-      <div class="tp-cf-pager">
-        <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
-        <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
-        <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+      <div class="tp-cf-bottom-actions">
+        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-append-more-btn">+ Mehr</button>
+        <div class="tp-cf-pager">
+          <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
+          <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
+          <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+        </div>
       </div>
     `;
     bar.querySelector('#tp-cf-show-more-btn')?.addEventListener('click', () => {
@@ -418,6 +471,17 @@ function renderLoadMoreBar(progress = null) {
     bar.querySelector('#tp-cf-show-all-btn')?.addEventListener('click', () => {
       renderWindowSize = Math.max(renderWindowSize, currentSnapshot?.items?.length || CUSTOM_FEED_RENDER_WINDOW);
       triggerProcessListings();
+    });
+    bar.querySelector('#tp-cf-append-more-btn')?.addEventListener('click', () => {
+      if (isCustomFeedFetching()) {
+        if (activeFetchKind === 'append') {
+          cancelCustomFeedFetch();
+          renderCustomFeedHeader();
+          showToast('Feed-Aktualisierung abgebrochen');
+        }
+        return;
+      }
+      triggerCustomFeedLoadMore();
     });
     bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
       if (isCustomFeedFetching()) return;
@@ -490,6 +554,19 @@ function renderLoadMoreBar(progress = null) {
       ippEl.hidden = true;
     }
   }
+  const hasMorePool = hasMoreCustomFeedPages(currentSnapshot, active);
+  const appendBtn = bar.querySelector('#tp-cf-append-more-btn');
+  if (appendBtn) {
+    const isAppendFetching = fetching && activeFetchKind === 'append';
+    const appendLabel = isAppendFetching
+      ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+      : '+ Mehr';
+    if (appendBtn.textContent !== appendLabel) appendBtn.textContent = appendLabel;
+    appendBtn.disabled = isAppendFetching ? false : (fetching || !hasMorePool);
+    appendBtn.title = isAppendFetching
+      ? 'Laufenden Abruf abbrechen'
+      : (hasMorePool ? 'Weitere Deals direkt an diesen Feed anhängen' : 'Alle verfügbaren Deals geladen');
+  }
   const prevBottomBtn = bar.querySelector('#tp-cf-prev-bottom-btn');
   if (prevBottomBtn) {
     prevBottomBtn.disabled = fetching || pageIdx <= 0;
@@ -502,11 +579,12 @@ function renderLoadMoreBar(progress = null) {
   }
   const nextBottomBtn = bar.querySelector('#tp-cf-next-bottom-btn');
   if (nextBottomBtn) {
-    const label = fetching
+    const isPageFetching = fetching && (activeFetchKind === 'page' || activeFetchKind === 'refresh' || !activeFetchKind);
+    const label = isPageFetching
       ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
       : 'Weiter ▶';
     if (nextBottomBtn.textContent !== label) nextBottomBtn.textContent = label;
-    nextBottomBtn.disabled = !fetching && !hasNext;
+    nextBottomBtn.disabled = isPageFetching ? false : (fetching || !hasNext);
     nextBottomBtn.title = hasNext
       ? `Nächste Feed-Seite (${pageNum + 1}) laden`
       : 'Alle verfügbaren Seiten geladen';
@@ -631,6 +709,7 @@ export function renderCustomFeedHeader(progress = null, opts = null) {
     }
   }
   renderLoadMoreBar(progress);
+  syncCategoryMoreButtons(progress);
 }
 
 export function renderSnapshotIntoFeedList(snapshot) {
@@ -703,12 +782,85 @@ async function loadActiveProfileSnapshot() {
   }
 }
 
+function applyAppendedSnapshot(snapshot, { addedCount = 0, expandCategoryId = null } = {}) {
+  if (typeof document === 'undefined' || !snapshot) return;
+  const listWrap = document.getElementById(FEED_LIST_ID);
+  const row = listWrap?.querySelector('.row') || listWrap;
+  if (!row) return;
+
+  currentSnapshot = snapshot;
+  if (expandCategoryId) {
+    setCategoryGroupCollapsed(expandCategoryId, false);
+  }
+
+  const items = Array.isArray(snapshot.items) ? snapshot.items : [];
+  const itemByPid = new Map(items.map(it => [String(it.pid), it]));
+
+  // Sync sources/double-hit markers on any already-mounted cards.
+  const existingDomCards = getProductCards(row);
+  const existingPids = new Set();
+  for (const card of existingDomCards) {
+    const pid = getCardProductId(card);
+    if (!pid) continue;
+    const pidStr = String(pid);
+    existingPids.add(pidStr);
+    if (!mountedNodesByPid.has(pidStr)) mountedNodesByPid.set(pidStr, card);
+    const it = itemByPid.get(pidStr);
+    if (it) {
+      card.dataset.tpFeedSources = (it.sources || []).join(',');
+      if (it.isDoubleHit) card.dataset.tpFeedDoubleHit = '1';
+    }
+  }
+
+  if (items.length > CUSTOM_FEED_RENDER_WINDOW) {
+    const evalRes = evaluateFeedPool(items, {
+      useShipping: isShippingPriceActive(),
+      termsList: parseNegativeTerms(),
+      minOffers: CONFIG.MIN_OFFERS
+    });
+    if (expandCategoryId) {
+      let lastCatIdx = -1;
+      for (let i = 0; i < evalRes.visibleEntries.length; i++) {
+        const cat = resolveCardCategory(evalRes.visibleEntries[i].item?.dataLink || '');
+        if (cat.rootId === expandCategoryId) lastCatIdx = i;
+      }
+      if (lastCatIdx >= renderWindowSize) {
+        renderWindowSize = lastCatIdx + 1;
+      }
+    } else if (addedCount > 0 && evalRes.visibleEntries.length > renderWindowSize) {
+      renderWindowSize = Math.min(evalRes.visibleEntries.length, renderWindowSize + addedCount);
+    }
+    triggerProcessListings();
+    return;
+  }
+
+  const missing = items.filter(it => it?.pid && !existingPids.has(String(it.pid)));
+  if (missing.length > 0) {
+    const parsedMap = parseWindowItemsIntoNodes(missing, snapshot?.sanitized === true);
+    if (parsedMap.size > 0) {
+      const frag = document.createDocumentFragment();
+      for (const it of missing) {
+        const node = parsedMap.get(String(it.pid));
+        if (node) {
+          mountedNodesByPid.set(String(it.pid), node);
+          frag.appendChild(node);
+        }
+      }
+      runWithDomMutationLock(() => row.appendChild(frag));
+    }
+  }
+  triggerProcessListings();
+}
+
 export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch } = {}) {
   if (isCustomFeedFetching()) {
     showToast('Feed wird bereits aktualisiert');
     return null;
   }
   const active = getActiveFeedProfile();
+  activeFetchKind = 'refresh';
+  activeFetchCatId = null;
+  lastFetchProgress = null;
   onStart?.();
   renderCustomFeedHeader();
   showToast(`🔄 Lade „${active.name}“…`);
@@ -718,11 +870,15 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
     const res = await refreshCustomFeed(active, {
       customFetch,
       onProgress: prog => {
+        lastFetchProgress = prog;
         renderCustomFeedHeader(prog);
         onProgress?.(prog);
       }
     });
     if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
     renderSnapshotIntoFeedList(res.snapshot);
     syncedHeader = true;
     const { freshCount, droppedCount } = res.sightingsSummary;
@@ -737,6 +893,9 @@ export async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, cus
     }
     return null;
   } finally {
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
     if (!syncedHeader) renderCustomFeedHeader();
     onEnd?.();
   }
@@ -758,6 +917,9 @@ export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, o
     showToast('Alle verfügbaren Seiten bereits geladen');
     return null;
   }
+  activeFetchKind = 'page';
+  activeFetchCatId = null;
+  lastFetchProgress = null;
   onStart?.();
   renderCustomFeedHeader();
 
@@ -766,11 +928,15 @@ export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, o
     const res = await loadCustomFeedPage(active, pageIdx, currentSnapshot, {
       customFetch,
       onProgress: prog => {
+        lastFetchProgress = prog;
         renderCustomFeedHeader(prog);
         onProgress?.(prog);
       }
     });
     if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
     renderSnapshotIntoFeedList(res.snapshot);
     syncedHeader = true;
     if (scrollTop && typeof document !== 'undefined') {
@@ -791,6 +957,132 @@ export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, o
     }
     return null;
   } finally {
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
+    if (!syncedHeader) renderCustomFeedHeader();
+    onEnd?.();
+  }
+}
+
+export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, customFetch } = {}) {
+  if (isCustomFeedFetching()) {
+    showToast('Feed wird bereits aktualisiert');
+    return null;
+  }
+  if (!currentSnapshot?.items?.length) {
+    return triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch });
+  }
+  const active = getActiveFeedProfile();
+  if (!hasMoreCustomFeedPages(currentSnapshot, active)) {
+    showToast('Alle verfügbaren Deals bereits geladen');
+    return null;
+  }
+  activeFetchKind = 'append';
+  activeFetchCatId = null;
+  lastFetchProgress = null;
+  onStart?.();
+  renderCustomFeedHeader();
+
+  let syncedHeader = false;
+  try {
+    const res = await loadMoreCustomFeed(active, currentSnapshot, {
+      customFetch,
+      onProgress: prog => {
+        lastFetchProgress = prog;
+        renderCustomFeedHeader(prog);
+        onProgress?.(prog);
+      }
+    });
+    if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
+    applyAppendedSnapshot(res.snapshot, { addedCount: res.addedCount });
+    syncedHeader = true;
+    if (res.addedCount > 0) {
+      showToast(`✨ +${res.addedCount} Deals geladen (${res.snapshot.items.length} gesamt)`);
+    } else if (res.exhausted) {
+      showToast('Alle verfügbaren Deals erreicht');
+    } else {
+      showToast('Keine neuen Deals in diesem Abschnitt (weitere verfügbar)');
+    }
+    return res;
+  } catch (err) {
+    if (!err?.cancelled) {
+      showToast(`Nachladen fehlgeschlagen (${err?.message || 'Fehler'})`);
+    }
+    return null;
+  } finally {
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
+    if (!syncedHeader) renderCustomFeedHeader();
+    onEnd?.();
+  }
+}
+
+export async function triggerCustomFeedCategoryMore(rootId, rootTitle = '', { onStart, onProgress, onEnd, customFetch } = {}) {
+  const catId = normalizeCatId(rootId);
+  if (!catId || !currentSnapshot?.items?.length) return null;
+  if (isCustomFeedFetching()) {
+    if (activeFetchKind === 'category' && activeFetchCatId === catId) {
+      cancelCustomFeedFetch();
+      renderCustomFeedHeader();
+      showToast('Kategorie-Abruf abgebrochen');
+      return null;
+    }
+    showToast('Feed wird bereits aktualisiert');
+    return null;
+  }
+  const active = getActiveFeedProfile();
+  const label = rootTitle || catId;
+  if (!hasMoreCategoryPages(currentSnapshot, active, catId)) {
+    showToast(`Alle Deals in „${label}“ bereits geladen`);
+    return null;
+  }
+  activeFetchKind = 'category';
+  activeFetchCatId = catId;
+  lastFetchProgress = null;
+  onStart?.();
+  renderCustomFeedHeader();
+
+  let syncedHeader = false;
+  try {
+    const res = await loadMoreCustomFeedCategory(active, catId, currentSnapshot, {
+      customFetch,
+      onProgress: prog => {
+        lastFetchProgress = prog;
+        renderCustomFeedHeader(prog);
+        onProgress?.(prog);
+      }
+    });
+    if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
+    applyAppendedSnapshot(res.snapshot, {
+      addedCount: res.addedCount,
+      expandCategoryId: res.addedCount > 0 ? catId : null
+    });
+    syncedHeader = true;
+    if (res.addedCount > 0) {
+      showToast(`✨ +${res.addedCount} Deals in „${label}“`);
+    } else if (res.exhausted) {
+      showToast(`Alle Deals in „${label}“ geladen`);
+    } else {
+      showToast(`Keine neuen Deals in „${label}“ (weitere verfügbar)`);
+    }
+    return res;
+  } catch (err) {
+    if (!err?.cancelled) {
+      showToast(`Kategorie-Abruf fehlgeschlagen (${err?.message || 'Fehler'})`);
+    }
+    return null;
+  } finally {
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
     if (!syncedHeader) renderCustomFeedHeader();
     onEnd?.();
   }
@@ -876,7 +1168,9 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
       if (now - lastBatchPromoteAt < 1500) return;
       lastBatchPromoteAt = now;
       triggerProcessListings();
-    }
+    },
+    getCategoryMoreState: rootId => getCategoryMoreState(rootId),
+    loadMoreCategory: (rootId, rootTitle) => triggerCustomFeedCategoryMore(rootId, rootTitle)
   });
 
   setSightingsChangeListener(() => {
@@ -897,6 +1191,9 @@ export function unmountCustomFeedView() {
   closeCustomFeedConfig();
   currentSnapshot = null;
   lastPoolEval = null;
+  activeFetchKind = null;
+  activeFetchCatId = null;
+  lastFetchProgress = null;
   mountedNodesByPid.clear();
   renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
   snapshotLoadSeq++;

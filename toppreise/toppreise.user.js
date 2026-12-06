@@ -407,10 +407,10 @@ const STYLES_CARDS = `
     width: 100% !important;
     display: flex !important;
     align-items: center !important;
-    justify-content: flex-start !important;
+    justify-content: space-between !important;
     gap: 8px !important;
     margin: 12px 0 6px 0 !important;
-    padding: 7px 12px !important;
+    padding: 0 !important;
     border-radius: var(--tp-r-md, 8px) !important;
     border: 1px solid var(--tp-line) !important;
     background: var(--tp-tint) !important;
@@ -424,9 +424,56 @@ const STYLES_CARDS = `
     background: var(--tp-tint-hover) !important;
     border-color: var(--tp-line-soft) !important;
   }
+  .tp-cat-group-toggle {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 7px 12px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: inherit !important;
+    font: inherit !important;
+    text-align: left !important;
+    cursor: pointer !important;
+  }
+  .tp-cat-group-toggle:focus-visible,
+  .tp-cat-group-more:focus-visible,
   .tp-cat-group-header:focus-visible {
     outline: 2px solid var(--tp-focus, #3b82f6) !important;
-    outline-offset: 2px !important;
+    outline-offset: -2px !important;
+  }
+  .tp-cat-group-more {
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 24px !important;
+    padding: 0 9px !important;
+    margin-right: 6px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--tp-line-soft) !important;
+    background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
+    color: var(--tp-acc-txt) !important;
+    font: 700 11px/1 var(--tp-font, system-ui, sans-serif) !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+  }
+  .tp-cat-group-more:hover:not(:disabled) {
+    background: var(--tp-acc, #10b981) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+  }
+  .tp-cat-group-more.tp-cat-more-loading {
+    color: var(--tp-warn-txt) !important;
+    border-color: rgba(245, 158, 11, 0.45) !important;
+  }
+  .tp-cat-group-more:disabled {
+    opacity: 0.5 !important;
+    cursor: default !important;
+    pointer-events: none !important;
   }
   .tp-cat-group-header.tp-cat-group-collapsed {
     opacity: 0.78 !important;
@@ -4081,6 +4128,12 @@ const STYLES_CUSTOM_FEED = `
   .tp-cf-window-actions[hidden] {
     display: none !important;
   }
+  .tp-cf-bottom-actions {
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
   .tp-cf-pager {
     display: inline-flex !important;
     align-items: center !important;
@@ -6041,6 +6094,48 @@ const SHADOW_MODAL_STYLES = `
   }
 
   /**
+   * Resolves the server-side cpsids + client-side excludedSubcatSlugs for an
+   * on-demand single-category fetch (e.g. clicking "+ Mehr" on a root category header).
+   */
+  function resolveSingleCategoryScope(rootId, profile, { ignoredIds = [], categoryIndex = null } = {}) {
+    const cid = normalizeCatId(rootId);
+    if (!cid) return { cpsids: [], excludedSubcatSlugs: new Set() };
+    const norm = normalizeFeedProfile(profile);
+
+    if (norm.categoryMode === 'custom') {
+      if (norm.includeCatIds.length > 0 && !norm.includeCatIds.includes(cid) && categoryIndex?.byId) {
+        const matchingSubs = norm.includeCatIds.filter(incId => {
+          let curr = categoryIndex.byId.get(incId) || categoryIndex.byId.get(incId.slice(1));
+          let depth = 0;
+          while (curr && curr.parentID && curr.parentID !== 'root' && curr.parentID !== 'start' && depth++ < 20) {
+            const pNorm = normalizeCatId(curr.parentID);
+            if (pNorm === cid) return true;
+            curr = categoryIndex.byId.get(curr.parentID) || categoryIndex.byId.get(pNorm) || categoryIndex.byId.get(pNorm.slice(1));
+          }
+          return false;
+        });
+        if (matchingSubs.length > 0) {
+          return { cpsids: matchingSubs, excludedSubcatSlugs: new Set() };
+        }
+      }
+      return { cpsids: [cid], excludedSubcatSlugs: new Set() };
+    }
+
+    const ignoredWithoutRoot = (ignoredIds || [])
+      .map(normalizeCatId)
+      .filter(id => id && id !== cid);
+    const res = resolveFeedCategories(norm, {
+      allRootIds: [cid],
+      ignoredIds: ignoredWithoutRoot,
+      categoryIndex
+    });
+    return {
+      cpsids: res.cpsids.length > 0 ? res.cpsids : [cid],
+      excludedSubcatSlugs: res.excludedSubcatSlugs
+    };
+  }
+
+  /**
    * Builds Toppreise /produktsuche URL with exact %2b delimiter in sfh=.
    * IMPORTANT: Never pass sfh through URLSearchParams.set() — Toppreise rejects %252b.
    */
@@ -6107,7 +6202,14 @@ const SHADOW_MODAL_STYLES = `
 
   function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.toppreise.ch', opts = {}) {
     const norm = normalizeFeedProfile(profile);
-    const { cpsids, excludedSubcatSlugs } = resolveFeedCategories(norm, categoryCtx);
+    const hasCpsidsOverride = Array.isArray(opts?.cpsidsOverride);
+    const resolved = hasCpsidsOverride
+      ? {
+          cpsids: Array.from(new Set(opts.cpsidsOverride.map(normalizeCatId).filter(Boolean))),
+          excludedSubcatSlugs: opts?.excludedSubcatSlugsOverride instanceof Set ? opts.excludedSubcatSlugsOverride : new Set()
+        }
+      : resolveFeedCategories(norm, categoryCtx);
+    const { cpsids, excludedSubcatSlugs } = resolved;
     const startPageByRating = opts?.startPageByRating || {};
     const startOffsetByRating = opts?.startOffsetByRating || {};
     const skipRatings = opts?.skipRatings instanceof Set
@@ -15106,6 +15208,16 @@ const SHADOW_MODAL_STYLES = `
     return true;
   }
 
+  function setCategoryGroupCollapsed(rootId, collapsed) {
+    if (!rootId) return false;
+    if (collapsed) {
+      collapsedCatGroups.add(rootId);
+      return true;
+    }
+    collapsedCatGroups.delete(rootId);
+    return false;
+  }
+
   function resetCollapsedCategoryGroups() {
     collapsedCatGroups.clear();
   }
@@ -15420,6 +15532,7 @@ const SHADOW_MODAL_STYLES = `
         }
 
         const trailingAnchor = primaryRow.querySelector?.('.Plugin_ProductOfferSeparator, .Plugin_Offer') || null;
+        const poolProvider = getFeedPoolProvider();
         const orderedNodes = [];
         let orderCursor = -10000;
 
@@ -15427,11 +15540,15 @@ const SHADOW_MODAL_STYLES = `
           const isCollapsed = collapsedCatGroups.has(grp.rootId);
           let hdr = existingHeaders.get(grp.rootId);
           if (!hdr && typeof document !== 'undefined' && typeof document.createElement === 'function') {
-            hdr = document.createElement('button');
-            hdr.type = 'button';
+            hdr = document.createElement('div');
             hdr.className = 'tp-cat-group-header';
             hdr.setAttribute?.('data-tp-cat-root', grp.rootId);
-            hdr.addEventListener?.('click', () => {
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'tp-cat-group-toggle';
+            hdr.appendChild(toggleBtn);
+            hdr.addEventListener?.('click', e => {
+              if (e?.target?.closest?.('.tp-cat-group-more')) return;
               toggleCategoryGroupCollapsed(grp.rootId);
               triggerProcessListings();
             });
@@ -15440,9 +15557,52 @@ const SHADOW_MODAL_STYLES = `
             const chev = isCollapsed ? '▸' : '▾';
             const topPctStr = grp.bestBadgePct > 0 ? ` · top -${Math.round(grp.bestBadgePct)}%` : '';
             const nextText = `${chev} ${grp.rootTitle} (${grp.visibleCount})${topPctStr}`;
-            if (hdr.textContent !== nextText) hdr.textContent = nextText;
+            let toggleBtn = hdr.querySelector?.('.tp-cat-group-toggle');
+            if (!toggleBtn && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+              toggleBtn = document.createElement('button');
+              toggleBtn.type = 'button';
+              toggleBtn.className = 'tp-cat-group-toggle';
+              hdr.textContent = '';
+              hdr.appendChild(toggleBtn);
+            }
+            if (toggleBtn) {
+              if (toggleBtn.textContent !== nextText) toggleBtn.textContent = nextText;
+              toggleBtn.setAttribute?.('aria-expanded', String(!isCollapsed));
+            } else if (hdr.textContent !== nextText) {
+              hdr.textContent = nextText;
+            }
             hdr.setAttribute?.('aria-expanded', String(!isCollapsed));
             hdr.classList?.toggle?.('tp-cat-group-collapsed', isCollapsed);
+
+            const moreState = poolProvider?.getCategoryMoreState?.(grp.rootId) || null;
+            let moreBtn = hdr.querySelector?.('.tp-cat-group-more');
+            if (moreState?.available && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+              if (!moreBtn) {
+                moreBtn = document.createElement('button');
+                moreBtn.type = 'button';
+                moreBtn.className = 'tp-cat-group-more';
+                moreBtn.setAttribute?.('data-tp-cat-more', grp.rootId);
+                moreBtn.addEventListener?.('click', e => {
+                  e?.stopPropagation?.();
+                  getFeedPoolProvider()?.loadMoreCategory?.(grp.rootId, grp.rootTitle);
+                });
+                hdr.appendChild(moreBtn);
+              }
+              const moreLabel = moreState.loading
+                ? (moreState.progress ? `⏳ ${moreState.progress.step}/${moreState.progress.totalSteps}` : '⏳ …')
+                : (moreState.exhausted ? '✓ Alle' : '+ Mehr');
+              if (moreBtn.textContent !== moreLabel) moreBtn.textContent = moreLabel;
+              moreBtn.disabled = moreState.loading ? false : Boolean(moreState.exhausted || moreState.busy);
+              moreBtn.classList?.toggle?.('tp-cat-more-loading', Boolean(moreState.loading));
+              moreBtn.title = moreState.loading
+                ? 'Kategorie-Abruf abbrechen'
+                : (moreState.exhausted
+                  ? `Alle verfügbaren Deals in „${grp.rootTitle}“ geladen`
+                  : `Weitere Deals aus „${grp.rootTitle}“ laden`);
+            } else if (moreBtn) {
+              moreBtn.remove();
+            }
+
             if (hdr.parentElement !== primaryRow) {
               primaryRow.insertBefore(hdr, trailingAnchor);
             }
@@ -16242,6 +16402,18 @@ const SHADOW_MODAL_STYLES = `
     return hasMoreCustomFeedPages(snapshot, norm);
   }
 
+  function hasMoreCategoryPages(snapshot, profile, rootId) {
+    const catId = normalizeCatId(rootId);
+    if (!catId || !snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return false;
+    const norm = normalizeFeedProfile(profile);
+    const catState = snapshot.catCursors?.[catId];
+    if (!catState || typeof catState !== 'object') return true;
+    if (catState.exhausted === true) return false;
+    const cursors = catState.cursorByRating;
+    if (!cursors || typeof cursors !== 'object') return true;
+    return norm.ratings.some(r => !cursors[r]?.exhausted);
+  }
+
   async function executeFeedFetchSteps({
     plan,
     profile,
@@ -16661,6 +16833,338 @@ const SHADOW_MODAL_STYLES = `
       const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
       logActivity('info', 'custom-feed', `Feed-Seite ${pageIdx + 1} geladen: ${pageItems.length} Deals`);
       return { snapshot, sightingsSummary, fromCache: false, exhausted };
+    } finally {
+      fetchingFlag = false;
+      activeFetchController = null;
+    }
+  }
+
+  function buildRatingStateFromCursors(profile, prevCursors, fallbackPageSize, { defaultNextPage = 0 } = {}) {
+    const ratingState = new Map();
+    const startPageByRating = {};
+    const startOffsetByRating = {};
+    const skipRatings = new Set();
+
+    for (const rating of profile.ratings) {
+      const prev = prevCursors?.[rating];
+      let st;
+      if (prev && typeof prev === 'object') {
+        const hasOffsetCursor = Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
+        const ps = Number(prev.pageSize) > 0 ? Number(prev.pageSize) : fallbackPageSize;
+        const nextPage = hasOffsetCursor ? (Number(prev.nextPage) || 1) : (Number(prev.nextPage) || defaultNextPage);
+        const nextOffset = hasOffsetCursor ? Number(prev.nextOffset) : nextPage * ps;
+        st = {
+          nextPage,
+          nextOffset,
+          pageSize: ps,
+          page0Count: Number(prev.page0Count) || 0,
+          hits: Number(prev.hits) || 0,
+          fetchedRaw: Number(prev.fetchedRaw) || 0,
+          exhausted: Boolean(prev.exhausted)
+        };
+      } else {
+        st = {
+          nextPage: defaultNextPage,
+          nextOffset: defaultNextPage * fallbackPageSize,
+          pageSize: fallbackPageSize,
+          page0Count: 0,
+          hits: 0,
+          fetchedRaw: 0,
+          exhausted: false
+        };
+      }
+      ratingState.set(rating, st);
+      startPageByRating[rating] = st.nextPage;
+      startOffsetByRating[rating] = st.nextOffset;
+      if (st.exhausted) skipRatings.add(rating);
+    }
+
+    return { ratingState, startPageByRating, startOffsetByRating, skipRatings };
+  }
+
+  function mergeSnapshotItems(existingItems, incomingItems, skipPids = null) {
+    const mergedItems = [];
+    const byPid = new Map();
+    for (const item of existingItems || []) {
+      const pid = item?.pid ? String(item.pid) : '';
+      if (!pid || byPid.has(pid)) continue;
+      const copy = {
+        ...item,
+        pid,
+        sources: Array.isArray(item.sources) ? [...item.sources] : []
+      };
+      byPid.set(pid, copy);
+      mergedItems.push(copy);
+    }
+    const addedItems = [];
+    for (const item of incomingItems || []) {
+      const pid = item?.pid ? String(item.pid) : '';
+      if (!pid) continue;
+      const existing = byPid.get(pid);
+      if (existing) {
+        for (const s of item.sources || []) {
+          if (s && !existing.sources.includes(s)) existing.sources.push(s);
+        }
+        existing.isDoubleHit = existing.sources.includes('2') && existing.sources.includes('4');
+        continue;
+      }
+      if (skipPids?.has(pid)) continue;
+      const copy = {
+        ...item,
+        pid,
+        sources: Array.isArray(item.sources) ? [...item.sources] : [],
+        isDoubleHit: Boolean(item.isDoubleHit || (Array.isArray(item.sources) && item.sources.includes('2') && item.sources.includes('4')))
+      };
+      byPid.set(pid, copy);
+      mergedItems.push(copy);
+      addedItems.push(copy);
+    }
+    return { mergedItems, addedItems };
+  }
+
+  async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+    if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
+    const profile = normalizeFeedProfile(rawProfile);
+    if (!existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
+      const res = await refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
+      return {
+        ...res,
+        addedCount: res.snapshot.items.length,
+        exhausted: !hasMoreCustomFeedPages(res.snapshot, profile)
+      };
+    }
+
+    if (!getCachedCategoryTree()) {
+      try { await loadNativeCategoryTree(); } catch {}
+    }
+    const rootCatalog = getRootCategoryCatalog();
+    const ignoredSnap = getIgnoredCatsSnapshot();
+    const categoryIndex = getCachedCategoryTree();
+    const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+    const fallbackPageSize = Object.values(existingSnapshot.cursorByRating || {}).find(c => c?.pageSize > 0)?.pageSize
+      || Number(existingSnapshot?.pageSize)
+      || detectDomPageSize();
+
+    const { ratingState, startPageByRating, startOffsetByRating, skipRatings } = buildRatingStateFromCursors(
+      profile,
+      existingSnapshot.cursorByRating || {},
+      fallbackPageSize,
+      { defaultNextPage: 1 }
+    );
+
+    if (skipRatings.size >= profile.ratings.length) {
+      return {
+        snapshot: existingSnapshot,
+        addedCount: 0,
+        sightingsSummary: { freshCount: 0, droppedCount: 0 },
+        exhausted: true
+      };
+    }
+
+    const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
+      allRootIds: rootCatalog.map(c => c.id),
+      ignoredIds: ignoredSnap?.ids || [],
+      categoryIndex
+    }, baseOrigin, {
+      startPageByRating,
+      startOffsetByRating,
+      skipRatings,
+      pageSize: fallbackPageSize,
+      pagesOverride: 1
+    });
+
+    fetchingFlag = true;
+    activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const signal = activeFetchController?.signal ?? null;
+
+    try {
+      const newBatches = await executeFeedFetchSteps({
+        plan,
+        profile,
+        cpsids,
+        baseOrigin,
+        excludedSubcatSlugs,
+        ratingState,
+        onProgress,
+        customFetch,
+        pacingMs,
+        signal
+      });
+
+      const freshItems = mergeFetchedCards(newBatches);
+      const pageIdx = Number(existingSnapshot.feedPage) || 0;
+      const seenEarlier = new Set();
+      const earlierPages = sessionPageCache.get(profile.id);
+      if (earlierPages && earlierPages.size > 0 && pageIdx > 0) {
+        for (const [k, snap] of earlierPages.entries()) {
+          if (k < pageIdx && Array.isArray(snap?.items)) {
+            for (const it of snap.items) {
+              if (it?.pid) seenEarlier.add(String(it.pid));
+            }
+          }
+        }
+      }
+
+      const { mergedItems, addedItems } = mergeSnapshotItems(existingSnapshot.items, freshItems, seenEarlier);
+      const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+      const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || fallbackPageSize;
+
+      const priceBasis = isShippingPriceActive() ? 's' : 'p';
+      const sightingsSummary = addedItems.length > 0
+        ? recordFeedSightings(
+            addedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+            Date.now(),
+            priceBasis
+          )
+        : { freshCount: 0, droppedCount: 0 };
+
+      const nowTs = Date.now();
+      const snapshot = {
+        ...existingSnapshot,
+        profileId: profile.id,
+        feedPage: pageIdx,
+        feedGen: existingSnapshot.feedGen || existingSnapshot.updatedAt || nowTs,
+        updatedAt: nowTs,
+        items: mergedItems,
+        totalHits: totalHits || existingSnapshot.totalHits || 0,
+        pageSize: effectivePageSize,
+        cursorByRating,
+        sanitized: true
+      };
+      setCachedFeedPage(profile.id, pageIdx, snapshot);
+      await saveCustomFeedSnapshot(snapshot);
+      const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
+      logActivity('info', 'custom-feed', `Feed erweitert: +${addedItems.length} Deals (gesamt ${mergedItems.length})`);
+      return { snapshot, addedCount: addedItems.length, sightingsSummary, exhausted };
+    } finally {
+      fetchingFlag = false;
+      activeFetchController = null;
+    }
+  }
+
+  async function loadMoreCustomFeedCategory(rawProfile, rootId, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+    if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
+    const profile = normalizeFeedProfile(rawProfile);
+    const catId = normalizeCatId(rootId);
+    if (!catId || !existingSnapshot || !Array.isArray(existingSnapshot.items)) {
+      return {
+        snapshot: existingSnapshot,
+        rootId: catId,
+        addedCount: 0,
+        sightingsSummary: { freshCount: 0, droppedCount: 0 },
+        exhausted: true
+      };
+    }
+
+    if (!getCachedCategoryTree()) {
+      try { await loadNativeCategoryTree(); } catch {}
+    }
+    const ignoredSnap = getIgnoredCatsSnapshot();
+    const categoryIndex = getCachedCategoryTree();
+    const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+
+    const prevCatState = existingSnapshot.catCursors?.[catId] || null;
+    const fallbackPageSize = Object.values(prevCatState?.cursorByRating || {}).find(c => c?.pageSize > 0)?.pageSize
+      || Number(existingSnapshot?.pageSize)
+      || detectDomPageSize();
+
+    const { ratingState, startPageByRating, startOffsetByRating, skipRatings } = buildRatingStateFromCursors(
+      profile,
+      prevCatState?.cursorByRating || {},
+      fallbackPageSize,
+      { defaultNextPage: 0 }
+    );
+
+    if (skipRatings.size >= profile.ratings.length) {
+      return {
+        snapshot: existingSnapshot,
+        rootId: catId,
+        addedCount: 0,
+        sightingsSummary: { freshCount: 0, droppedCount: 0 },
+        exhausted: true
+      };
+    }
+
+    const scope = resolveSingleCategoryScope(catId, profile, {
+      ignoredIds: ignoredSnap?.ids || [],
+      categoryIndex
+    });
+    if (!scope.cpsids.length) {
+      return {
+        snapshot: existingSnapshot,
+        rootId: catId,
+        addedCount: 0,
+        sightingsSummary: { freshCount: 0, droppedCount: 0 },
+        exhausted: true
+      };
+    }
+
+    const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {}, baseOrigin, {
+      cpsidsOverride: scope.cpsids,
+      excludedSubcatSlugsOverride: scope.excludedSubcatSlugs,
+      startPageByRating,
+      startOffsetByRating,
+      skipRatings,
+      pageSize: fallbackPageSize,
+      pagesOverride: 1
+    });
+
+    fetchingFlag = true;
+    activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const signal = activeFetchController?.signal ?? null;
+
+    try {
+      const newBatches = await executeFeedFetchSteps({
+        plan,
+        profile,
+        cpsids,
+        baseOrigin,
+        excludedSubcatSlugs,
+        ratingState,
+        onProgress,
+        customFetch,
+        pacingMs,
+        signal
+      });
+
+      const freshItems = mergeFetchedCards(newBatches);
+      const { mergedItems, addedItems } = mergeSnapshotItems(existingSnapshot.items, freshItems);
+      const { cursorByRating: catCursorByRating, totalHits: catTotalHits } = serializeCursorState(ratingState);
+      const catExhausted = !profile.ratings.some(r => !catCursorByRating[r]?.exhausted);
+
+      const priceBasis = isShippingPriceActive() ? 's' : 'p';
+      const sightingsSummary = addedItems.length > 0
+        ? recordFeedSightings(
+            addedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+            Date.now(),
+            priceBasis
+          )
+        : { freshCount: 0, droppedCount: 0 };
+
+      const pageIdx = Number(existingSnapshot.feedPage) || 0;
+      const nowTs = Date.now();
+      const nextCatCursors = {
+        ...(existingSnapshot.catCursors || {}),
+        [catId]: {
+          cursorByRating: catCursorByRating,
+          hits: catTotalHits || prevCatState?.hits || 0,
+          exhausted: catExhausted
+        }
+      };
+      const snapshot = {
+        ...existingSnapshot,
+        profileId: profile.id,
+        feedPage: pageIdx,
+        feedGen: existingSnapshot.feedGen || existingSnapshot.updatedAt || nowTs,
+        updatedAt: nowTs,
+        items: mergedItems,
+        catCursors: nextCatCursors,
+        sanitized: true
+      };
+      setCachedFeedPage(profile.id, pageIdx, snapshot);
+      await saveCustomFeedSnapshot(snapshot);
+      logActivity('info', 'custom-feed', `Kategorie ${catId} erweitert: +${addedItems.length} Deals (gesamt ${mergedItems.length})`);
+      return { snapshot, rootId: catId, addedCount: addedItems.length, sightingsSummary, exhausted: catExhausted };
     } finally {
       fetchingFlag = false;
       activeFetchController = null;
@@ -26610,6 +27114,51 @@ const SHADOW_MODAL_STYLES = `
   const mountedNodesByPid = new Map();
   let lastPoolEval = null;
   let lastBatchPromoteAt = 0;
+  let activeFetchKind = null;
+  let activeFetchCatId = null;
+  let lastFetchProgress = null;
+
+  function getCategoryMoreState(rootId, progressOverride = null) {
+    const catId = normalizeCatId(rootId);
+    if (!isCustomFeedPage() || !catId || !Array.isArray(currentSnapshot?.items) || currentSnapshot.items.length === 0) {
+      return { available: false, loading: false, exhausted: false, busy: false, progress: null };
+    }
+    const active = getActiveFeedProfile();
+    const fetching = isCustomFeedFetching();
+    const loading = fetching && activeFetchKind === 'category' && activeFetchCatId === catId;
+    const exhausted = !hasMoreCategoryPages(currentSnapshot, active, catId);
+    return {
+      available: true,
+      loading,
+      exhausted,
+      busy: fetching && !loading,
+      progress: loading ? (progressOverride || lastFetchProgress) : null
+    };
+  }
+
+  function syncCategoryMoreButtons(progress = null) {
+    if (typeof document === 'undefined') return;
+    const listWrap = document.getElementById(FEED_LIST_ID);
+    if (!listWrap) return;
+    for (const btn of listWrap.querySelectorAll('.tp-cat-group-more[data-tp-cat-more]')) {
+      const catId = btn.getAttribute('data-tp-cat-more');
+      const st = getCategoryMoreState(catId, progress);
+      if (!st.available) continue;
+      const label = st.loading
+        ? (st.progress ? `⏳ ${st.progress.step}/${st.progress.totalSteps}` : '⏳ …')
+        : (st.exhausted ? '✓ Alle' : '+ Mehr');
+      if (btn.textContent !== label) btn.textContent = label;
+      btn.disabled = st.loading ? false : Boolean(st.exhausted || st.busy);
+      btn.classList.toggle('tp-cat-more-loading', Boolean(st.loading));
+      if (st.loading) {
+        btn.title = 'Kategorie-Abruf abbrechen';
+      } else if (st.exhausted) {
+        btn.title = 'Alle verfügbaren Deals dieser Kategorie geladen';
+      } else {
+        btn.title = 'Weitere Deals dieser Kategorie laden';
+      }
+    }
+  }
 
   function isWindowedSnapshotActive() {
     return Boolean(
@@ -26969,10 +27518,13 @@ const SHADOW_MODAL_STYLES = `
           <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-show-more-btn"></button>
           <button type="button" class="tp-cf-btn" id="tp-cf-show-all-btn"></button>
         </div>
-        <div class="tp-cf-pager">
-          <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
-          <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
-          <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+        <div class="tp-cf-bottom-actions">
+          <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-append-more-btn">+ Mehr</button>
+          <div class="tp-cf-pager">
+            <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
+            <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
+            <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+          </div>
         </div>
       `;
       bar.querySelector('#tp-cf-show-more-btn')?.addEventListener('click', () => {
@@ -26982,6 +27534,17 @@ const SHADOW_MODAL_STYLES = `
       bar.querySelector('#tp-cf-show-all-btn')?.addEventListener('click', () => {
         renderWindowSize = Math.max(renderWindowSize, currentSnapshot?.items?.length || CUSTOM_FEED_RENDER_WINDOW);
         triggerProcessListings();
+      });
+      bar.querySelector('#tp-cf-append-more-btn')?.addEventListener('click', () => {
+        if (isCustomFeedFetching()) {
+          if (activeFetchKind === 'append') {
+            cancelCustomFeedFetch();
+            renderCustomFeedHeader();
+            showToast('Feed-Aktualisierung abgebrochen');
+          }
+          return;
+        }
+        triggerCustomFeedLoadMore();
       });
       bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
         if (isCustomFeedFetching()) return;
@@ -27054,6 +27617,19 @@ const SHADOW_MODAL_STYLES = `
         ippEl.hidden = true;
       }
     }
+    const hasMorePool = hasMoreCustomFeedPages(currentSnapshot, active);
+    const appendBtn = bar.querySelector('#tp-cf-append-more-btn');
+    if (appendBtn) {
+      const isAppendFetching = fetching && activeFetchKind === 'append';
+      const appendLabel = isAppendFetching
+        ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+        : '+ Mehr';
+      if (appendBtn.textContent !== appendLabel) appendBtn.textContent = appendLabel;
+      appendBtn.disabled = isAppendFetching ? false : (fetching || !hasMorePool);
+      appendBtn.title = isAppendFetching
+        ? 'Laufenden Abruf abbrechen'
+        : (hasMorePool ? 'Weitere Deals direkt an diesen Feed anhängen' : 'Alle verfügbaren Deals geladen');
+    }
     const prevBottomBtn = bar.querySelector('#tp-cf-prev-bottom-btn');
     if (prevBottomBtn) {
       prevBottomBtn.disabled = fetching || pageIdx <= 0;
@@ -27066,11 +27642,12 @@ const SHADOW_MODAL_STYLES = `
     }
     const nextBottomBtn = bar.querySelector('#tp-cf-next-bottom-btn');
     if (nextBottomBtn) {
-      const label = fetching
+      const isPageFetching = fetching && (activeFetchKind === 'page' || activeFetchKind === 'refresh' || !activeFetchKind);
+      const label = isPageFetching
         ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
         : 'Weiter ▶';
       if (nextBottomBtn.textContent !== label) nextBottomBtn.textContent = label;
-      nextBottomBtn.disabled = !fetching && !hasNext;
+      nextBottomBtn.disabled = isPageFetching ? false : (fetching || !hasNext);
       nextBottomBtn.title = hasNext
         ? `Nächste Feed-Seite (${pageNum + 1}) laden`
         : 'Alle verfügbaren Seiten geladen';
@@ -27195,6 +27772,7 @@ const SHADOW_MODAL_STYLES = `
       }
     }
     renderLoadMoreBar(progress);
+    syncCategoryMoreButtons(progress);
   }
 
   function renderSnapshotIntoFeedList(snapshot) {
@@ -27267,12 +27845,85 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
+  function applyAppendedSnapshot(snapshot, { addedCount = 0, expandCategoryId = null } = {}) {
+    if (typeof document === 'undefined' || !snapshot) return;
+    const listWrap = document.getElementById(FEED_LIST_ID);
+    const row = listWrap?.querySelector('.row') || listWrap;
+    if (!row) return;
+
+    currentSnapshot = snapshot;
+    if (expandCategoryId) {
+      setCategoryGroupCollapsed(expandCategoryId, false);
+    }
+
+    const items = Array.isArray(snapshot.items) ? snapshot.items : [];
+    const itemByPid = new Map(items.map(it => [String(it.pid), it]));
+
+    // Sync sources/double-hit markers on any already-mounted cards.
+    const existingDomCards = getProductCards(row);
+    const existingPids = new Set();
+    for (const card of existingDomCards) {
+      const pid = getCardProductId(card);
+      if (!pid) continue;
+      const pidStr = String(pid);
+      existingPids.add(pidStr);
+      if (!mountedNodesByPid.has(pidStr)) mountedNodesByPid.set(pidStr, card);
+      const it = itemByPid.get(pidStr);
+      if (it) {
+        card.dataset.tpFeedSources = (it.sources || []).join(',');
+        if (it.isDoubleHit) card.dataset.tpFeedDoubleHit = '1';
+      }
+    }
+
+    if (items.length > CUSTOM_FEED_RENDER_WINDOW) {
+      const evalRes = evaluateFeedPool(items, {
+        useShipping: isShippingPriceActive(),
+        termsList: parseNegativeTerms(),
+        minOffers: CONFIG.MIN_OFFERS
+      });
+      if (expandCategoryId) {
+        let lastCatIdx = -1;
+        for (let i = 0; i < evalRes.visibleEntries.length; i++) {
+          const cat = resolveCardCategory(evalRes.visibleEntries[i].item?.dataLink || '');
+          if (cat.rootId === expandCategoryId) lastCatIdx = i;
+        }
+        if (lastCatIdx >= renderWindowSize) {
+          renderWindowSize = lastCatIdx + 1;
+        }
+      } else if (addedCount > 0 && evalRes.visibleEntries.length > renderWindowSize) {
+        renderWindowSize = Math.min(evalRes.visibleEntries.length, renderWindowSize + addedCount);
+      }
+      triggerProcessListings();
+      return;
+    }
+
+    const missing = items.filter(it => it?.pid && !existingPids.has(String(it.pid)));
+    if (missing.length > 0) {
+      const parsedMap = parseWindowItemsIntoNodes(missing, snapshot?.sanitized === true);
+      if (parsedMap.size > 0) {
+        const frag = document.createDocumentFragment();
+        for (const it of missing) {
+          const node = parsedMap.get(String(it.pid));
+          if (node) {
+            mountedNodesByPid.set(String(it.pid), node);
+            frag.appendChild(node);
+          }
+        }
+        runWithDomMutationLock(() => row.appendChild(frag));
+      }
+    }
+    triggerProcessListings();
+  }
+
   async function triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch } = {}) {
     if (isCustomFeedFetching()) {
       showToast('Feed wird bereits aktualisiert');
       return null;
     }
     const active = getActiveFeedProfile();
+    activeFetchKind = 'refresh';
+    activeFetchCatId = null;
+    lastFetchProgress = null;
     onStart?.();
     renderCustomFeedHeader();
     showToast(`🔄 Lade „${active.name}“…`);
@@ -27282,11 +27933,15 @@ const SHADOW_MODAL_STYLES = `
       const res = await refreshCustomFeed(active, {
         customFetch,
         onProgress: prog => {
+          lastFetchProgress = prog;
           renderCustomFeedHeader(prog);
           onProgress?.(prog);
         }
       });
       if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
       renderSnapshotIntoFeedList(res.snapshot);
       syncedHeader = true;
       const { freshCount, droppedCount } = res.sightingsSummary;
@@ -27301,6 +27956,9 @@ const SHADOW_MODAL_STYLES = `
       }
       return null;
     } finally {
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
       if (!syncedHeader) renderCustomFeedHeader();
       onEnd?.();
     }
@@ -27322,6 +27980,9 @@ const SHADOW_MODAL_STYLES = `
       showToast('Alle verfügbaren Seiten bereits geladen');
       return null;
     }
+    activeFetchKind = 'page';
+    activeFetchCatId = null;
+    lastFetchProgress = null;
     onStart?.();
     renderCustomFeedHeader();
 
@@ -27330,11 +27991,15 @@ const SHADOW_MODAL_STYLES = `
       const res = await loadCustomFeedPage(active, pageIdx, currentSnapshot, {
         customFetch,
         onProgress: prog => {
+          lastFetchProgress = prog;
           renderCustomFeedHeader(prog);
           onProgress?.(prog);
         }
       });
       if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
       renderSnapshotIntoFeedList(res.snapshot);
       syncedHeader = true;
       if (scrollTop && typeof document !== 'undefined') {
@@ -27355,6 +28020,132 @@ const SHADOW_MODAL_STYLES = `
       }
       return null;
     } finally {
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
+      if (!syncedHeader) renderCustomFeedHeader();
+      onEnd?.();
+    }
+  }
+
+  async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, customFetch } = {}) {
+    if (isCustomFeedFetching()) {
+      showToast('Feed wird bereits aktualisiert');
+      return null;
+    }
+    if (!currentSnapshot?.items?.length) {
+      return triggerCustomFeedRefresh({ onStart, onProgress, onEnd, customFetch });
+    }
+    const active = getActiveFeedProfile();
+    if (!hasMoreCustomFeedPages(currentSnapshot, active)) {
+      showToast('Alle verfügbaren Deals bereits geladen');
+      return null;
+    }
+    activeFetchKind = 'append';
+    activeFetchCatId = null;
+    lastFetchProgress = null;
+    onStart?.();
+    renderCustomFeedHeader();
+
+    let syncedHeader = false;
+    try {
+      const res = await loadMoreCustomFeed(active, currentSnapshot, {
+        customFetch,
+        onProgress: prog => {
+          lastFetchProgress = prog;
+          renderCustomFeedHeader(prog);
+          onProgress?.(prog);
+        }
+      });
+      if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
+      applyAppendedSnapshot(res.snapshot, { addedCount: res.addedCount });
+      syncedHeader = true;
+      if (res.addedCount > 0) {
+        showToast(`✨ +${res.addedCount} Deals geladen (${res.snapshot.items.length} gesamt)`);
+      } else if (res.exhausted) {
+        showToast('Alle verfügbaren Deals erreicht');
+      } else {
+        showToast('Keine neuen Deals in diesem Abschnitt (weitere verfügbar)');
+      }
+      return res;
+    } catch (err) {
+      if (!err?.cancelled) {
+        showToast(`Nachladen fehlgeschlagen (${err?.message || 'Fehler'})`);
+      }
+      return null;
+    } finally {
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
+      if (!syncedHeader) renderCustomFeedHeader();
+      onEnd?.();
+    }
+  }
+
+  async function triggerCustomFeedCategoryMore(rootId, rootTitle = '', { onStart, onProgress, onEnd, customFetch } = {}) {
+    const catId = normalizeCatId(rootId);
+    if (!catId || !currentSnapshot?.items?.length) return null;
+    if (isCustomFeedFetching()) {
+      if (activeFetchKind === 'category' && activeFetchCatId === catId) {
+        cancelCustomFeedFetch();
+        renderCustomFeedHeader();
+        showToast('Kategorie-Abruf abgebrochen');
+        return null;
+      }
+      showToast('Feed wird bereits aktualisiert');
+      return null;
+    }
+    const active = getActiveFeedProfile();
+    const label = rootTitle || catId;
+    if (!hasMoreCategoryPages(currentSnapshot, active, catId)) {
+      showToast(`Alle Deals in „${label}“ bereits geladen`);
+      return null;
+    }
+    activeFetchKind = 'category';
+    activeFetchCatId = catId;
+    lastFetchProgress = null;
+    onStart?.();
+    renderCustomFeedHeader();
+
+    let syncedHeader = false;
+    try {
+      const res = await loadMoreCustomFeedCategory(active, catId, currentSnapshot, {
+        customFetch,
+        onProgress: prog => {
+          lastFetchProgress = prog;
+          renderCustomFeedHeader(prog);
+          onProgress?.(prog);
+        }
+      });
+      if (!isCustomFeedPage() || getActiveFeedProfile().id !== active.id) return res;
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
+      applyAppendedSnapshot(res.snapshot, {
+        addedCount: res.addedCount,
+        expandCategoryId: res.addedCount > 0 ? catId : null
+      });
+      syncedHeader = true;
+      if (res.addedCount > 0) {
+        showToast(`✨ +${res.addedCount} Deals in „${label}“`);
+      } else if (res.exhausted) {
+        showToast(`Alle Deals in „${label}“ geladen`);
+      } else {
+        showToast(`Keine neuen Deals in „${label}“ (weitere verfügbar)`);
+      }
+      return res;
+    } catch (err) {
+      if (!err?.cancelled) {
+        showToast(`Kategorie-Abruf fehlgeschlagen (${err?.message || 'Fehler'})`);
+      }
+      return null;
+    } finally {
+      activeFetchKind = null;
+      activeFetchCatId = null;
+      lastFetchProgress = null;
       if (!syncedHeader) renderCustomFeedHeader();
       onEnd?.();
     }
@@ -27440,7 +28231,9 @@ const SHADOW_MODAL_STYLES = `
         if (now - lastBatchPromoteAt < 1500) return;
         lastBatchPromoteAt = now;
         triggerProcessListings();
-      }
+      },
+      getCategoryMoreState: rootId => getCategoryMoreState(rootId),
+      loadMoreCategory: (rootId, rootTitle) => triggerCustomFeedCategoryMore(rootId, rootTitle)
     });
 
     setSightingsChangeListener(() => {
@@ -27461,6 +28254,9 @@ const SHADOW_MODAL_STYLES = `
     closeCustomFeedConfig();
     currentSnapshot = null;
     lastPoolEval = null;
+    activeFetchKind = null;
+    activeFetchCatId = null;
+    lastFetchProgress = null;
     mountedNodesByPid.clear();
     renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
     snapshotLoadSeq++;

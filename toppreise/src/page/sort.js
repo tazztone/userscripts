@@ -15,7 +15,7 @@ import { getDisplayDelta } from '../domain/deal-score.js';
 import { hasUsablePriceStats } from '../scanner/cache.js';
 import { getSighting } from '../state/sightings.js';
 import { resolveCardCategory } from '../features/category-tree-model.js';
-import { triggerProcessListings } from './adapter.js';
+import { getFeedPoolProvider, triggerProcessListings } from './adapter.js';
 
 const collapsedCatGroups = new Set();
 
@@ -27,6 +27,16 @@ export function toggleCategoryGroupCollapsed(rootId) {
   }
   collapsedCatGroups.add(rootId);
   return true;
+}
+
+export function setCategoryGroupCollapsed(rootId, collapsed) {
+  if (!rootId) return false;
+  if (collapsed) {
+    collapsedCatGroups.add(rootId);
+    return true;
+  }
+  collapsedCatGroups.delete(rootId);
+  return false;
 }
 
 export function resetCollapsedCategoryGroups() {
@@ -343,6 +353,7 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
       }
 
       const trailingAnchor = primaryRow.querySelector?.('.Plugin_ProductOfferSeparator, .Plugin_Offer') || null;
+      const poolProvider = getFeedPoolProvider();
       const orderedNodes = [];
       let orderCursor = -10000;
 
@@ -350,11 +361,15 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
         const isCollapsed = collapsedCatGroups.has(grp.rootId);
         let hdr = existingHeaders.get(grp.rootId);
         if (!hdr && typeof document !== 'undefined' && typeof document.createElement === 'function') {
-          hdr = document.createElement('button');
-          hdr.type = 'button';
+          hdr = document.createElement('div');
           hdr.className = 'tp-cat-group-header';
           hdr.setAttribute?.('data-tp-cat-root', grp.rootId);
-          hdr.addEventListener?.('click', () => {
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'tp-cat-group-toggle';
+          hdr.appendChild(toggleBtn);
+          hdr.addEventListener?.('click', e => {
+            if (e?.target?.closest?.('.tp-cat-group-more')) return;
             toggleCategoryGroupCollapsed(grp.rootId);
             triggerProcessListings();
           });
@@ -363,9 +378,52 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
           const chev = isCollapsed ? '▸' : '▾';
           const topPctStr = grp.bestBadgePct > 0 ? ` · top -${Math.round(grp.bestBadgePct)}%` : '';
           const nextText = `${chev} ${grp.rootTitle} (${grp.visibleCount})${topPctStr}`;
-          if (hdr.textContent !== nextText) hdr.textContent = nextText;
+          let toggleBtn = hdr.querySelector?.('.tp-cat-group-toggle');
+          if (!toggleBtn && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+            toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'tp-cat-group-toggle';
+            hdr.textContent = '';
+            hdr.appendChild(toggleBtn);
+          }
+          if (toggleBtn) {
+            if (toggleBtn.textContent !== nextText) toggleBtn.textContent = nextText;
+            toggleBtn.setAttribute?.('aria-expanded', String(!isCollapsed));
+          } else if (hdr.textContent !== nextText) {
+            hdr.textContent = nextText;
+          }
           hdr.setAttribute?.('aria-expanded', String(!isCollapsed));
           hdr.classList?.toggle?.('tp-cat-group-collapsed', isCollapsed);
+
+          const moreState = poolProvider?.getCategoryMoreState?.(grp.rootId) || null;
+          let moreBtn = hdr.querySelector?.('.tp-cat-group-more');
+          if (moreState?.available && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+            if (!moreBtn) {
+              moreBtn = document.createElement('button');
+              moreBtn.type = 'button';
+              moreBtn.className = 'tp-cat-group-more';
+              moreBtn.setAttribute?.('data-tp-cat-more', grp.rootId);
+              moreBtn.addEventListener?.('click', e => {
+                e?.stopPropagation?.();
+                getFeedPoolProvider()?.loadMoreCategory?.(grp.rootId, grp.rootTitle);
+              });
+              hdr.appendChild(moreBtn);
+            }
+            const moreLabel = moreState.loading
+              ? (moreState.progress ? `⏳ ${moreState.progress.step}/${moreState.progress.totalSteps}` : '⏳ …')
+              : (moreState.exhausted ? '✓ Alle' : '+ Mehr');
+            if (moreBtn.textContent !== moreLabel) moreBtn.textContent = moreLabel;
+            moreBtn.disabled = moreState.loading ? false : Boolean(moreState.exhausted || moreState.busy);
+            moreBtn.classList?.toggle?.('tp-cat-more-loading', Boolean(moreState.loading));
+            moreBtn.title = moreState.loading
+              ? 'Kategorie-Abruf abbrechen'
+              : (moreState.exhausted
+                ? `Alle verfügbaren Deals in „${grp.rootTitle}“ geladen`
+                : `Weitere Deals aus „${grp.rootTitle}“ laden`);
+          } else if (moreBtn) {
+            moreBtn.remove();
+          }
+
           if (hdr.parentElement !== primaryRow) {
             primaryRow.insertBefore(hdr, trailingAnchor);
           }

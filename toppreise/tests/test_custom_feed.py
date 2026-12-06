@@ -769,5 +769,93 @@ def test_custom_feed_windowed_pool_ranks_and_verifies_off_window_deals(page: Pag
     assert page.locator('#tp-cf-window-actions').is_visible() is False
 
 
+def test_custom_feed_on_demand_more_per_category_and_end_of_feed(page: Page):
+    """On-demand + Mehr works both per category header (scoped cpsids=<rootId>)
+    and at the end of the feed (#tp-cf-append-more-btn), appending without wiping
+    existing deals and disabling cleanly once exhausted."""
+    card_foto_1 = _card_html("3001", "Drone One", "299.00").replace("/Smartphones/", "/Drohnen/")
+    card_hifi_1 = _card_html("3002", "Headset One", "149.00").replace("/Smartphones/", "/Kopfhoerer/")
+    card_hifi_2 = _card_html("3003", "Headset Two", "129.00").replace("/Smartphones/", "/Kopfhoerer/")
+    card_foto_2 = _card_html("3004", "Drone Two", "259.00").replace("/Smartphones/", "/Drohnen/")
+
+    page.evaluate(
+        """([f1, h1, h2, f2]) => {
+            document.body.setAttribute('data-current_url', '/produktsuche');
+            document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+            if (!document.querySelector('.f_browsingListContainer')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'f_browsingListContainer';
+                const nativeList = document.createElement('div');
+                nativeList.className = 'Plugin_MixedBrowsingList';
+                wrap.appendChild(nativeList);
+                document.body.appendChild(wrap);
+            }
+            localStorage.setItem('c_cm_data_de', JSON.stringify([
+                { id: 'c1316', parentID: 'root', title: 'Foto & Video', url: '/produktsuche/Foto-Video-c1316',
+                  children: [{ id: 'c2901', parentID: 'c1316', title: 'Drohnen', url: '/produktsuche/Drohnen-c2901' }] },
+                { id: 'c653', parentID: 'root', title: 'HiFi & Audio', url: '/produktsuche/HiFi-Audio-c653',
+                  children: [{ id: 'c3308', parentID: 'c653', title: 'Kopfhörer', url: '/produktsuche/Kopfhoerer-c3308' }] }
+            ]));
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default', name: 'OnDemand Feed', ratings: ['2'], categoryMode: 'custom',
+                includeCatIds: ['c1316', 'c653'], pagesPerSource: 1
+            }]);
+            window.ToppreiseSuite.updateConfig('CATEGORY_GROUP_ACTIVE', true);
+            window.__tpMoreUrls = [];
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    window.__tpMoreUrls.push(url);
+                    if (url.includes('cpsids=c653&')) {
+                        // Category-specific fetch returns duplicate h1 + new h2 (2 hits -> exhausted after page 0)
+                        return { ok: true, status: 200, text: async () => `<span class="f_hits">2 Treffer</span>${h1}${h2}` };
+                    }
+                    if (url.includes('%2bo~24')) {
+                        // Global end-of-feed + Mehr returns new f2 (short page -> exhausted)
+                        return { ok: true, status: 200, text: async () => `<div class="f_Plugin_Filter_Pagination_MixedBrowsingList" data-page="1"></div>${f2}` };
+                    }
+                    return { ok: true, status: 200, text: async () => `<span class="f_hits">80 Treffer</span>${f1}${h1}` };
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+        }""",
+        [card_foto_1, card_hifi_1, card_hifi_2, card_foto_2],
+    )
+
+    page.wait_for_selector('#tp-cf-refresh-btn')
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('.tp-cat-group-more[data-tp-cat-more="c653"]')
+
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 2
+    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == '+ Mehr'
+    assert page.locator('#tp-cf-append-more-btn').is_visible() is True
+    assert page.locator('#tp-cf-append-more-btn').is_disabled() is False
+
+    # Collapse HiFi & Audio first, then click its + Mehr button -> does NOT stay collapsed and appends 3003
+    page.locator('.tp-cat-group-header[data-tp-cat-root="c653"] .tp-cat-group-toggle').click()
+    assert page.locator('.Plugin_Product[data-entity-id="3002"].tp-cat-collapsed').count() == 1
+
+    page.click('.tp-cat-group-more[data-tp-cat-more="c653"]')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="3003"]')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 3
+    assert page.locator('.Plugin_Product[data-entity-id="3002"].tp-cat-collapsed').count() == 0
+    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').is_disabled() is True
+    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == '✓ Alle'
+    assert 'HiFi & Audio (2)' in (page.locator('.tp-cat-group-header[data-tp-cat-root="c653"] .tp-cat-group-toggle').text_content() or '')
+
+    # Click end-of-feed + Mehr -> appends 3004 without removing 3001/3002/3003, disables when exhausted
+    page.click('#tp-cf-append-more-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="3004"]')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 4
+    assert page.locator('#tp-cf-append-more-btn').is_disabled() is True
+    urls = page.evaluate("() => window.__tpMoreUrls")
+    assert len(urls) == 3
+    assert 'cpsids=c653&' in urls[1] and '%2bo~' not in urls[1]
+    assert 'cpsids=c1316.c653' in urls[2] and '%2bo~24' in urls[2]
+
+
+
 
 

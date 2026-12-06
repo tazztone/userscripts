@@ -258,10 +258,10 @@ export const STYLES_CARDS = `
     width: 100% !important;
     display: flex !important;
     align-items: center !important;
-    justify-content: flex-start !important;
+    justify-content: space-between !important;
     gap: 8px !important;
     margin: 12px 0 6px 0 !important;
-    padding: 7px 12px !important;
+    padding: 0 !important;
     border-radius: var(--tp-r-md, 8px) !important;
     border: 1px solid var(--tp-line) !important;
     background: var(--tp-tint) !important;
@@ -275,9 +275,56 @@ export const STYLES_CARDS = `
     background: var(--tp-tint-hover) !important;
     border-color: var(--tp-line-soft) !important;
   }
+  .tp-cat-group-toggle {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 7px 12px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: inherit !important;
+    font: inherit !important;
+    text-align: left !important;
+    cursor: pointer !important;
+  }
+  .tp-cat-group-toggle:focus-visible,
+  .tp-cat-group-more:focus-visible,
   .tp-cat-group-header:focus-visible {
     outline: 2px solid var(--tp-focus, #3b82f6) !important;
-    outline-offset: 2px !important;
+    outline-offset: -2px !important;
+  }
+  .tp-cat-group-more {
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 24px !important;
+    padding: 0 9px !important;
+    margin-right: 6px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--tp-line-soft) !important;
+    background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
+    color: var(--tp-acc-txt) !important;
+    font: 700 11px/1 var(--tp-font, system-ui, sans-serif) !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+  }
+  .tp-cat-group-more:hover:not(:disabled) {
+    background: var(--tp-acc, #10b981) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+  }
+  .tp-cat-group-more.tp-cat-more-loading {
+    color: var(--tp-warn-txt) !important;
+    border-color: rgba(245, 158, 11, 0.45) !important;
+  }
+  .tp-cat-group-more:disabled {
+    opacity: 0.5 !important;
+    cursor: default !important;
+    pointer-events: none !important;
   }
   .tp-cat-group-header.tp-cat-group-collapsed {
     opacity: 0.78 !important;

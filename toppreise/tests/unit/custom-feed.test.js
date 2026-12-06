@@ -7,12 +7,23 @@ import {
   parseDealerId,
   normalizeFeedProfile,
   resolveFeedCategories,
+  resolveSingleCategoryScope,
   buildProduktsucheUrl,
   buildFetchPlan,
   matchesExcludedSubcatSlug,
   mergeFetchedCards
 } from '../../src/domain/custom-feed.js';
-import { refreshCustomFeed, loadCustomFeedPage, hasMoreCustomFeedPages, hasNextCustomFeedPage, clearCustomFeedPageCache, loadCustomFeedSnapshot } from '../../src/features/custom-feed-fetcher.js';
+import {
+  refreshCustomFeed,
+  loadCustomFeedPage,
+  loadMoreCustomFeed,
+  loadMoreCustomFeedCategory,
+  hasMoreCustomFeedPages,
+  hasNextCustomFeedPage,
+  hasMoreCategoryPages,
+  clearCustomFeedPageCache,
+  loadCustomFeedSnapshot
+} from '../../src/features/custom-feed-fetcher.js';
 import { indexCategoryData, extractCategorySlugFromUrl, resolveCardCategory } from '../../src/features/category-tree-model.js';
 import { clearSightings, classifySighting } from '../../src/state/sightings.js';
 
@@ -526,5 +537,148 @@ test('custom-feed: multi-page IDB persistence survives reload (clearCustomFeedPa
     if (prevLs === undefined) delete globalThis.localStorage; else globalThis.localStorage = prevLs;
     resetIdbForTesting();
     clearCustomFeedPageCache('mp1');
+  }
+});
+
+test('resolveSingleCategoryScope respects ignored subcats in sync mode and subcat whitelist in custom mode', () => {
+  const categoryIndex = indexCategoryData([
+    {
+      id: 'c643',
+      title: 'Drogerie',
+      url: '/produktsuche/Drogerie-c643',
+      parentID: 'root',
+      children: [
+        { id: 'c828', title: 'Parfum', url: '/produktsuche/Drogerie/Parfum-c828', parentID: 'c643' },
+        { id: 'c829', title: 'Elektrozahnbürsten', url: '/produktsuche/Drogerie/Elektrozahnbuersten-c829', parentID: 'c643' },
+        { id: 'c830', title: 'Rasierer', url: '/produktsuche/Drogerie/Rasierer-c830', parentID: 'c643' }
+      ]
+    },
+    {
+      id: 'c200',
+      title: 'Computer & Zubehör',
+      url: '/produktsuche/Computer-Zubehoer-c200',
+      parentID: 'root',
+      children: [
+        { id: 'c1267', title: 'Grafikkarten', url: '/produktsuche/Computer-Zubehoer/Grafikkarten-c1267', parentID: 'c200' }
+      ]
+    }
+  ]);
+
+  const plainSync = resolveSingleCategoryScope('c200', { categoryMode: 'sync' }, { ignoredIds: [], categoryIndex });
+  assert.deepEqual(plainSync.cpsids, ['c200']);
+
+  const subIgnored = resolveSingleCategoryScope('c643', { categoryMode: 'sync' }, { ignoredIds: ['c829'], categoryIndex });
+  assert.deepEqual(subIgnored.cpsids, ['c828', 'c830']);
+  assert.equal(subIgnored.excludedSubcatSlugs.has('elektrozahnbuersten'), true);
+
+  const customSub = resolveSingleCategoryScope(
+    'c200',
+    { categoryMode: 'custom', includeCatIds: ['c1267'] },
+    { categoryIndex }
+  );
+  assert.deepEqual(customSub.cpsids, ['c1267']);
+
+  const invalid = resolveSingleCategoryScope('__other__', { categoryMode: 'sync' }, { categoryIndex });
+  assert.deepEqual(invalid.cpsids, []);
+});
+
+test('loadMoreCustomFeed and loadMoreCustomFeedCategory append on demand without backfill and track independent cursors', async () => {
+  clearSightings();
+  clearCustomFeedPageCache('ondemand');
+  const prevDOMParser = globalThis.DOMParser;
+
+  const makeCard = (pid, price, link) => ({
+    nodeType: 1,
+    tagName: 'DIV',
+    dataset: { entityId: pid },
+    attributes: [],
+    children: [],
+    outerHTML: `<div class="Plugin_Product" data-entity-id="${pid}">${price}</div>`,
+    getAttribute: k => (k === 'data-link' ? link : null),
+    removeAttribute() {},
+    cloneNode() { return this; },
+    closest: () => null,
+    querySelector: sel => {
+      if (sel.includes('Plugin_Price')) return { textContent: String(price) };
+      if (sel.includes('preisvergleich')) return { getAttribute: () => link };
+      return null;
+    },
+    querySelectorAll: () => []
+  });
+
+  globalThis.DOMParser = class {
+    parseFromString(html) {
+      if (html.includes('INIT_POOL')) {
+        return { querySelectorAll: () => [makeCard('1', 100, '/preisvergleich/Drohnen/A-p1'), makeCard('2', 120, '/preisvergleich/Kopfhoerer/B-p2')], body: {} };
+      }
+      if (html.includes('CAT_P0')) {
+        return { querySelectorAll: () => [makeCard('2', 120, '/preisvergleich/Kopfhoerer/B-p2'), makeCard('10', 90, '/preisvergleich/Kopfhoerer/C-p10')], body: {} };
+      }
+      if (html.includes('CAT_P1')) {
+        return { querySelectorAll: () => [makeCard('11', 80, '/preisvergleich/Kopfhoerer/D-p11')], body: {} };
+      }
+      if (html.includes('POOL_P1')) {
+        return { querySelectorAll: () => [makeCard('20', 75, '/preisvergleich/Drohnen/E-p20')], body: {} };
+      }
+      return { querySelectorAll: () => [], body: {} };
+    }
+  };
+
+  const seenUrls = [];
+  const customFetch = async url => {
+    seenUrls.push(url);
+    let body = '';
+    if (url.includes('cpsids=c653&')) {
+      body = url.includes('%2bo~24')
+        ? '<div class="f_Plugin_Filter_Pagination_MixedBrowsingList" data-page="1"></div> CAT_P1'
+        : '<span class="f_hits">60 Treffer</span> CAT_P0';
+    } else if (url.includes('%2bo~24')) {
+      body = '<div class="f_Plugin_Filter_Pagination_MixedBrowsingList" data-page="1"></div> POOL_P1';
+    } else {
+      body = '<span class="f_hits">100 Treffer</span> INIT_POOL';
+    }
+    return { ok: true, status: 200, text: async () => body };
+  };
+
+  try {
+    const prof = { id: 'ondemand', ratings: ['2'], pagesPerSource: 2, categoryMode: 'custom', includeCatIds: ['c1316', 'c653'] };
+    const r0 = await refreshCustomFeed({ ...prof, pagesPerSource: 1 }, { customFetch, pacingMs: 0 });
+    assert.deepEqual(r0.snapshot.items.map(i => i.pid), ['1', '2']);
+    assert.equal(hasMoreCategoryPages(r0.snapshot, prof, 'c653'), true);
+    assert.equal(hasMoreCustomFeedPages(r0.snapshot, prof), true);
+
+    // Per-category + Mehr (1st click): fetches cpsids=c653 page 0 (only 1 request, no backfill), dedupes pid 2, adds pid 10
+    const rc1 = await loadMoreCustomFeedCategory(prof, 'c653', r0.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(seenUrls.length, 2);
+    assert.ok(seenUrls[1].includes('cpsids=c653&'));
+    assert.equal(seenUrls[1].includes('%2bo~'), false);
+    assert.equal(rc1.addedCount, 1);
+    assert.deepEqual(rc1.snapshot.items.map(i => i.pid), ['1', '2', '10']);
+    assert.equal(rc1.exhausted, false);
+    assert.equal(hasMoreCategoryPages(rc1.snapshot, prof, 'c653'), true);
+    // Global cursor stays untouched at offset 24
+    assert.equal(rc1.snapshot.cursorByRating['2'].nextOffset, 24);
+
+    // Per-category + Mehr (2nd click): advances c653 cursor to o~24, adds pid 11, marks c653 exhausted (short page)
+    const rc2 = await loadMoreCustomFeedCategory(prof, 'c653', rc1.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(seenUrls.length, 3);
+    assert.ok(seenUrls[2].includes('cpsids=c653&') && seenUrls[2].includes('%2bo~24'));
+    assert.equal(rc2.addedCount, 1);
+    assert.deepEqual(rc2.snapshot.items.map(i => i.pid), ['1', '2', '10', '11']);
+    assert.equal(rc2.exhausted, true);
+    assert.equal(hasMoreCategoryPages(rc2.snapshot, prof, 'c653'), false);
+
+    // End-of-feed + Mehr: uses global cursor (o~24, cpsids=c1316.c653), appends pid 20 without wiping existing items
+    const rp = await loadMoreCustomFeed(prof, rc2.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(seenUrls.length, 4);
+    assert.ok(seenUrls[3].includes('cpsids=c1316.c653') && seenUrls[3].includes('%2bo~24'));
+    assert.equal(rp.addedCount, 1);
+    assert.deepEqual(rp.snapshot.items.map(i => i.pid), ['1', '2', '10', '11', '20']);
+    assert.equal(rp.exhausted, true);
+    assert.equal(hasMoreCustomFeedPages(rp.snapshot, prof), false);
+  } finally {
+    globalThis.DOMParser = prevDOMParser;
+    clearCustomFeedPageCache('ondemand');
+    clearSightings();
   }
 });

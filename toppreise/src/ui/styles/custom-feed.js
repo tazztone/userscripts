@@ -495,6 +495,12 @@ export const STYLES_CUSTOM_FEED = `
   .tp-cf-window-actions[hidden] {
     display: none !important;
   }
+  .tp-cf-bottom-actions {
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
   .tp-cf-pager {
     display: inline-flex !important;
     align-items: center !important;

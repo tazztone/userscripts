@@ -262,6 +262,48 @@ export function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [
 }
 
 /**
+ * Resolves the server-side cpsids + client-side excludedSubcatSlugs for an
+ * on-demand single-category fetch (e.g. clicking "+ Mehr" on a root category header).
+ */
+export function resolveSingleCategoryScope(rootId, profile, { ignoredIds = [], categoryIndex = null } = {}) {
+  const cid = normalizeCatId(rootId);
+  if (!cid) return { cpsids: [], excludedSubcatSlugs: new Set() };
+  const norm = normalizeFeedProfile(profile);
+
+  if (norm.categoryMode === 'custom') {
+    if (norm.includeCatIds.length > 0 && !norm.includeCatIds.includes(cid) && categoryIndex?.byId) {
+      const matchingSubs = norm.includeCatIds.filter(incId => {
+        let curr = categoryIndex.byId.get(incId) || categoryIndex.byId.get(incId.slice(1));
+        let depth = 0;
+        while (curr && curr.parentID && curr.parentID !== 'root' && curr.parentID !== 'start' && depth++ < 20) {
+          const pNorm = normalizeCatId(curr.parentID);
+          if (pNorm === cid) return true;
+          curr = categoryIndex.byId.get(curr.parentID) || categoryIndex.byId.get(pNorm) || categoryIndex.byId.get(pNorm.slice(1));
+        }
+        return false;
+      });
+      if (matchingSubs.length > 0) {
+        return { cpsids: matchingSubs, excludedSubcatSlugs: new Set() };
+      }
+    }
+    return { cpsids: [cid], excludedSubcatSlugs: new Set() };
+  }
+
+  const ignoredWithoutRoot = (ignoredIds || [])
+    .map(normalizeCatId)
+    .filter(id => id && id !== cid);
+  const res = resolveFeedCategories(norm, {
+    allRootIds: [cid],
+    ignoredIds: ignoredWithoutRoot,
+    categoryIndex
+  });
+  return {
+    cpsids: res.cpsids.length > 0 ? res.cpsids : [cid],
+    excludedSubcatSlugs: res.excludedSubcatSlugs
+  };
+}
+
+/**
  * Builds Toppreise /produktsuche URL with exact %2b delimiter in sfh=.
  * IMPORTANT: Never pass sfh through URLSearchParams.set() — Toppreise rejects %252b.
  */
@@ -328,7 +370,14 @@ export function buildProduktsucheUrl({
 
 export function buildFetchPlan(profile, categoryCtx = {}, origin = 'https://www.toppreise.ch', opts = {}) {
   const norm = normalizeFeedProfile(profile);
-  const { cpsids, excludedSubcatSlugs } = resolveFeedCategories(norm, categoryCtx);
+  const hasCpsidsOverride = Array.isArray(opts?.cpsidsOverride);
+  const resolved = hasCpsidsOverride
+    ? {
+        cpsids: Array.from(new Set(opts.cpsidsOverride.map(normalizeCatId).filter(Boolean))),
+        excludedSubcatSlugs: opts?.excludedSubcatSlugsOverride instanceof Set ? opts.excludedSubcatSlugsOverride : new Set()
+      }
+    : resolveFeedCategories(norm, categoryCtx);
+  const { cpsids, excludedSubcatSlugs } = resolved;
   const startPageByRating = opts?.startPageByRating || {};
   const startOffsetByRating = opts?.startOffsetByRating || {};
   const skipRatings = opts?.skipRatings instanceof Set

@@ -7,7 +7,9 @@
 
 import {
   STATIC_ROOT_CATEGORIES,
+  normalizeCatId,
   normalizeFeedProfile,
+  resolveSingleCategoryScope,
   buildProduktsucheUrl,
   buildFetchPlan,
   matchesExcludedSubcatSlug,
@@ -269,6 +271,18 @@ export function hasNextCustomFeedPage(snapshot, profile) {
   const nextPageIdx = (Number(snapshot.feedPage) || 0) + 1;
   if (getCachedFeedPage(norm.id, nextPageIdx)) return true;
   return hasMoreCustomFeedPages(snapshot, norm);
+}
+
+export function hasMoreCategoryPages(snapshot, profile, rootId) {
+  const catId = normalizeCatId(rootId);
+  if (!catId || !snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return false;
+  const norm = normalizeFeedProfile(profile);
+  const catState = snapshot.catCursors?.[catId];
+  if (!catState || typeof catState !== 'object') return true;
+  if (catState.exhausted === true) return false;
+  const cursors = catState.cursorByRating;
+  if (!cursors || typeof cursors !== 'object') return true;
+  return norm.ratings.some(r => !cursors[r]?.exhausted);
 }
 
 async function executeFeedFetchSteps({
@@ -690,6 +704,338 @@ export async function loadCustomFeedPage(rawProfile, targetPage, existingSnapsho
     const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
     logActivity('info', 'custom-feed', `Feed-Seite ${pageIdx + 1} geladen: ${pageItems.length} Deals`);
     return { snapshot, sightingsSummary, fromCache: false, exhausted };
+  } finally {
+    fetchingFlag = false;
+    activeFetchController = null;
+  }
+}
+
+function buildRatingStateFromCursors(profile, prevCursors, fallbackPageSize, { defaultNextPage = 0 } = {}) {
+  const ratingState = new Map();
+  const startPageByRating = {};
+  const startOffsetByRating = {};
+  const skipRatings = new Set();
+
+  for (const rating of profile.ratings) {
+    const prev = prevCursors?.[rating];
+    let st;
+    if (prev && typeof prev === 'object') {
+      const hasOffsetCursor = Number(prev.nextOffset) > 0 && Number(prev.pageSize) > 0;
+      const ps = Number(prev.pageSize) > 0 ? Number(prev.pageSize) : fallbackPageSize;
+      const nextPage = hasOffsetCursor ? (Number(prev.nextPage) || 1) : (Number(prev.nextPage) || defaultNextPage);
+      const nextOffset = hasOffsetCursor ? Number(prev.nextOffset) : nextPage * ps;
+      st = {
+        nextPage,
+        nextOffset,
+        pageSize: ps,
+        page0Count: Number(prev.page0Count) || 0,
+        hits: Number(prev.hits) || 0,
+        fetchedRaw: Number(prev.fetchedRaw) || 0,
+        exhausted: Boolean(prev.exhausted)
+      };
+    } else {
+      st = {
+        nextPage: defaultNextPage,
+        nextOffset: defaultNextPage * fallbackPageSize,
+        pageSize: fallbackPageSize,
+        page0Count: 0,
+        hits: 0,
+        fetchedRaw: 0,
+        exhausted: false
+      };
+    }
+    ratingState.set(rating, st);
+    startPageByRating[rating] = st.nextPage;
+    startOffsetByRating[rating] = st.nextOffset;
+    if (st.exhausted) skipRatings.add(rating);
+  }
+
+  return { ratingState, startPageByRating, startOffsetByRating, skipRatings };
+}
+
+function mergeSnapshotItems(existingItems, incomingItems, skipPids = null) {
+  const mergedItems = [];
+  const byPid = new Map();
+  for (const item of existingItems || []) {
+    const pid = item?.pid ? String(item.pid) : '';
+    if (!pid || byPid.has(pid)) continue;
+    const copy = {
+      ...item,
+      pid,
+      sources: Array.isArray(item.sources) ? [...item.sources] : []
+    };
+    byPid.set(pid, copy);
+    mergedItems.push(copy);
+  }
+  const addedItems = [];
+  for (const item of incomingItems || []) {
+    const pid = item?.pid ? String(item.pid) : '';
+    if (!pid) continue;
+    const existing = byPid.get(pid);
+    if (existing) {
+      for (const s of item.sources || []) {
+        if (s && !existing.sources.includes(s)) existing.sources.push(s);
+      }
+      existing.isDoubleHit = existing.sources.includes('2') && existing.sources.includes('4');
+      continue;
+    }
+    if (skipPids?.has(pid)) continue;
+    const copy = {
+      ...item,
+      pid,
+      sources: Array.isArray(item.sources) ? [...item.sources] : [],
+      isDoubleHit: Boolean(item.isDoubleHit || (Array.isArray(item.sources) && item.sources.includes('2') && item.sources.includes('4')))
+    };
+    byPid.set(pid, copy);
+    mergedItems.push(copy);
+    addedItems.push(copy);
+  }
+  return { mergedItems, addedItems };
+}
+
+export async function loadMoreCustomFeed(rawProfile, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+  if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
+  const profile = normalizeFeedProfile(rawProfile);
+  if (!existingSnapshot || !Array.isArray(existingSnapshot.items) || existingSnapshot.items.length === 0) {
+    const res = await refreshCustomFeed(rawProfile, { onProgress, customFetch, pacingMs, origin });
+    return {
+      ...res,
+      addedCount: res.snapshot.items.length,
+      exhausted: !hasMoreCustomFeedPages(res.snapshot, profile)
+    };
+  }
+
+  if (!getCachedCategoryTree()) {
+    try { await loadNativeCategoryTree(); } catch {}
+  }
+  const rootCatalog = getRootCategoryCatalog();
+  const ignoredSnap = getIgnoredCatsSnapshot();
+  const categoryIndex = getCachedCategoryTree();
+  const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+  const fallbackPageSize = Object.values(existingSnapshot.cursorByRating || {}).find(c => c?.pageSize > 0)?.pageSize
+    || Number(existingSnapshot?.pageSize)
+    || detectDomPageSize();
+
+  const { ratingState, startPageByRating, startOffsetByRating, skipRatings } = buildRatingStateFromCursors(
+    profile,
+    existingSnapshot.cursorByRating || {},
+    fallbackPageSize,
+    { defaultNextPage: 1 }
+  );
+
+  if (skipRatings.size >= profile.ratings.length) {
+    return {
+      snapshot: existingSnapshot,
+      addedCount: 0,
+      sightingsSummary: { freshCount: 0, droppedCount: 0 },
+      exhausted: true
+    };
+  }
+
+  const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {
+    allRootIds: rootCatalog.map(c => c.id),
+    ignoredIds: ignoredSnap?.ids || [],
+    categoryIndex
+  }, baseOrigin, {
+    startPageByRating,
+    startOffsetByRating,
+    skipRatings,
+    pageSize: fallbackPageSize,
+    pagesOverride: 1
+  });
+
+  fetchingFlag = true;
+  activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const signal = activeFetchController?.signal ?? null;
+
+  try {
+    const newBatches = await executeFeedFetchSteps({
+      plan,
+      profile,
+      cpsids,
+      baseOrigin,
+      excludedSubcatSlugs,
+      ratingState,
+      onProgress,
+      customFetch,
+      pacingMs,
+      signal
+    });
+
+    const freshItems = mergeFetchedCards(newBatches);
+    const pageIdx = Number(existingSnapshot.feedPage) || 0;
+    const seenEarlier = new Set();
+    const earlierPages = sessionPageCache.get(profile.id);
+    if (earlierPages && earlierPages.size > 0 && pageIdx > 0) {
+      for (const [k, snap] of earlierPages.entries()) {
+        if (k < pageIdx && Array.isArray(snap?.items)) {
+          for (const it of snap.items) {
+            if (it?.pid) seenEarlier.add(String(it.pid));
+          }
+        }
+      }
+    }
+
+    const { mergedItems, addedItems } = mergeSnapshotItems(existingSnapshot.items, freshItems, seenEarlier);
+    const { cursorByRating, totalHits } = serializeCursorState(ratingState);
+    const effectivePageSize = Object.values(cursorByRating).find(c => c?.pageSize > 0)?.pageSize || fallbackPageSize;
+
+    const priceBasis = isShippingPriceActive() ? 's' : 'p';
+    const sightingsSummary = addedItems.length > 0
+      ? recordFeedSightings(
+          addedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+          Date.now(),
+          priceBasis
+        )
+      : { freshCount: 0, droppedCount: 0 };
+
+    const nowTs = Date.now();
+    const snapshot = {
+      ...existingSnapshot,
+      profileId: profile.id,
+      feedPage: pageIdx,
+      feedGen: existingSnapshot.feedGen || existingSnapshot.updatedAt || nowTs,
+      updatedAt: nowTs,
+      items: mergedItems,
+      totalHits: totalHits || existingSnapshot.totalHits || 0,
+      pageSize: effectivePageSize,
+      cursorByRating,
+      sanitized: true
+    };
+    setCachedFeedPage(profile.id, pageIdx, snapshot);
+    await saveCustomFeedSnapshot(snapshot);
+    const exhausted = !hasMoreCustomFeedPages(snapshot, profile);
+    logActivity('info', 'custom-feed', `Feed erweitert: +${addedItems.length} Deals (gesamt ${mergedItems.length})`);
+    return { snapshot, addedCount: addedItems.length, sightingsSummary, exhausted };
+  } finally {
+    fetchingFlag = false;
+    activeFetchController = null;
+  }
+}
+
+export async function loadMoreCustomFeedCategory(rawProfile, rootId, existingSnapshot, { onProgress, customFetch, pacingMs = FETCH_PACING_MS, origin = null } = {}) {
+  if (fetchingFlag) throw new Error('Feed-Abruf läuft bereits');
+  const profile = normalizeFeedProfile(rawProfile);
+  const catId = normalizeCatId(rootId);
+  if (!catId || !existingSnapshot || !Array.isArray(existingSnapshot.items)) {
+    return {
+      snapshot: existingSnapshot,
+      rootId: catId,
+      addedCount: 0,
+      sightingsSummary: { freshCount: 0, droppedCount: 0 },
+      exhausted: true
+    };
+  }
+
+  if (!getCachedCategoryTree()) {
+    try { await loadNativeCategoryTree(); } catch {}
+  }
+  const ignoredSnap = getIgnoredCatsSnapshot();
+  const categoryIndex = getCachedCategoryTree();
+  const baseOrigin = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+
+  const prevCatState = existingSnapshot.catCursors?.[catId] || null;
+  const fallbackPageSize = Object.values(prevCatState?.cursorByRating || {}).find(c => c?.pageSize > 0)?.pageSize
+    || Number(existingSnapshot?.pageSize)
+    || detectDomPageSize();
+
+  const { ratingState, startPageByRating, startOffsetByRating, skipRatings } = buildRatingStateFromCursors(
+    profile,
+    prevCatState?.cursorByRating || {},
+    fallbackPageSize,
+    { defaultNextPage: 0 }
+  );
+
+  if (skipRatings.size >= profile.ratings.length) {
+    return {
+      snapshot: existingSnapshot,
+      rootId: catId,
+      addedCount: 0,
+      sightingsSummary: { freshCount: 0, droppedCount: 0 },
+      exhausted: true
+    };
+  }
+
+  const scope = resolveSingleCategoryScope(catId, profile, {
+    ignoredIds: ignoredSnap?.ids || [],
+    categoryIndex
+  });
+  if (!scope.cpsids.length) {
+    return {
+      snapshot: existingSnapshot,
+      rootId: catId,
+      addedCount: 0,
+      sightingsSummary: { freshCount: 0, droppedCount: 0 },
+      exhausted: true
+    };
+  }
+
+  const { plan, cpsids, excludedSubcatSlugs } = buildFetchPlan(profile, {}, baseOrigin, {
+    cpsidsOverride: scope.cpsids,
+    excludedSubcatSlugsOverride: scope.excludedSubcatSlugs,
+    startPageByRating,
+    startOffsetByRating,
+    skipRatings,
+    pageSize: fallbackPageSize,
+    pagesOverride: 1
+  });
+
+  fetchingFlag = true;
+  activeFetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const signal = activeFetchController?.signal ?? null;
+
+  try {
+    const newBatches = await executeFeedFetchSteps({
+      plan,
+      profile,
+      cpsids,
+      baseOrigin,
+      excludedSubcatSlugs,
+      ratingState,
+      onProgress,
+      customFetch,
+      pacingMs,
+      signal
+    });
+
+    const freshItems = mergeFetchedCards(newBatches);
+    const { mergedItems, addedItems } = mergeSnapshotItems(existingSnapshot.items, freshItems);
+    const { cursorByRating: catCursorByRating, totalHits: catTotalHits } = serializeCursorState(ratingState);
+    const catExhausted = !profile.ratings.some(r => !catCursorByRating[r]?.exhausted);
+
+    const priceBasis = isShippingPriceActive() ? 's' : 'p';
+    const sightingsSummary = addedItems.length > 0
+      ? recordFeedSightings(
+          addedItems.map(it => ({ pid: it.pid, price: it.price, sources: it.sources })),
+          Date.now(),
+          priceBasis
+        )
+      : { freshCount: 0, droppedCount: 0 };
+
+    const pageIdx = Number(existingSnapshot.feedPage) || 0;
+    const nowTs = Date.now();
+    const nextCatCursors = {
+      ...(existingSnapshot.catCursors || {}),
+      [catId]: {
+        cursorByRating: catCursorByRating,
+        hits: catTotalHits || prevCatState?.hits || 0,
+        exhausted: catExhausted
+      }
+    };
+    const snapshot = {
+      ...existingSnapshot,
+      profileId: profile.id,
+      feedPage: pageIdx,
+      feedGen: existingSnapshot.feedGen || existingSnapshot.updatedAt || nowTs,
+      updatedAt: nowTs,
+      items: mergedItems,
+      catCursors: nextCatCursors,
+      sanitized: true
+    };
+    setCachedFeedPage(profile.id, pageIdx, snapshot);
+    await saveCustomFeedSnapshot(snapshot);
+    logActivity('info', 'custom-feed', `Kategorie ${catId} erweitert: +${addedItems.length} Deals (gesamt ${mergedItems.length})`);
+    return { snapshot, rootId: catId, addedCount: addedItems.length, sightingsSummary, exhausted: catExhausted };
   } finally {
     fetchingFlag = false;
     activeFetchController = null;
