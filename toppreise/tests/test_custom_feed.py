@@ -829,11 +829,15 @@ def test_custom_feed_on_demand_more_per_category_and_end_of_feed(page: Page):
     page.wait_for_selector('.tp-cat-group-more[data-tp-cat-more="c653"]')
 
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 2
-    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == '+ Mehr'
+    assert page.locator('#tp-cf-load-more-bar .tp-cf-btn-primary').count() == 1
+    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == '+ Mehr (1)'
     assert page.locator('#tp-cf-append-more-btn').is_visible() is True
     assert page.locator('#tp-cf-append-more-btn').is_disabled() is False
+    assert page.locator('#tp-cf-append-more-btn').text_content() == '+ Mehr (1)'
+    assert page.locator('#tp-cf-undo-btn').is_visible() is False
+    assert '2 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
 
-    # Collapse HiFi & Audio first, then click its + Mehr button -> does NOT stay collapsed and appends 3003
+    # Collapse HiFi & Audio first, then click its + Mehr (1) button -> expands and appends 3003
     page.locator('.tp-cat-group-header[data-tp-cat-root="c653"] .tp-cat-group-toggle').click()
     assert page.locator('.Plugin_Product[data-entity-id="3002"].tp-cat-collapsed').count() == 1
 
@@ -844,16 +848,44 @@ def test_custom_feed_on_demand_more_per_category_and_end_of_feed(page: Page):
     assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').is_disabled() is True
     assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == '✓ Alle'
     assert 'HiFi & Audio (2)' in (page.locator('.tp-cat-group-header[data-tp-cat-root="c653"] .tp-cat-group-toggle').text_content() or '')
+    assert '3 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
 
-    # Click end-of-feed + Mehr -> appends 3004 without removing 3001/3002/3003, disables when exhausted
+    # Undo button appears in both category header and bottom bar; clicking category undo rolls back 3003 and CTA count
+    assert page.locator('.tp-cat-group-undo[data-tp-cat-undo="c653"]').is_visible() is True
+    assert page.locator('#tp-cf-undo-btn').is_visible() is True
+    assert page.locator('#tp-cf-undo-btn').text_content() == '↩ Rückgängig (-1)'
+    page.click('.tp-cat-group-undo[data-tp-cat-undo="c653"]')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 2
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="3003"]').count() == 0
+    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').is_disabled() is False
+    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == '+ Mehr (1)'
+    assert page.locator('#tp-cf-undo-btn').is_visible() is False
+    assert '2 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
+
+    # Re-fetch category + Mehr (1) and then end-of-feed + Mehr (1)
+    page.click('.tp-cat-group-more[data-tp-cat-more="c653"]')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="3003"]')
     page.click('#tp-cf-append-more-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="3004"]')
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 4
     assert page.locator('#tp-cf-append-more-btn').is_disabled() is True
+    assert page.locator('#tp-cf-append-more-btn').text_content() == '✓ Alle'
+    assert '4 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
+
+    # Undo end-of-feed fetch via bottom bar button -> removes 3004 and re-enables #tp-cf-append-more-btn
+    page.click('#tp-cf-undo-btn')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 3
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="3004"]').count() == 0
+    assert page.locator('#tp-cf-append-more-btn').is_disabled() is False
+    assert page.locator('#tp-cf-append-more-btn').text_content() == '+ Mehr (1)'
+    assert '3 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
+
     urls = page.evaluate("() => window.__tpMoreUrls")
-    assert len(urls) == 3
+    assert len(urls) == 4
     assert 'cpsids=c653&' in urls[1] and '%2bo~' not in urls[1]
-    assert 'cpsids=c1316.c653' in urls[2] and '%2bo~24' in urls[2]
+    assert 'cpsids=c653&' in urls[2] and '%2bo~' not in urls[2]
+    assert 'cpsids=c1316.c653' in urls[3] and '%2bo~24' in urls[3]
+
 
 
 

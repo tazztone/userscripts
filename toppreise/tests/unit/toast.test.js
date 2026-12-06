@@ -16,4 +16,16 @@ describe('Toast message recorder', () => {
     showToast('⚠️ Übermittlung nicht bestätigt — bitte prüfen');
     assert.equal(getLastToastMessage(), '⚠️ Übermittlung nicht bestätigt — bitte prüfen');
   });
+
+  it('accepts optional interactive action config without throwing in non-DOM environments', () => {
+    let clicked = false;
+    showToast('➕ +12 weitere Deals geladen', {
+      actionLabel: '↩ Rückgängig',
+      onAction: () => { clicked = true; },
+      durationMs: 5000
+    });
+    assert.equal(getLastToastMessage(), '➕ +12 weitere Deals geladen');
+    assert.equal(clicked, false);
+  });
 });
+

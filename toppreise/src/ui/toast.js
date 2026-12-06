@@ -11,7 +11,7 @@ export function getLastToastMessage() {
   return lastToastMessage;
 }
 
-export function showToast(message) {
+export function showToast(message, opts = null) {
   lastToastMessage = message;
   if (typeof document === 'undefined') return;
   const { shadow } = ensureSkeleton();
@@ -24,9 +24,35 @@ export function showToast(message) {
   textSpan.textContent = message;
   toast.appendChild(textSpan);
 
-  container.appendChild(toast);
-  setTimeout(() => {
+  const hasAction = Boolean(opts && typeof opts.actionLabel === 'string' && opts.actionLabel && typeof opts.onAction === 'function');
+  const durationMs = Number.isFinite(Number(opts?.durationMs)) && Number(opts.durationMs) > 0
+    ? Number(opts.durationMs)
+    : (hasAction ? 5000 : 2500);
+
+  let dismissed = false;
+  let fadeTimer = null;
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    if (fadeTimer) clearTimeout(fadeTimer);
     toast.classList.add('fade-out');
     setTimeout(() => toast.remove(), 400);
-  }, 2500);
+  };
+
+  if (hasAction) {
+    toast.classList.add('tp-toast-interactive');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tp-toast-action';
+    btn.textContent = opts.actionLabel;
+    btn.addEventListener('click', () => {
+      if (dismissed) return;
+      dismiss();
+      try { opts.onAction(); } catch {}
+    });
+    toast.appendChild(btn);
+  }
+
+  container.appendChild(toast);
+  fadeTimer = setTimeout(dismiss, durationMs);
 }

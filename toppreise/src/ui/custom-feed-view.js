@@ -11,6 +11,8 @@ import {
   loadCustomFeedPage,
   loadMoreCustomFeed,
   loadMoreCustomFeedCategory,
+  countPendingFetchRequests,
+  restoreCustomFeedSnapshot,
   hasMoreCustomFeedPages,
   hasNextCustomFeedPage,
   hasMoreCategoryPages,
@@ -54,21 +56,45 @@ let lastBatchPromoteAt = 0;
 let activeFetchKind = null;
 let activeFetchCatId = null;
 let lastFetchProgress = null;
+const MAX_FETCH_UNDO_STACK = 10;
+let fetchUndoStack = [];
+
+function formatMoreLabel(fetchCount) {
+  return fetchCount > 0 ? `+ Mehr (${fetchCount})` : '+ Mehr';
+}
+
+function formatFetchCostPrefix(fetchCount) {
+  return `${fetchCount} ${fetchCount === 1 ? 'Abruf' : 'Abrufe'}`;
+}
+
+function pushFetchUndoEntry(entry) {
+  if (!entry?.prevSnapshot) return;
+  fetchUndoStack.push(entry);
+  if (fetchUndoStack.length > MAX_FETCH_UNDO_STACK) {
+    fetchUndoStack.shift();
+  }
+}
 
 function getCategoryMoreState(rootId, progressOverride = null) {
   const catId = normalizeCatId(rootId);
   if (!isCustomFeedPage() || !catId || !Array.isArray(currentSnapshot?.items) || currentSnapshot.items.length === 0) {
-    return { available: false, loading: false, exhausted: false, busy: false, progress: null };
+    return { available: false, loading: false, exhausted: false, busy: false, fetchCount: 0, canUndo: false, undoAdded: 0, progress: null };
   }
   const active = getActiveFeedProfile();
   const fetching = isCustomFeedFetching();
   const loading = fetching && activeFetchKind === 'category' && activeFetchCatId === catId;
-  const exhausted = !hasMoreCategoryPages(currentSnapshot, active, catId);
+  const fetchCount = countPendingFetchRequests(currentSnapshot, active, catId);
+  const exhausted = fetchCount === 0;
+  const topUndo = fetchUndoStack.length > 0 ? fetchUndoStack[fetchUndoStack.length - 1] : null;
+  const canUndo = Boolean(!fetching && topUndo && topUndo.kind === 'category' && topUndo.rootId === catId);
   return {
     available: true,
     loading,
     exhausted,
     busy: fetching && !loading,
+    fetchCount,
+    canUndo,
+    undoAdded: canUndo ? (Number(topUndo.addedCount) || 0) : 0,
     progress: loading ? (progressOverride || lastFetchProgress) : null
   };
 }
@@ -83,7 +109,7 @@ function syncCategoryMoreButtons(progress = null) {
     if (!st.available) continue;
     const label = st.loading
       ? (st.progress ? `⏳ ${st.progress.step}/${st.progress.totalSteps}` : '⏳ …')
-      : (st.exhausted ? '✓ Alle' : '+ Mehr');
+      : (st.exhausted ? '✓ Alle' : formatMoreLabel(st.fetchCount));
     if (btn.textContent !== label) btn.textContent = label;
     btn.disabled = st.loading ? false : Boolean(st.exhausted || st.busy);
     btn.classList.toggle('tp-cat-more-loading', Boolean(st.loading));
@@ -92,7 +118,12 @@ function syncCategoryMoreButtons(progress = null) {
     } else if (st.exhausted) {
       btn.title = 'Alle verfügbaren Deals dieser Kategorie geladen';
     } else {
-      btn.title = 'Weitere Deals dieser Kategorie laden';
+      btn.title = `${formatFetchCostPrefix(st.fetchCount)} · Weitere Deals dieser Kategorie laden`;
+    }
+    const undoBtn = btn.parentElement?.querySelector?.('.tp-cat-group-undo');
+    if (undoBtn) {
+      undoBtn.hidden = !st.canUndo;
+      undoBtn.disabled = !st.canUndo;
     }
   }
 }
@@ -448,15 +479,19 @@ function renderLoadMoreBar(progress = null) {
     bar.id = FEED_LOAD_MORE_BAR_ID;
     bar.innerHTML = `
       <div class="tp-cf-load-more-meta">
-        <span id="tp-cf-load-more-info"></span>
+        <div class="tp-cf-load-more-line">
+          <span id="tp-cf-load-more-info"></span>
+          <span class="tp-cf-window-actions" id="tp-cf-window-actions" hidden>
+            <button type="button" class="tp-cf-link-btn" id="tp-cf-show-more-btn"></button>
+            <span class="tp-cf-link-sep" aria-hidden="true">·</span>
+            <button type="button" class="tp-cf-link-btn" id="tp-cf-show-all-btn"></button>
+          </span>
+        </div>
         <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
-      </div>
-      <div class="tp-cf-window-actions" id="tp-cf-window-actions" hidden>
-        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-show-more-btn"></button>
-        <button type="button" class="tp-cf-btn" id="tp-cf-show-all-btn"></button>
       </div>
       <div class="tp-cf-bottom-actions">
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-append-more-btn">+ Mehr</button>
+        <button type="button" class="tp-cf-btn tp-cf-undo-btn" id="tp-cf-undo-btn" hidden>↩ Rückgängig</button>
         <div class="tp-cf-pager">
           <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
           <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
@@ -482,6 +517,9 @@ function renderLoadMoreBar(progress = null) {
         return;
       }
       triggerCustomFeedLoadMore();
+    });
+    bar.querySelector('#tp-cf-undo-btn')?.addEventListener('click', () => {
+      undoLastCustomFeedFetch();
     });
     bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
       if (isCustomFeedFetching()) return;
@@ -533,13 +571,13 @@ function renderLoadMoreBar(progress = null) {
       const remaining = visibleTotal - shownCount;
       const step = Math.min(CUSTOM_FEED_RENDER_WINDOW, remaining);
       const moreBtn = bar.querySelector('#tp-cf-show-more-btn');
-      if (moreBtn) moreBtn.textContent = `➕ Weitere ${step} anzeigen`;
+      if (moreBtn) moreBtn.textContent = `+${step} einblenden`;
       const allBtn = bar.querySelector('#tp-cf-show-all-btn');
       if (allBtn) {
         allBtn.textContent = `Alle (${visibleTotal})`;
         allBtn.title = visibleTotal > 250
-          ? `Alle ${visibleTotal} Karten einblenden (kann bei sehr grossen Listen langsamer sein)`
-          : `Alle ${visibleTotal} Karten einblenden`;
+          ? `Alle ${visibleTotal} bereits geladenen Karten einblenden (kann bei sehr grossen Listen langsamer sein)`
+          : `Alle ${visibleTotal} bereits geladenen Karten einblenden`;
       }
     }
   }
@@ -554,18 +592,35 @@ function renderLoadMoreBar(progress = null) {
       ippEl.hidden = true;
     }
   }
-  const hasMorePool = hasMoreCustomFeedPages(currentSnapshot, active);
+  const pendingFeedFetches = countPendingFetchRequests(currentSnapshot, active);
+  const hasMorePool = pendingFeedFetches > 0;
   const appendBtn = bar.querySelector('#tp-cf-append-more-btn');
   if (appendBtn) {
     const isAppendFetching = fetching && activeFetchKind === 'append';
     const appendLabel = isAppendFetching
       ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : '+ Mehr';
+      : (hasMorePool ? formatMoreLabel(pendingFeedFetches) : '✓ Alle');
     if (appendBtn.textContent !== appendLabel) appendBtn.textContent = appendLabel;
     appendBtn.disabled = isAppendFetching ? false : (fetching || !hasMorePool);
     appendBtn.title = isAppendFetching
       ? 'Laufenden Abruf abbrechen'
-      : (hasMorePool ? 'Weitere Deals direkt an diesen Feed anhängen' : 'Alle verfügbaren Deals geladen');
+      : (hasMorePool
+        ? `${formatFetchCostPrefix(pendingFeedFetches)} · Weitere Deals direkt an diesen Feed anhängen`
+        : 'Alle verfügbaren Deals geladen');
+  }
+  const undoBtn = bar.querySelector('#tp-cf-undo-btn');
+  if (undoBtn) {
+    const topUndo = fetchUndoStack.length > 0 ? fetchUndoStack[fetchUndoStack.length - 1] : null;
+    undoBtn.hidden = !topUndo;
+    if (topUndo) {
+      const undoLabel = topUndo.addedCount > 0 ? `↩ Rückgängig (-${topUndo.addedCount})` : '↩ Rückgängig';
+      if (undoBtn.textContent !== undoLabel) undoBtn.textContent = undoLabel;
+      undoBtn.disabled = fetching;
+      const scopeStr = topUndo.kind === 'category' && topUndo.label ? ` (${topUndo.label})` : '';
+      undoBtn.title = topUndo.addedCount > 0
+        ? `Letzten Abruf rückgängig machen: -${topUndo.addedCount} Deals${scopeStr}`
+        : `Letzten Abruf rückgängig machen${scopeStr}`;
+    }
   }
   const prevBottomBtn = bar.querySelector('#tp-cf-prev-bottom-btn');
   if (prevBottomBtn) {
@@ -720,6 +775,7 @@ export function renderSnapshotIntoFeedList(snapshot) {
   cancelBatchDealCheck();
   currentSnapshot = snapshot || null;
   renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
+  fetchUndoStack = [];
   mountedNodesByPid.clear();
   lastPoolEval = null;
 
@@ -965,6 +1021,55 @@ export async function triggerCustomFeedPage(targetPage, { onStart, onProgress, o
   }
 }
 
+export async function undoLastCustomFeedFetch() {
+  if (isCustomFeedFetching() || fetchUndoStack.length === 0) return false;
+  const entry = fetchUndoStack.pop();
+  if (!entry?.prevSnapshot) return false;
+  cancelBatchDealCheck();
+
+  const restored = entry.prevSnapshot;
+  currentSnapshot = restored;
+  renderWindowSize = Number.isFinite(entry.prevRenderWindowSize)
+    ? entry.prevRenderWindowSize
+    : CUSTOM_FEED_RENDER_WINDOW;
+
+  const validItems = Array.isArray(restored.items) ? restored.items : [];
+  const itemByPid = new Map(validItems.map(it => [String(it.pid), it]));
+
+  for (const pid of Array.from(mountedNodesByPid.keys())) {
+    if (!itemByPid.has(pid)) mountedNodesByPid.delete(pid);
+  }
+
+  if (typeof document !== 'undefined') {
+    const listWrap = document.getElementById(FEED_LIST_ID);
+    const row = listWrap?.querySelector('.row') || listWrap;
+    if (row) {
+      runWithDomMutationLock(() => {
+        for (const card of getProductCards(row)) {
+          const pid = getCardProductId(card);
+          const pidStr = pid ? String(pid) : '';
+          if (!pidStr || !itemByPid.has(pidStr)) {
+            card.remove();
+          } else {
+            const it = itemByPid.get(pidStr);
+            card.dataset.tpFeedSources = (it.sources || []).join(',');
+            if (it.isDoubleHit) card.dataset.tpFeedDoubleHit = '1';
+            else delete card.dataset.tpFeedDoubleHit;
+          }
+        }
+      });
+    }
+  }
+
+  restoreCustomFeedSnapshot(restored).catch(() => {});
+  triggerProcessListings();
+  const msg = entry.addedCount > 0
+    ? `↩ Rückgängig: ${entry.addedCount} Deals entfernt`
+    : '↩ Letzter Abruf rückgängig gemacht';
+  showToast(msg);
+  return true;
+}
+
 export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, customFetch } = {}) {
   if (isCustomFeedFetching()) {
     showToast('Feed wird bereits aktualisiert');
@@ -978,6 +1083,8 @@ export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, cu
     showToast('Alle verfügbaren Deals bereits geladen');
     return null;
   }
+  const prevSnapshot = currentSnapshot;
+  const prevRenderWindowSize = renderWindowSize;
   activeFetchKind = 'append';
   activeFetchCatId = null;
   lastFetchProgress = null;
@@ -986,7 +1093,7 @@ export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, cu
 
   let syncedHeader = false;
   try {
-    const res = await loadMoreCustomFeed(active, currentSnapshot, {
+    const res = await loadMoreCustomFeed(active, prevSnapshot, {
       customFetch,
       onProgress: prog => {
         lastFetchProgress = prog;
@@ -998,14 +1105,30 @@ export async function triggerCustomFeedLoadMore({ onStart, onProgress, onEnd, cu
     activeFetchKind = null;
     activeFetchCatId = null;
     lastFetchProgress = null;
+    if (res.snapshot && res.snapshot !== prevSnapshot) {
+      pushFetchUndoEntry({
+        kind: 'append',
+        rootId: null,
+        label: active.name,
+        addedCount: res.addedCount,
+        prevSnapshot,
+        prevRenderWindowSize
+      });
+    }
     applyAppendedSnapshot(res.snapshot, { addedCount: res.addedCount });
     syncedHeader = true;
     if (res.addedCount > 0) {
-      showToast(`✨ +${res.addedCount} Deals geladen (${res.snapshot.items.length} gesamt)`);
+      showToast(`✨ +${res.addedCount} Deals geladen (${res.snapshot.items.length} gesamt)`, {
+        actionLabel: '↩ Rückgängig',
+        onAction: () => { undoLastCustomFeedFetch(); }
+      });
     } else if (res.exhausted) {
       showToast('Alle verfügbaren Deals erreicht');
     } else {
-      showToast('Keine neuen Deals in diesem Abschnitt (weitere verfügbar)');
+      showToast('Keine neuen Deals in diesem Abschnitt (weitere verfügbar)', {
+        actionLabel: '↩ Rückgängig',
+        onAction: () => { undoLastCustomFeedFetch(); }
+      });
     }
     return res;
   } catch (err) {
@@ -1041,6 +1164,8 @@ export async function triggerCustomFeedCategoryMore(rootId, rootTitle = '', { on
     showToast(`Alle Deals in „${label}“ bereits geladen`);
     return null;
   }
+  const prevSnapshot = currentSnapshot;
+  const prevRenderWindowSize = renderWindowSize;
   activeFetchKind = 'category';
   activeFetchCatId = catId;
   lastFetchProgress = null;
@@ -1049,7 +1174,7 @@ export async function triggerCustomFeedCategoryMore(rootId, rootTitle = '', { on
 
   let syncedHeader = false;
   try {
-    const res = await loadMoreCustomFeedCategory(active, catId, currentSnapshot, {
+    const res = await loadMoreCustomFeedCategory(active, catId, prevSnapshot, {
       customFetch,
       onProgress: prog => {
         lastFetchProgress = prog;
@@ -1061,17 +1186,33 @@ export async function triggerCustomFeedCategoryMore(rootId, rootTitle = '', { on
     activeFetchKind = null;
     activeFetchCatId = null;
     lastFetchProgress = null;
+    if (res.snapshot && res.snapshot !== prevSnapshot) {
+      pushFetchUndoEntry({
+        kind: 'category',
+        rootId: catId,
+        label,
+        addedCount: res.addedCount,
+        prevSnapshot,
+        prevRenderWindowSize
+      });
+    }
     applyAppendedSnapshot(res.snapshot, {
       addedCount: res.addedCount,
       expandCategoryId: res.addedCount > 0 ? catId : null
     });
     syncedHeader = true;
     if (res.addedCount > 0) {
-      showToast(`✨ +${res.addedCount} Deals in „${label}“`);
+      showToast(`✨ +${res.addedCount} Deals in „${label}“`, {
+        actionLabel: '↩ Rückgängig',
+        onAction: () => { undoLastCustomFeedFetch(); }
+      });
     } else if (res.exhausted) {
       showToast(`Alle Deals in „${label}“ geladen`);
     } else {
-      showToast(`Keine neuen Deals in „${label}“ (weitere verfügbar)`);
+      showToast(`Keine neuen Deals in „${label}“ (weitere verfügbar)`, {
+        actionLabel: '↩ Rückgängig',
+        onAction: () => { undoLastCustomFeedFetch(); }
+      });
     }
     return res;
   } catch (err) {
@@ -1170,7 +1311,8 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
       triggerProcessListings();
     },
     getCategoryMoreState: rootId => getCategoryMoreState(rootId),
-    loadMoreCategory: (rootId, rootTitle) => triggerCustomFeedCategoryMore(rootId, rootTitle)
+    loadMoreCategory: (rootId, rootTitle) => triggerCustomFeedCategoryMore(rootId, rootTitle),
+    undoLastFetch: () => undoLastCustomFeedFetch()
   });
 
   setSightingsChangeListener(() => {
@@ -1194,6 +1336,7 @@ export function unmountCustomFeedView() {
   activeFetchKind = null;
   activeFetchCatId = null;
   lastFetchProgress = null;
+  fetchUndoStack = [];
   mountedNodesByPid.clear();
   renderWindowSize = CUSTOM_FEED_RENDER_WINDOW;
   snapshotLoadSeq++;

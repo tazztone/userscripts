@@ -21,6 +21,8 @@ import {
   hasMoreCustomFeedPages,
   hasNextCustomFeedPage,
   hasMoreCategoryPages,
+  countPendingFetchRequests,
+  restoreCustomFeedSnapshot,
   clearCustomFeedPageCache,
   loadCustomFeedSnapshot
 } from '../../src/features/custom-feed-fetcher.js';
@@ -682,3 +684,79 @@ test('loadMoreCustomFeed and loadMoreCustomFeedCategory append on demand without
     clearSightings();
   }
 });
+
+test('countPendingFetchRequests counts active non-exhausted ratings for feed and category scopes', () => {
+  const prof = { id: 'cnt', ratings: ['2', '4'], pagesPerSource: 1, categoryMode: 'custom', includeCatIds: ['c1316', 'c653'] };
+  const snap = {
+    profileId: 'cnt',
+    feedPage: 0,
+    items: [{ pid: '1', price: 50 }],
+    cursorByRating: {
+      '2': { nextPage: 1, nextOffset: 24, pageSize: 24, exhausted: false },
+      '4': { nextPage: 1, nextOffset: 24, pageSize: 24, exhausted: false }
+    },
+    catCursors: {
+      c653: {
+        cursorByRating: {
+          '2': { nextPage: 1, nextOffset: 24, pageSize: 24, exhausted: true },
+          '4': { nextPage: 1, nextOffset: 24, pageSize: 24, exhausted: false }
+        }
+      }
+    }
+  };
+  assert.equal(countPendingFetchRequests({ ...snap, items: [] }, prof), 0);
+  assert.equal(countPendingFetchRequests(snap, prof), 2);
+  assert.equal(countPendingFetchRequests(snap, prof, 'c1316'), 2);
+  assert.equal(countPendingFetchRequests(snap, prof, 'c653'), 1);
+  assert.equal(countPendingFetchRequests(snap, prof, '__other__'), 0);
+
+  snap.cursorByRating['2'].exhausted = true;
+  assert.equal(countPendingFetchRequests(snap, prof), 1);
+  snap.cursorByRating['4'].exhausted = true;
+  assert.equal(countPendingFetchRequests(snap, prof), 0);
+
+  snap.catCursors.c653.cursorByRating['4'].exhausted = true;
+  assert.equal(countPendingFetchRequests(snap, prof, 'c653'), 0);
+});
+
+test('restoreCustomFeedSnapshot reverts cached and persisted snapshot after undo', async () => {
+  clearCustomFeedPageCache('undo-snap');
+  const prevLs = globalThis.localStorage;
+  const lsMap = new Map();
+  globalThis.localStorage = {
+    getItem: k => lsMap.get(k) ?? null,
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: k => lsMap.delete(k)
+  };
+  try {
+    const before = {
+      profileId: 'undo-snap',
+      feedPage: 0,
+      feedGen: 42,
+      updatedAt: 1000,
+      items: [{ pid: '1', price: 10 }],
+      cursorByRating: { '2': { nextPage: 1, nextOffset: 24, pageSize: 24, exhausted: false } }
+    };
+    const after = {
+      profileId: 'undo-snap',
+      feedPage: 0,
+      feedGen: 42,
+      updatedAt: 2000,
+      items: [{ pid: '1', price: 10 }, { pid: '2', price: 20 }],
+      cursorByRating: { '2': { nextPage: 2, nextOffset: 48, pageSize: 24, exhausted: true } }
+    };
+    await restoreCustomFeedSnapshot(after);
+    assert.equal((await loadCustomFeedSnapshot('undo-snap')).items.length, 2);
+
+    await restoreCustomFeedSnapshot(before);
+    const loaded = await loadCustomFeedSnapshot('undo-snap');
+    assert.equal(loaded.items.length, 1);
+    assert.equal(loaded.cursorByRating['2'].exhausted, false);
+    assert.equal(loaded.cursorByRating['2'].nextOffset, 24);
+  } finally {
+    if (prevLs === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLs;
+    clearCustomFeedPageCache('undo-snap');
+  }
+});
+

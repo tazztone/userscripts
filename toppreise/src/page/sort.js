@@ -369,7 +369,7 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
           toggleBtn.className = 'tp-cat-group-toggle';
           hdr.appendChild(toggleBtn);
           hdr.addEventListener?.('click', e => {
-            if (e?.target?.closest?.('.tp-cat-group-more')) return;
+            if (e?.target?.closest?.('.tp-cat-group-more, .tp-cat-group-undo')) return;
             toggleCategoryGroupCollapsed(grp.rootId);
             triggerProcessListings();
           });
@@ -396,8 +396,33 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
           hdr.classList?.toggle?.('tp-cat-group-collapsed', isCollapsed);
 
           const moreState = poolProvider?.getCategoryMoreState?.(grp.rootId) || null;
-          let moreBtn = hdr.querySelector?.('.tp-cat-group-more');
+          let actionsWrap = hdr.querySelector?.('.tp-cat-group-actions');
           if (moreState?.available && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+            if (!actionsWrap) {
+              actionsWrap = document.createElement('div');
+              actionsWrap.className = 'tp-cat-group-actions';
+              hdr.appendChild(actionsWrap);
+            }
+            let undoBtn = actionsWrap.querySelector?.('.tp-cat-group-undo');
+            if (!undoBtn) {
+              undoBtn = document.createElement('button');
+              undoBtn.type = 'button';
+              undoBtn.className = 'tp-cat-group-undo';
+              undoBtn.setAttribute?.('data-tp-cat-undo', grp.rootId);
+              undoBtn.textContent = '↩';
+              undoBtn.addEventListener?.('click', e => {
+                e?.stopPropagation?.();
+                getFeedPoolProvider()?.undoLastFetch?.();
+              });
+              actionsWrap.appendChild(undoBtn);
+            }
+            undoBtn.hidden = !moreState.canUndo;
+            undoBtn.disabled = !moreState.canUndo;
+            undoBtn.title = moreState.undoAdded > 0
+              ? `Letzten Abruf in „${grp.rootTitle}“ rückgängig machen (-${moreState.undoAdded} Deals)`
+              : `Letzten Abruf in „${grp.rootTitle}“ rückgängig machen`;
+
+            let moreBtn = actionsWrap.querySelector?.('.tp-cat-group-more');
             if (!moreBtn) {
               moreBtn = document.createElement('button');
               moreBtn.type = 'button';
@@ -407,21 +432,23 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
                 e?.stopPropagation?.();
                 getFeedPoolProvider()?.loadMoreCategory?.(grp.rootId, grp.rootTitle);
               });
-              hdr.appendChild(moreBtn);
+              actionsWrap.appendChild(moreBtn);
             }
+            const fetchCount = Number(moreState.fetchCount) || 0;
             const moreLabel = moreState.loading
               ? (moreState.progress ? `⏳ ${moreState.progress.step}/${moreState.progress.totalSteps}` : '⏳ …')
-              : (moreState.exhausted ? '✓ Alle' : '+ Mehr');
+              : (moreState.exhausted ? '✓ Alle' : (fetchCount > 0 ? `+ Mehr (${fetchCount})` : '+ Mehr'));
             if (moreBtn.textContent !== moreLabel) moreBtn.textContent = moreLabel;
             moreBtn.disabled = moreState.loading ? false : Boolean(moreState.exhausted || moreState.busy);
             moreBtn.classList?.toggle?.('tp-cat-more-loading', Boolean(moreState.loading));
+            const costStr = `${fetchCount} ${fetchCount === 1 ? 'Abruf' : 'Abrufe'}`;
             moreBtn.title = moreState.loading
               ? 'Kategorie-Abruf abbrechen'
               : (moreState.exhausted
                 ? `Alle verfügbaren Deals in „${grp.rootTitle}“ geladen`
-                : `Weitere Deals aus „${grp.rootTitle}“ laden`);
-          } else if (moreBtn) {
-            moreBtn.remove();
+                : `${costStr} · Weitere Deals aus „${grp.rootTitle}“ laden`);
+          } else if (actionsWrap) {
+            actionsWrap.remove();
           }
 
           if (hdr.parentElement !== primaryRow) {

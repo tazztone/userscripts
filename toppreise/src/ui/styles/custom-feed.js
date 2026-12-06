@@ -478,7 +478,13 @@ export const STYLES_CUSTOM_FEED = `
   .tp-cf-load-more-meta {
     display: flex !important;
     flex-direction: column !important;
-    gap: 2px !important;
+    gap: 3px !important;
+  }
+  .tp-cf-load-more-line {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
   }
   .tp-cf-load-more-ipp {
     font-size: 11px !important;
@@ -490,16 +496,42 @@ export const STYLES_CUSTOM_FEED = `
   .tp-cf-window-actions {
     display: inline-flex !important;
     align-items: center !important;
-    gap: 6px !important;
+    gap: 5px !important;
   }
   .tp-cf-window-actions[hidden] {
     display: none !important;
+  }
+  .tp-cf-link-btn {
+    border: 0 !important;
+    background: transparent !important;
+    padding: 0 2px !important;
+    color: var(--tp-acc-txt) !important;
+    font: 600 11.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
+    text-decoration: underline dotted !important;
+    cursor: pointer !important;
+    white-space: nowrap !important;
+  }
+  .tp-cf-link-btn:hover {
+    color: var(--tp-txt, #0f172a) !important;
+    text-decoration: underline solid !important;
+  }
+  .tp-cf-link-sep {
+    color: var(--tp-mut, #64748b) !important;
   }
   .tp-cf-bottom-actions {
     display: inline-flex !important;
     flex-wrap: wrap !important;
     align-items: center !important;
     gap: 8px !important;
+  }
+  .tp-cf-undo-btn {
+    color: var(--tp-warn-txt) !important;
+    border-color: rgba(245, 158, 11, 0.35) !important;
+  }
+  .tp-cf-undo-btn:hover:not(:disabled) {
+    background: rgba(245, 158, 11, 0.12) !important;
+    border-color: rgba(245, 158, 11, 0.6) !important;
+    color: var(--tp-warn-txt) !important;
   }
   .tp-cf-pager {
     display: inline-flex !important;

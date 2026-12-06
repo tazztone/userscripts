@@ -274,15 +274,32 @@ export function hasNextCustomFeedPage(snapshot, profile) {
 }
 
 export function hasMoreCategoryPages(snapshot, profile, rootId) {
-  const catId = normalizeCatId(rootId);
-  if (!catId || !snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return false;
+  return countPendingFetchRequests(snapshot, profile, rootId) > 0;
+}
+
+export function countPendingFetchRequests(snapshot, profile, rootId = null) {
+  if (!snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return 0;
   const norm = normalizeFeedProfile(profile);
-  const catState = snapshot.catCursors?.[catId];
-  if (!catState || typeof catState !== 'object') return true;
-  if (catState.exhausted === true) return false;
-  const cursors = catState.cursorByRating;
-  if (!cursors || typeof cursors !== 'object') return true;
-  return norm.ratings.some(r => !cursors[r]?.exhausted);
+  if (rootId !== null && rootId !== undefined) {
+    const catId = normalizeCatId(rootId);
+    if (!catId) return 0;
+    const catState = snapshot.catCursors?.[catId];
+    if (!catState || typeof catState !== 'object') return norm.ratings.length;
+    if (catState.exhausted === true) return 0;
+    const cursors = catState.cursorByRating;
+    if (!cursors || typeof cursors !== 'object') return norm.ratings.length;
+    return norm.ratings.filter(r => !cursors[r]?.exhausted).length;
+  }
+  const cursors = snapshot.cursorByRating;
+  if (!cursors || typeof cursors !== 'object') return norm.ratings.length;
+  return norm.ratings.filter(r => !cursors[r]?.exhausted).length;
+}
+
+export async function restoreCustomFeedSnapshot(snapshot) {
+  if (!snapshot?.profileId) return;
+  const pageIdx = Math.max(0, Math.floor(Number(snapshot.feedPage) || 0));
+  setCachedFeedPage(snapshot.profileId, pageIdx, snapshot);
+  await saveCustomFeedSnapshot(snapshot);
 }
 
 async function executeFeedFetchSteps({

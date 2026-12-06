@@ -437,6 +437,28 @@ export const SHADOW_MODAL_STYLES = `
     transition: opacity 0.3s ease, transform 0.3s ease;
   }
   .tp-toast.fade-out { opacity: 0; transform: translateY(6px); }
+  .tp-toast.tp-toast-interactive { pointer-events: auto; }
+  .tp-toast-action {
+    flex: 0 0 auto;
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--tp-line-soft);
+    background: var(--tp-tint);
+    color: var(--tp-acc-txt);
+    font: 700 11.5px/1.2 var(--tp-font, system-ui, sans-serif);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .tp-toast-action:hover {
+    background: var(--tp-acc, #10b981);
+    border-color: transparent;
+    color: #fff;
+  }
+  .tp-toast-action:focus-visible {
+    outline: 2px solid var(--tp-focus);
+    outline-offset: 2px;
+  }
 
   ${SHADOW_SECTION_STYLES}
 

@@ -291,9 +291,39 @@ export const STYLES_CARDS = `
   }
   .tp-cat-group-toggle:focus-visible,
   .tp-cat-group-more:focus-visible,
+  .tp-cat-group-undo:focus-visible,
   .tp-cat-group-header:focus-visible {
     outline: 2px solid var(--tp-focus, #3b82f6) !important;
     outline-offset: -2px !important;
+  }
+  .tp-cat-group-actions {
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    margin-right: 6px !important;
+  }
+  .tp-cat-group-undo {
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 24px !important;
+    padding: 0 7px !important;
+    border-radius: 6px !important;
+    border: 1px solid rgba(245, 158, 11, 0.4) !important;
+    background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
+    color: var(--tp-warn-txt) !important;
+    font: 700 12px/1 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+  }
+  .tp-cat-group-undo[hidden] {
+    display: none !important;
+  }
+  .tp-cat-group-undo:hover:not(:disabled) {
+    background: rgba(245, 158, 11, 0.16) !important;
+    border-color: rgba(245, 158, 11, 0.7) !important;
   }
   .tp-cat-group-more {
     flex: 0 0 auto !important;
@@ -302,7 +332,6 @@ export const STYLES_CARDS = `
     justify-content: center !important;
     height: 24px !important;
     padding: 0 9px !important;
-    margin-right: 6px !important;
     border-radius: 6px !important;
     border: 1px solid var(--tp-line-soft) !important;
     background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
