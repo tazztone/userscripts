@@ -29,6 +29,10 @@ export function toggleCategoryGroupCollapsed(rootId) {
   return true;
 }
 
+export function isCategoryGroupCollapsed(rootId) {
+  return Boolean(rootId && collapsedCatGroups.has(rootId));
+}
+
 export function setCategoryGroupCollapsed(rootId, collapsed) {
   if (!rootId) return false;
   if (collapsed) {

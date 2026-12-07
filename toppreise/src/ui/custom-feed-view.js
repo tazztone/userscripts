@@ -26,7 +26,7 @@ import { classifySighting, setSightingsChangeListener, formatRelativeAge } from 
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
 import { loadNativeCategoryTree, resolveCardCategory } from '../features/category-tree-model.js';
 import { isCustomFeedPage, isSearchPage, isShippingPriceActive, triggerProcessListings, scheduleProcessListings, runWithDomMutationLock, registerFeedPoolProvider } from '../page/adapter.js';
-import { setCategoryGroupCollapsed } from '../page/sort.js';
+import { isCategoryGroupCollapsed, setCategoryGroupCollapsed } from '../page/sort.js';
 import { getProductCards, getCardProductId } from '../page/cards.js';
 import { parseNegativeTerms } from '../page/card-filters.js';
 import { extractCanonicalPrice } from '../domain/price.js';
@@ -197,12 +197,29 @@ export function syncCustomFeedWindow() {
   }
 
   const currentCards = Array.from(row.children).filter(ch => ch.classList?.contains('Plugin_Product') || ch.classList?.contains('mixedBrowsingListProduct'));
+  const desiredSet = new Set(desiredNodes);
+  const currentSet = new Set(currentCards);
   const sameOrder = currentCards.length === desiredNodes.length && currentCards.every((c, i) => c === desiredNodes[i]);
+  const sameSet = currentCards.length === desiredNodes.length && desiredNodes.every(n => currentSet.has(n));
   if (!sameOrder) {
+    const preserveHeaders = CONFIG.CATEGORY_GROUP_ACTIVE === true && row.querySelector?.('.tp-cat-group-header');
     runWithDomMutationLock(() => {
-      const frag = document.createDocumentFragment();
-      for (const node of desiredNodes) frag.appendChild(node);
-      row.replaceChildren(frag);
+      if (preserveHeaders) {
+        if (!sameSet) {
+          for (const card of currentCards) {
+            if (!desiredSet.has(card)) card.remove();
+          }
+          const frag = document.createDocumentFragment();
+          for (const node of desiredNodes) {
+            if (!currentSet.has(node)) frag.appendChild(node);
+          }
+          if (frag.childNodes.length > 0) row.appendChild(frag);
+        }
+      } else {
+        const frag = document.createDocumentFragment();
+        for (const node of desiredNodes) frag.appendChild(node);
+        row.replaceChildren(frag);
+      }
     });
   }
 
@@ -875,13 +892,9 @@ function applyAppendedSnapshot(snapshot, { addedCount = 0, expandCategoryId = nu
       minOffers: CONFIG.MIN_OFFERS
     });
     if (expandCategoryId) {
-      let lastCatIdx = -1;
-      for (let i = 0; i < evalRes.visibleEntries.length; i++) {
-        const cat = resolveCardCategory(evalRes.visibleEntries[i].item?.dataLink || '');
-        if (cat.rootId === expandCategoryId) lastCatIdx = i;
-      }
-      if (lastCatIdx >= renderWindowSize) {
-        renderWindowSize = lastCatIdx + 1;
+      if (evalRes.visibleEntries.length > renderWindowSize) {
+        const step = Math.max(Number(addedCount) || 0, 24);
+        renderWindowSize = Math.min(evalRes.visibleEntries.length, renderWindowSize + step);
       }
     } else if (addedCount > 0 && evalRes.visibleEntries.length > renderWindowSize) {
       renderWindowSize = Math.min(evalRes.visibleEntries.length, renderWindowSize + addedCount);
@@ -1033,6 +1046,10 @@ export async function undoLastCustomFeedFetch() {
     ? entry.prevRenderWindowSize
     : CUSTOM_FEED_RENDER_WINDOW;
 
+  if (entry.kind === 'category' && entry.rootId && typeof entry.prevCollapsed === 'boolean') {
+    setCategoryGroupCollapsed(entry.rootId, entry.prevCollapsed);
+  }
+
   const validItems = Array.isArray(restored.items) ? restored.items : [];
   const itemByPid = new Map(validItems.map(it => [String(it.pid), it]));
 
@@ -1045,16 +1062,36 @@ export async function undoLastCustomFeedFetch() {
     const row = listWrap?.querySelector('.row') || listWrap;
     if (row) {
       runWithDomMutationLock(() => {
+        const keptPids = new Set();
         for (const card of getProductCards(row)) {
           const pid = getCardProductId(card);
           const pidStr = pid ? String(pid) : '';
           if (!pidStr || !itemByPid.has(pidStr)) {
             card.remove();
           } else {
+            keptPids.add(pidStr);
             const it = itemByPid.get(pidStr);
             card.dataset.tpFeedSources = (it.sources || []).join(',');
             if (it.isDoubleHit) card.dataset.tpFeedDoubleHit = '1';
             else delete card.dataset.tpFeedDoubleHit;
+          }
+        }
+        // When undoing across the 60-item window boundary back to <= 60 items,
+        // re-mount any original items that were evicted while windowed.
+        if (!isWindowedSnapshotActive()) {
+          const missingItems = validItems.filter(it => it?.pid && !keptPids.has(String(it.pid)));
+          if (missingItems.length > 0) {
+            const parsedMap = parseWindowItemsIntoNodes(missingItems, restored?.sanitized === true);
+            const frag = document.createDocumentFragment();
+            for (const it of missingItems) {
+              const pidStr = String(it.pid);
+              const node = parsedMap.get(pidStr);
+              if (node) {
+                mountedNodesByPid.set(pidStr, node);
+                frag.appendChild(node);
+              }
+            }
+            if (frag.childNodes.length > 0) row.appendChild(frag);
           }
         }
       });
@@ -1166,6 +1203,7 @@ export async function triggerCustomFeedCategoryMore(rootId, rootTitle = '', { on
   }
   const prevSnapshot = currentSnapshot;
   const prevRenderWindowSize = renderWindowSize;
+  const prevCollapsed = isCategoryGroupCollapsed(catId);
   activeFetchKind = 'category';
   activeFetchCatId = catId;
   lastFetchProgress = null;
@@ -1193,7 +1231,8 @@ export async function triggerCustomFeedCategoryMore(rootId, rootTitle = '', { on
         label,
         addedCount: res.addedCount,
         prevSnapshot,
-        prevRenderWindowSize
+        prevRenderWindowSize,
+        prevCollapsed
       });
     }
     applyAppendedSnapshot(res.snapshot, {

@@ -760,3 +760,81 @@ test('restoreCustomFeedSnapshot reverts cached and persisted snapshot after undo
   }
 });
 
+test('loadMoreCustomFeedCategory deduplicates against earlier pages and auto-advances when page 0 yields 0 new items', async () => {
+  clearSightings();
+  clearCustomFeedPageCache('cat-dedupe');
+  const prevDOMParser = globalThis.DOMParser;
+
+  const makeCard = (pid, price, link) => ({
+    nodeType: 1,
+    tagName: 'DIV',
+    dataset: { entityId: pid },
+    attributes: [],
+    children: [],
+    outerHTML: `<div class="Plugin_Product" data-entity-id="${pid}">${price}</div>`,
+    getAttribute: k => (k === 'data-link' ? link : null),
+    removeAttribute() {},
+    cloneNode() { return this; },
+    closest: () => null,
+    querySelector: sel => {
+      if (sel.includes('Plugin_Price')) return { textContent: String(price) };
+      if (sel.includes('preisvergleich')) return { getAttribute: () => link };
+      return null;
+    },
+    querySelectorAll: () => []
+  });
+
+  globalThis.DOMParser = class {
+    parseFromString(html) {
+      if (html.includes('PAGE0_MAIN')) {
+        return { querySelectorAll: () => [makeCard('1', 100, '/preisvergleich/Kopfhoerer/A-p1'), makeCard('2', 110, '/preisvergleich/Kopfhoerer/B-p2')], body: {} };
+      }
+      if (html.includes('PAGE1_MAIN')) {
+        return { querySelectorAll: () => [makeCard('3', 120, '/preisvergleich/Kopfhoerer/C-p3')], body: {} };
+      }
+      if (html.includes('CAT_P0_DUPES')) {
+        // Contains pid 1 (seen on page 0) and pid 3 (already on page 1) -> 0 new items!
+        return { querySelectorAll: () => [makeCard('1', 100, '/preisvergleich/Kopfhoerer/A-p1'), makeCard('3', 120, '/preisvergleich/Kopfhoerer/C-p3')], body: {} };
+      }
+      if (html.includes('CAT_P1_NEW')) {
+        // Auto-advanced step: returns pid 1 (filtered by seenEarlier) and pid 4 (new!)
+        return { querySelectorAll: () => [makeCard('1', 100, '/preisvergleich/Kopfhoerer/A-p1'), makeCard('4', 95, '/preisvergleich/Kopfhoerer/D-p4')], body: {} };
+      }
+      return { querySelectorAll: () => [], body: {} };
+    }
+  };
+
+  const seenUrls = [];
+  const customFetch = async url => {
+    seenUrls.push(url);
+    if (url.includes('cpsids=c653&')) {
+      const body = url.includes('%2bo~24')
+        ? '<div class="f_Plugin_Filter_Pagination_MixedBrowsingList" data-page="1"></div> CAT_P1_NEW'
+        : '<span class="f_hits">60 Treffer</span> CAT_P0_DUPES';
+      return { ok: true, status: 200, text: async () => body };
+    }
+    if (url.includes('%2bo~24')) {
+      return { ok: true, status: 200, text: async () => '<span class="f_hits">60 Treffer</span> PAGE1_MAIN' };
+    }
+    return { ok: true, status: 200, text: async () => '<span class="f_hits">60 Treffer</span> PAGE0_MAIN' };
+  };
+
+  try {
+    const prof = { id: 'cat-dedupe', ratings: ['2'], pagesPerSource: 1, categoryMode: 'custom', includeCatIds: ['c1316', 'c653'] };
+    const r0 = await refreshCustomFeed(prof, { customFetch, pacingMs: 0 });
+    const r1 = await loadCustomFeedPage(prof, 1, r0.snapshot, { customFetch, pacingMs: 0 });
+    assert.deepEqual(r1.snapshot.items.map(i => i.pid), ['3']);
+
+    // Category fetch on page 1: page 0 returns only pid 1 (on page 0) + pid 3 (on page 1),
+    // so it auto-advances to o~24, still filters pid 1 via seenEarlier, and adds only pid 4.
+    const rc = await loadMoreCustomFeedCategory(prof, 'c653', r1.snapshot, { customFetch, pacingMs: 0 });
+    assert.equal(rc.addedCount, 1);
+    assert.deepEqual(rc.snapshot.items.map(i => i.pid), ['3', '4']);
+    assert.ok(seenUrls.some(u => u.includes('cpsids=c653&') && u.includes('%2bo~24')));
+  } finally {
+    globalThis.DOMParser = prevDOMParser;
+    clearCustomFeedPageCache('cat-dedupe');
+    clearSightings();
+  }
+});
+

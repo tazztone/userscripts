@@ -255,6 +255,7 @@ export function createDevServer(options = {}) {
 
     const hostHeader = req.headers.host || `${host}:${port}`;
     const hostUrl = `http://${hostHeader}`;
+    const escapedHostUrl = hostUrl.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     let urlObj;
     try {
       urlObj = new URL(req.url, hostUrl);
@@ -294,7 +295,7 @@ export function createDevServer(options = {}) {
 </head>
 <body>
   <h1>⚡ Userscript Development Sync Server</h1>
-  <p>Live session bridge active on <code>${hostUrl}</code>. Changes to source files rebuild instantly.</p>
+  <p>Live session bridge active on <code>${escapedHostUrl}</code>. Changes to source files rebuild instantly.</p>
 
   <div class="card">
     <div class="title">Interactive Preview &amp; Simulator</div>
@@ -755,7 +756,10 @@ function main() {
     process.exit(1);
   });
   server.listen(port, host, () => {
-    console.log(`⚡ Userscript Sync Server running at http://${host}:${port}/`);
+    const displayUrl = host === '0.0.0.0'
+      ? `http://127.0.0.1:${port}/ (bound on 0.0.0.0)`
+      : `http://${host}:${port}/`;
+    console.log(`⚡ Userscript Sync Server running at ${displayUrl}`);
     if (targetScript === 'toppreise') {
       console.log(`📁 Tracking source changes across toppreise/src/ ...`);
     } else {

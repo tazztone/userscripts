@@ -1016,9 +1016,71 @@ export async function loadMoreCustomFeedCategory(rawProfile, rootId, existingSna
     });
 
     const freshItems = mergeFetchedCards(newBatches);
-    const { mergedItems, addedItems } = mergeSnapshotItems(existingSnapshot.items, freshItems);
-    const { cursorByRating: catCursorByRating, totalHits: catTotalHits } = serializeCursorState(ratingState);
-    const catExhausted = !profile.ratings.some(r => !catCursorByRating[r]?.exhausted);
+    const pageIdx = Number(existingSnapshot.feedPage) || 0;
+    const seenEarlier = new Set();
+    const earlierPages = sessionPageCache.get(profile.id);
+    if (earlierPages && earlierPages.size > 0 && pageIdx > 0) {
+      for (const [k, snap] of earlierPages.entries()) {
+        if (k < pageIdx && Array.isArray(snap?.items)) {
+          for (const it of snap.items) {
+            if (it?.pid) seenEarlier.add(String(it.pid));
+          }
+        }
+      }
+    }
+
+    let { mergedItems, addedItems } = mergeSnapshotItems(existingSnapshot.items, freshItems, seenEarlier);
+    let { cursorByRating: catCursorByRating, totalHits: catTotalHits } = serializeCursorState(ratingState);
+    let catExhausted = !profile.ratings.some(r => !catCursorByRating[r]?.exhausted);
+
+    if (!prevCatState && addedItems.length === 0 && !catExhausted) {
+      if (pacingMs > 0) {
+        await sleepAbortable(pacingMs, signal);
+      }
+      const nextStartPage = {};
+      const nextStartOffset = {};
+      const nextSkip = new Set();
+      for (const r of profile.ratings) {
+        const st = ratingState.get(r);
+        if (!st || st.exhausted) {
+          nextSkip.add(r);
+        } else {
+          nextStartPage[r] = st.nextPage;
+          nextStartOffset[r] = st.nextOffset;
+        }
+      }
+      if (nextSkip.size < profile.ratings.length) {
+        const { plan: nextPlan } = buildFetchPlan(profile, {}, baseOrigin, {
+          cpsidsOverride: scope.cpsids,
+          excludedSubcatSlugsOverride: scope.excludedSubcatSlugs,
+          startPageByRating: nextStartPage,
+          startOffsetByRating: nextStartOffset,
+          skipRatings: nextSkip,
+          pageSize: fallbackPageSize,
+          pagesOverride: 1
+        });
+        const extraBatches = await executeFeedFetchSteps({
+          plan: nextPlan,
+          profile,
+          cpsids,
+          baseOrigin,
+          excludedSubcatSlugs,
+          ratingState,
+          onProgress,
+          customFetch,
+          pacingMs,
+          signal
+        });
+        const extraFresh = mergeFetchedCards(extraBatches);
+        const secondMerge = mergeSnapshotItems(mergedItems, extraFresh, seenEarlier);
+        mergedItems = secondMerge.mergedItems;
+        addedItems = [...addedItems, ...secondMerge.addedItems];
+        const serialized2 = serializeCursorState(ratingState);
+        catCursorByRating = serialized2.cursorByRating;
+        catTotalHits = serialized2.totalHits || catTotalHits;
+        catExhausted = !profile.ratings.some(r => !catCursorByRating[r]?.exhausted);
+      }
+    }
 
     const priceBasis = isShippingPriceActive() ? 's' : 'p';
     const sightingsSummary = addedItems.length > 0
@@ -1029,7 +1091,6 @@ export async function loadMoreCustomFeedCategory(rawProfile, rootId, existingSna
         )
       : { freshCount: 0, droppedCount: 0 };
 
-    const pageIdx = Number(existingSnapshot.feedPage) || 0;
     const nowTs = Date.now();
     const nextCatCursors = {
       ...(existingSnapshot.catCursors || {}),

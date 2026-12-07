@@ -800,7 +800,6 @@ def test_custom_feed_on_demand_more_per_category_and_end_of_feed(page: Page):
                 id: 'default', name: 'OnDemand Feed', ratings: ['2'], categoryMode: 'custom',
                 includeCatIds: ['c1316', 'c653'], pagesPerSource: 1
             }]);
-            window.ToppreiseSuite.updateConfig('CATEGORY_GROUP_ACTIVE', true);
             window.__tpMoreUrls = [];
             const origFetch = window.fetch;
             window.fetch = async (url, opts) => {
@@ -820,6 +819,7 @@ def test_custom_feed_on_demand_more_per_category_and_end_of_feed(page: Page):
             };
             location.hash = '#tp-feed';
             window.ToppreiseSuite.handleRouteTransition();
+            window.ToppreiseSuite.updateConfig('CATEGORY_GROUP_ACTIVE', true);
         }""",
         [card_foto_1, card_hifi_1, card_hifi_2, card_foto_2],
     )
@@ -885,6 +885,64 @@ def test_custom_feed_on_demand_more_per_category_and_end_of_feed(page: Page):
     assert 'cpsids=c653&' in urls[1] and '%2bo~' not in urls[1]
     assert 'cpsids=c653&' in urls[2] and '%2bo~' not in urls[2]
     assert 'cpsids=c1316.c653' in urls[3] and '%2bo~24' in urls[3]
+
+
+def test_custom_feed_undo_across_window_boundary_remounts_all_items(page: Page):
+    """Crossing <=60 -> >60 (windowed with evicted cards) -> Undo back to <=60 re-mounts all original cards."""
+    initial_cards = "".join(_card_html(str(4000 + i), f"Init Item {i}", "200.00").replace("/Smartphones/", "/Drohnen/") for i in range(55))
+    extra_cards = "".join(_card_html(str(5000 + i), f"Extra Item {i}", "150.00").replace("/Smartphones/", "/Drohnen/") for i in range(35))
+
+    page.evaluate(
+        """([initHtml, extraHtml]) => {
+            document.body.setAttribute('data-current_url', '/produktsuche');
+            document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+            if (!document.querySelector('.f_browsingListContainer')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'f_browsingListContainer';
+                const nativeList = document.createElement('div');
+                nativeList.className = 'Plugin_MixedBrowsingList';
+                wrap.appendChild(nativeList);
+                document.body.appendChild(wrap);
+            }
+            localStorage.setItem('c_cm_data_de', JSON.stringify([
+                { id: 'c1316', parentID: 'root', title: 'Foto & Video', url: '/produktsuche/Foto-Video-c1316',
+                  children: [{ id: 'c2901', parentID: 'c1316', title: 'Drohnen', url: '/produktsuche/Drohnen-c2901' }] }
+            ]));
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default', name: 'Boundary Feed', ratings: ['2'], categoryMode: 'custom',
+                includeCatIds: ['c1316'], pagesPerSource: 1
+            }]);
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    const body = url.includes('%2bo~24')
+                        ? `<span class="f_hits">35 Treffer</span>${extraHtml}`
+                        : `<span class="f_hits">100 Treffer</span>${initHtml}`;
+                    return { ok: true, status: 200, text: async () => body };
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+            window.ToppreiseSuite.updateConfig('CATEGORY_GROUP_ACTIVE', true);
+        }""",
+        [initial_cards, extra_cards],
+    )
+
+    page.wait_for_selector('#tp-cf-refresh-btn')
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="4054"]')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 55
+
+    page.click('#tp-cf-append-more-btn')
+    page.wait_for_selector('#tp-cf-undo-btn')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() >= 60
+
+    # Undo back to 55 items (<= 60): all 55 original cards must be present in DOM
+    page.click('#tp-cf-undo-btn')
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 55
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="4054"]').count() == 1
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="5000"]').count() == 0
 
 
 
