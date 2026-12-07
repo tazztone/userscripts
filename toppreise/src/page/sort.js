@@ -50,6 +50,7 @@ export function resetCollapsedCategoryGroups() {
 function clearCategoryGroupingDom(root = (typeof document !== 'undefined' ? document : null)) {
   if (!root || typeof root.querySelectorAll !== 'function') return;
   for (const hdr of root.querySelectorAll('.tp-cat-group-header')) hdr.remove();
+  for (const ftr of root.querySelectorAll('.tp-cat-group-footer')) ftr.remove();
   for (const el of root.querySelectorAll('.tp-cat-collapsed')) el.classList.remove('tp-cat-collapsed');
   for (const sep of root.querySelectorAll('[data-tp-cat-hidden="1"]')) {
     sep.style?.removeProperty?.('display');
@@ -344,16 +345,24 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
         );
 
       const existingHeaders = new Map();
+      const existingFooters = new Map();
       if (typeof primaryRow.querySelectorAll === 'function') {
         for (const h of primaryRow.querySelectorAll('.tp-cat-group-header')) {
           const rid = h.getAttribute?.('data-tp-cat-root') || h.dataset?.tpCatRoot;
           if (rid) existingHeaders.set(rid, h);
+        }
+        for (const f of primaryRow.querySelectorAll('.tp-cat-group-footer')) {
+          const rid = f.getAttribute?.('data-tp-cat-footer') || f.dataset?.tpCatFooter;
+          if (rid) existingFooters.set(rid, f);
         }
       }
 
       const activeRootIds = new Set(activeGroups.map(g => g.rootId));
       for (const [rid, h] of existingHeaders.entries()) {
         if (!activeRootIds.has(rid)) h.remove();
+      }
+      for (const [rid, f] of existingFooters.entries()) {
+        if (!activeRootIds.has(rid)) f.remove();
       }
 
       const trailingAnchor = primaryRow.querySelector?.('.Plugin_ProductOfferSeparator, .Plugin_Offer') || null;
@@ -372,16 +381,17 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
           toggleBtn.type = 'button';
           toggleBtn.className = 'tp-cat-group-toggle';
           hdr.appendChild(toggleBtn);
-          hdr.addEventListener?.('click', e => {
-            if (e?.target?.closest?.('.tp-cat-group-more, .tp-cat-group-undo')) return;
+          hdr.addEventListener?.('click', () => {
             toggleCategoryGroupCollapsed(grp.rootId);
             triggerProcessListings();
           });
         }
         if (hdr) {
           const chev = isCollapsed ? '▸' : '▾';
+          const poolTotal = Number(poolProvider?.getCategoryTotalCount?.(grp.rootId)) || 0;
+          const countStr = poolTotal > grp.visibleCount ? `${grp.visibleCount} / ${poolTotal}` : `${grp.visibleCount}`;
           const topPctStr = grp.bestBadgePct > 0 ? ` · top -${Math.round(grp.bestBadgePct)}%` : '';
-          const nextText = `${chev} ${grp.rootTitle} (${grp.visibleCount})${topPctStr}`;
+          const nextText = `${chev} ${grp.rootTitle} (${countStr})${topPctStr}`;
           let toggleBtn = hdr.querySelector?.('.tp-cat-group-toggle');
           if (!toggleBtn && typeof document !== 'undefined' && typeof document.createElement === 'function') {
             toggleBtn = document.createElement('button');
@@ -396,64 +406,9 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
           } else if (hdr.textContent !== nextText) {
             hdr.textContent = nextText;
           }
-          hdr.setAttribute?.('aria-expanded', String(!isCollapsed));
+          hdr.removeAttribute?.('aria-expanded');
           hdr.classList?.toggle?.('tp-cat-group-collapsed', isCollapsed);
-
-          const moreState = poolProvider?.getCategoryMoreState?.(grp.rootId) || null;
-          let actionsWrap = hdr.querySelector?.('.tp-cat-group-actions');
-          if (moreState?.available && typeof document !== 'undefined' && typeof document.createElement === 'function') {
-            if (!actionsWrap) {
-              actionsWrap = document.createElement('div');
-              actionsWrap.className = 'tp-cat-group-actions';
-              hdr.appendChild(actionsWrap);
-            }
-            let undoBtn = actionsWrap.querySelector?.('.tp-cat-group-undo');
-            if (!undoBtn) {
-              undoBtn = document.createElement('button');
-              undoBtn.type = 'button';
-              undoBtn.className = 'tp-cat-group-undo';
-              undoBtn.setAttribute?.('data-tp-cat-undo', grp.rootId);
-              undoBtn.textContent = '↩';
-              undoBtn.addEventListener?.('click', e => {
-                e?.stopPropagation?.();
-                getFeedPoolProvider()?.undoLastFetch?.();
-              });
-              actionsWrap.appendChild(undoBtn);
-            }
-            undoBtn.hidden = !moreState.canUndo;
-            undoBtn.disabled = !moreState.canUndo;
-            undoBtn.title = moreState.undoAdded > 0
-              ? `Letzten Abruf in „${grp.rootTitle}“ rückgängig machen (-${moreState.undoAdded} Deals)`
-              : `Letzten Abruf in „${grp.rootTitle}“ rückgängig machen`;
-
-            let moreBtn = actionsWrap.querySelector?.('.tp-cat-group-more');
-            if (!moreBtn) {
-              moreBtn = document.createElement('button');
-              moreBtn.type = 'button';
-              moreBtn.className = 'tp-cat-group-more';
-              moreBtn.setAttribute?.('data-tp-cat-more', grp.rootId);
-              moreBtn.addEventListener?.('click', e => {
-                e?.stopPropagation?.();
-                getFeedPoolProvider()?.loadMoreCategory?.(grp.rootId, grp.rootTitle);
-              });
-              actionsWrap.appendChild(moreBtn);
-            }
-            const fetchCount = Number(moreState.fetchCount) || 0;
-            const moreLabel = moreState.loading
-              ? (moreState.progress ? `⏳ ${moreState.progress.step}/${moreState.progress.totalSteps}` : '⏳ …')
-              : (moreState.exhausted ? '✓ Alle' : (fetchCount > 0 ? `+ Mehr (${fetchCount})` : '+ Mehr'));
-            if (moreBtn.textContent !== moreLabel) moreBtn.textContent = moreLabel;
-            moreBtn.disabled = moreState.loading ? false : Boolean(moreState.exhausted || moreState.busy);
-            moreBtn.classList?.toggle?.('tp-cat-more-loading', Boolean(moreState.loading));
-            const costStr = `${fetchCount} ${fetchCount === 1 ? 'Abruf' : 'Abrufe'}`;
-            moreBtn.title = moreState.loading
-              ? 'Kategorie-Abruf abbrechen'
-              : (moreState.exhausted
-                ? `Alle verfügbaren Deals in „${grp.rootTitle}“ geladen`
-                : `${costStr} · Weitere Deals aus „${grp.rootTitle}“ laden`);
-          } else if (actionsWrap) {
-            actionsWrap.remove();
-          }
+          hdr.querySelector?.('.tp-cat-group-actions')?.remove?.();
 
           if (hdr.parentElement !== primaryRow) {
             primaryRow.insertBefore(hdr, trailingAnchor);
@@ -477,6 +432,73 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
             item.style.setProperty('order', itemOrder, 'important');
           }
           orderedNodes.push(item);
+        }
+
+        const moreState = poolProvider?.getCategoryMoreState?.(grp.rootId) || null;
+        let footer = existingFooters.get(grp.rootId);
+        if (moreState?.available && !isCollapsed && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          if (!footer) {
+            footer = document.createElement('div');
+            footer.className = 'tp-cat-group-footer';
+            footer.setAttribute?.('data-tp-cat-footer', grp.rootId);
+          }
+          let moreBtn = footer.querySelector?.('.tp-cat-group-more');
+          if (!moreBtn) {
+            moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'tp-cat-group-more';
+            moreBtn.setAttribute?.('data-tp-cat-more', grp.rootId);
+            moreBtn.addEventListener?.('click', e => {
+              e?.stopPropagation?.();
+              getFeedPoolProvider()?.loadMoreCategory?.(grp.rootId, grp.rootTitle);
+            });
+            footer.appendChild(moreBtn);
+          }
+          moreBtn.setAttribute?.('data-tp-cat-title', grp.rootTitle);
+          const fetchCount = Number(moreState.fetchCount) || 0;
+          const scopeLabel = `in „${grp.rootTitle}“`;
+          const moreLabel = moreState.loading
+            ? (moreState.progress ? `⏳ Lade (${moreState.progress.step}/${moreState.progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+            : (moreState.exhausted ? `✓ Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
+          if (moreBtn.textContent !== moreLabel) moreBtn.textContent = moreLabel;
+          moreBtn.disabled = moreState.loading ? false : Boolean(moreState.exhausted || moreState.busy);
+          moreBtn.classList?.toggle?.('tp-cat-more-loading', Boolean(moreState.loading));
+          const costStr = `${fetchCount} ${fetchCount === 1 ? 'Abruf' : 'Abrufe'}`;
+          moreBtn.title = moreState.loading
+            ? 'Kategorie-Abruf abbrechen'
+            : (moreState.exhausted
+              ? `Alle verfügbaren Deals ${scopeLabel} geladen`
+              : `${costStr} · Weitere Deals ${scopeLabel} laden`);
+
+          let undoBtn = footer.querySelector?.('.tp-cat-group-undo');
+          if (!undoBtn) {
+            undoBtn = document.createElement('button');
+            undoBtn.type = 'button';
+            undoBtn.className = 'tp-cat-group-undo';
+            undoBtn.setAttribute?.('data-tp-cat-undo', grp.rootId);
+            undoBtn.textContent = '↩ Rückgängig';
+            undoBtn.addEventListener?.('click', e => {
+              e?.stopPropagation?.();
+              getFeedPoolProvider()?.undoLastFetch?.();
+            });
+            footer.appendChild(undoBtn);
+          }
+          undoBtn.hidden = !moreState.canUndo;
+          undoBtn.disabled = !moreState.canUndo;
+          undoBtn.title = moreState.undoAdded > 0
+            ? `Letzten Abruf ${scopeLabel} rückgängig machen (-${moreState.undoAdded} Deals)`
+            : `Letzten Abruf ${scopeLabel} rückgängig machen`;
+
+          if (footer.parentElement !== primaryRow) {
+            primaryRow.insertBefore(footer, trailingAnchor);
+          }
+          const ftrOrder = String(orderCursor++);
+          if (footer.style && footer.style.order !== ftrOrder) {
+            footer.style.setProperty('order', ftrOrder, 'important');
+          }
+          orderedNodes.push(footer);
+        } else if (footer) {
+          footer.remove();
         }
       }
 

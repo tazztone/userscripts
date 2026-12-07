@@ -136,6 +136,7 @@ export function buildBundle() {
     'ui/batch-dialogs.js',
     'ui/batch-popover.js',
     'ui/custom-feed-config.js',
+    'ui/custom-feed-controls.js',
     'ui/custom-feed-view.js',
     'ui/floating-cta.js',
     'features/product-detail.js',

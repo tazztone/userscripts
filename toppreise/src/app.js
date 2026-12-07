@@ -99,7 +99,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.622
+// @version      2.18.623
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -130,7 +130,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.622';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.623';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -389,7 +389,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
   let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
   let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-subcat-pill';
+  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,#tp-cf-window-sentinel,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-group-footer,.tp-cat-subcat-pill';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {

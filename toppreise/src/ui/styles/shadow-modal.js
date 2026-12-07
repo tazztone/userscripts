@@ -419,6 +419,11 @@ export const SHADOW_MODAL_STYLES = `
     #tp-toast-container {
       bottom: 46px;
       right: 6px;
+      max-width: calc(100vw - 12px);
+    }
+    .tp-toast {
+      max-width: calc(100vw - 16px);
+      flex-wrap: wrap;
     }
   }
   .tp-toast {

@@ -36,10 +36,18 @@ import { CONFIG, updateConfig } from '../state/config.js';
 import { showToast } from './toast.js';
 import { openCustomFeedConfig, closeCustomFeedConfig } from './custom-feed-config.js';
 
-export const NAV_FEED_ID = 'tp-nav-custom-feed';
-export const FEED_HEADER_ID = 'tp-custom-feed-header';
-export const FEED_LIST_ID = 'tp-custom-feed-list';
-export const FEED_LOAD_MORE_BAR_ID = 'tp-cf-load-more-bar';
+import {
+  NAV_FEED_ID,
+  FEED_HEADER_ID,
+  FEED_LIST_ID,
+  FEED_LOAD_MORE_BAR_ID,
+  renderNavbarFeedLink,
+  renderCustomFeedHeaderView,
+  renderLoadMoreBarView,
+  disconnectFeedWindowSentinel
+} from './custom-feed-controls.js';
+
+export { NAV_FEED_ID, FEED_HEADER_ID, FEED_LIST_ID, FEED_LOAD_MORE_BAR_ID };
 const PENDING_FEED_KEY = 'tp_pending_custom_feed';
 const PENDING_FEED_TTL_MS = 15000;
 
@@ -59,12 +67,19 @@ let lastFetchProgress = null;
 const MAX_FETCH_UNDO_STACK = 10;
 let fetchUndoStack = [];
 
-function formatMoreLabel(fetchCount) {
-  return fetchCount > 0 ? `+ Mehr (${fetchCount})` : '+ Mehr';
-}
-
 function formatFetchCostPrefix(fetchCount) {
   return `${fetchCount} ${fetchCount === 1 ? 'Abruf' : 'Abrufe'}`;
+}
+
+function getCategoryTotalCount(rootId) {
+  const catId = normalizeCatId(rootId);
+  if (!catId || !lastPoolEval?.visibleEntries) return 0;
+  let total = 0;
+  for (const entry of lastPoolEval.visibleEntries) {
+    const cat = resolveCardCategory(entry.item?.dataLink || '');
+    if (cat.rootId === catId) total++;
+  }
+  return total;
 }
 
 function pushFetchUndoEntry(entry) {
@@ -107,18 +122,20 @@ function syncCategoryMoreButtons(progress = null) {
     const catId = btn.getAttribute('data-tp-cat-more');
     const st = getCategoryMoreState(catId, progress);
     if (!st.available) continue;
+    const title = btn.getAttribute('data-tp-cat-title') || '';
+    const scopeLabel = title ? `in „${title}“` : 'in dieser Kategorie';
     const label = st.loading
-      ? (st.progress ? `⏳ ${st.progress.step}/${st.progress.totalSteps}` : '⏳ …')
-      : (st.exhausted ? '✓ Alle' : formatMoreLabel(st.fetchCount));
+      ? (st.progress ? `⏳ Lade (${st.progress.step}/${st.progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
+      : (st.exhausted ? `✓ Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
     if (btn.textContent !== label) btn.textContent = label;
     btn.disabled = st.loading ? false : Boolean(st.exhausted || st.busy);
     btn.classList.toggle('tp-cat-more-loading', Boolean(st.loading));
     if (st.loading) {
       btn.title = 'Kategorie-Abruf abbrechen';
     } else if (st.exhausted) {
-      btn.title = 'Alle verfügbaren Deals dieser Kategorie geladen';
+      btn.title = `Alle verfügbaren Deals ${scopeLabel} geladen`;
     } else {
-      btn.title = `${formatFetchCostPrefix(st.fetchCount)} · Weitere Deals dieser Kategorie laden`;
+      btn.title = `${formatFetchCostPrefix(st.fetchCount)} · Weitere Deals ${scopeLabel} laden`;
     }
     const undoBtn = btn.parentElement?.querySelector?.('.tp-cat-group-undo');
     if (undoBtn) {
@@ -305,44 +322,13 @@ function saveFeedProfiles(profiles, activeId) {
 }
 
 export function ensureNavbarFeedLink() {
-  if (typeof document === 'undefined') return null;
-  let link = document.getElementById(NAV_FEED_ID);
-  if (!link) {
-    link = document.createElement('a');
-    link.id = NAV_FEED_ID;
-    link.href = '/produktsuche#tp-feed';
-    link.textContent = '✨ Mein Feed';
-    link.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
-    link.addEventListener('click', e => {
-      if (isCustomFeedPage()) {
-        e.preventDefault();
-        clearPendingCustomFeed();
-        markIntentionalCustomFeedExit();
-        if (typeof location !== 'undefined') location.hash = '';
-      } else if (isSearchPage()) {
-        e.preventDefault();
-        if (typeof location !== 'undefined') location.hash = '#tp-feed';
-      } else {
-        markPendingCustomFeed();
-      }
-    });
-    const host =
-      document.querySelector('#Plugin_MainHead .Plugin_ProductHistoryDropdownArea')?.parentElement ||
-      document.querySelector('.Plugin_MainHead .row') ||
-      document.querySelector('#Plugin_MainHead') ||
-      document.querySelector('#Plugin_CategoryMenu') ||
-      document.body;
-    if (host && host !== document.body) {
-      host.appendChild(link);
-    }
-  }
-  const active = isCustomFeedPage();
-  link.classList.toggle('tp-nav-active', active);
-  link.textContent = active ? '✨ Mein Feed · ✕' : '✨ Mein Feed';
-  link.title = active
-    ? 'Zurück zur normalen Produktsuche'
-    : 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
-  return link;
+  return renderNavbarFeedLink({
+    onBeforeExit: () => {
+      clearPendingCustomFeed();
+      markIntentionalCustomFeedExit();
+    },
+    onBeforeEnter: () => markPendingCustomFeed()
+  });
 }
 
 export function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot, precomputedCards = null) {
@@ -375,412 +361,76 @@ export function computeVisibleFeedCounts(listRoot, snapshot = currentSnapshot, p
   return { fresh, dropped, filtered, visible: visiblePids.length, visiblePids };
 }
 
-function ensureHeaderSkeleton(header) {
-  if (header.dataset.tpCfBound === '1') return;
-  header.dataset.tpCfBound = '1';
-  header.innerHTML = `
-    <div class="tp-cf-left">
-      <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
-      <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren" aria-label="Aktiven Feed konfigurieren"><span aria-hidden="true">⚙️</span><span id="tp-cf-cfg-name" class="tp-cf-cfg-name"></span></button>
-    </div>
-    <div class="tp-cf-status">
-      <span id="tp-cf-stat-new" class="tp-cf-stat-new"></span>
-      <span>·</span>
-      <span id="tp-cf-stat-drop" class="tp-cf-stat-drop"></span>
-      <span>·</span>
-      <span id="tp-cf-stat-total" class="tp-cf-stat-seen"></span>
-      <span id="tp-cf-stat-filtered" class="tp-cf-stat-filtered" title="Durch aktive Filter in der Filterleiste ausgeblendete Deals" hidden></span>
-      <span>·</span>
-      <button type="button" id="tp-cf-stale-refresh" class="tp-cf-stat-stale tp-cf-stat-seen-link" title="Feed-Daten sind älter als 6 Stunden – klicken zum Neuladen" hidden></button>
-      <span id="tp-cf-updated"></span>
-    </div>
-    <div class="tp-cf-actions">
-      <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
-      <div class="tp-cf-pager" id="tp-cf-header-pager" hidden>
-        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">◀</button>
-        <span class="tp-cf-page-ind" id="tp-cf-page-ind"></span>
-        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-btn" aria-label="Nächste Feed-Seite" title="Nächste Seite">▶</button>
-      </div>
-    </div>
-  `;
-
-  header.querySelector('#tp-cf-profile-select')?.addEventListener('change', e => {
-    const pid = e.target?.value;
-    const active = getActiveFeedProfile();
-    if (!pid || pid === active.id) return;
-    cancelCustomFeedFetch();
-    cancelBatchDealCheck();
-    updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
-    loadActiveProfileSnapshot();
-  });
-  header.querySelector('#tp-cf-stale-refresh')?.addEventListener('click', () => {
-    triggerCustomFeedRefresh();
-  });
-
-  const openCreateProfileDialog = () => {
-    const freshProfiles = getFeedProfiles();
-    const nextProf = normalizeFeedProfile({
-      ...DEFAULT_FEED_PROFILE,
-      id: `feed_${Date.now().toString(36)}`,
-      name: `Feed ${freshProfiles.length + 1}`
-    });
-    openCustomFeedConfig(nextProf, {
-      canDelete: false,
-      onSave: saved => {
-        const latest = getFeedProfiles();
-        saveFeedProfiles([...latest, saved], saved.id);
-        renderCustomFeedHeader();
-        triggerCustomFeedRefresh();
-      }
-    });
-  };
-
-  header.querySelector('#tp-cf-cfg-btn')?.addEventListener('click', () => {
-    const freshProfiles = getFeedProfiles();
-    const active = getActiveFeedProfile();
-    openCustomFeedConfig(active, {
-      canDelete: freshProfiles.length > 1,
-      onCreateNew: openCreateProfileDialog,
-      onSave: saved => {
-        const latest = getFeedProfiles();
-        const nextList = latest.map(p => (p.id === saved.id ? saved : p));
-        saveFeedProfiles(nextList, saved.id);
-        renderCustomFeedHeader();
-        triggerCustomFeedRefresh();
-      },
-      onDelete: delId => {
-        cancelCustomFeedFetch();
-        cancelBatchDealCheck();
-        deleteCustomFeedSnapshot(delId).catch(() => {});
-        const latest = getFeedProfiles();
-        const remaining = latest.filter(p => p.id !== delId);
-        const fallback = remaining.length ? remaining : [normalizeFeedProfile(DEFAULT_FEED_PROFILE)];
-        saveFeedProfiles(fallback, fallback[0].id);
-        loadActiveProfileSnapshot();
-      }
-    });
-  });
-  header.querySelector('#tp-cf-refresh-btn')?.addEventListener('click', () => {
-    if (isCustomFeedFetching()) {
-      cancelCustomFeedFetch();
-      renderCustomFeedHeader();
-      showToast('Feed-Aktualisierung abgebrochen');
-    } else {
-      triggerCustomFeedRefresh();
-    }
-  });
-  header.querySelector('#tp-cf-prev-btn')?.addEventListener('click', () => {
-    if (isCustomFeedFetching()) return;
-    const cur = Number(currentSnapshot?.feedPage) || 0;
-    if (cur > 0) triggerCustomFeedPage(cur - 1);
-  });
-  header.querySelector('#tp-cf-next-btn')?.addEventListener('click', () => {
-    if (isCustomFeedFetching()) return;
-    const cur = Number(currentSnapshot?.feedPage) || 0;
-    triggerCustomFeedPage(cur + 1);
-  });
-}
-
-function renderLoadMoreBar(progress = null) {
-  if (typeof document === 'undefined') return;
-  const listWrap = document.getElementById(FEED_LIST_ID);
-  if (!listWrap) return;
-  const items = Array.isArray(currentSnapshot?.items) ? currentSnapshot.items : [];
-  let bar = document.getElementById(FEED_LOAD_MORE_BAR_ID);
-  if (items.length === 0) {
-    bar?.remove();
-    return;
-  }
-  if (!bar) {
-    bar = document.createElement('div');
-    bar.id = FEED_LOAD_MORE_BAR_ID;
-    bar.innerHTML = `
-      <div class="tp-cf-load-more-meta">
-        <div class="tp-cf-load-more-line">
-          <span id="tp-cf-load-more-info"></span>
-          <span class="tp-cf-window-actions" id="tp-cf-window-actions" hidden>
-            <button type="button" class="tp-cf-link-btn" id="tp-cf-show-more-btn"></button>
-            <span class="tp-cf-link-sep" aria-hidden="true">·</span>
-            <button type="button" class="tp-cf-link-btn" id="tp-cf-show-all-btn"></button>
-          </span>
-        </div>
-        <span id="tp-cf-load-more-ipp" class="tp-cf-load-more-ipp" hidden></span>
-      </div>
-      <div class="tp-cf-bottom-actions">
-        <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-append-more-btn">+ Mehr</button>
-        <button type="button" class="tp-cf-btn tp-cf-undo-btn" id="tp-cf-undo-btn" hidden>↩ Rückgängig</button>
-        <div class="tp-cf-pager">
-          <button type="button" class="tp-cf-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
-          <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
-          <button type="button" class="tp-cf-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
-        </div>
-      </div>
-    `;
-    bar.querySelector('#tp-cf-show-more-btn')?.addEventListener('click', () => {
-      renderWindowSize += CUSTOM_FEED_RENDER_WINDOW;
-      triggerProcessListings();
-    });
-    bar.querySelector('#tp-cf-show-all-btn')?.addEventListener('click', () => {
-      renderWindowSize = Math.max(renderWindowSize, currentSnapshot?.items?.length || CUSTOM_FEED_RENDER_WINDOW);
-      triggerProcessListings();
-    });
-    bar.querySelector('#tp-cf-append-more-btn')?.addEventListener('click', () => {
-      if (isCustomFeedFetching()) {
-        if (activeFetchKind === 'append') {
-          cancelCustomFeedFetch();
-          renderCustomFeedHeader();
-          showToast('Feed-Aktualisierung abgebrochen');
-        }
-        return;
-      }
-      triggerCustomFeedLoadMore();
-    });
-    bar.querySelector('#tp-cf-undo-btn')?.addEventListener('click', () => {
-      undoLastCustomFeedFetch();
-    });
-    bar.querySelector('#tp-cf-prev-bottom-btn')?.addEventListener('click', () => {
-      if (isCustomFeedFetching()) return;
-      const cur = Number(currentSnapshot?.feedPage) || 0;
-      if (cur > 0) triggerCustomFeedPage(cur - 1);
-    });
-    bar.querySelector('#tp-cf-next-bottom-btn')?.addEventListener('click', () => {
-      if (isCustomFeedFetching()) {
-        cancelCustomFeedFetch();
-        renderCustomFeedHeader();
-        showToast('Feed-Aktualisierung abgebrochen');
-      } else {
-        const cur = Number(currentSnapshot?.feedPage) || 0;
-        triggerCustomFeedPage(cur + 1);
-      }
-    });
-    listWrap.appendChild(bar);
-  }
-  const active = getActiveFeedProfile();
-  const fetching = isCustomFeedFetching();
-  const pageIdx = Number(currentSnapshot?.feedPage) || 0;
-  const pageNum = pageIdx + 1;
-  const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
-  const totalHits = Number(currentSnapshot?.totalHits) || 0;
-  const isWindowed = isWindowedSnapshotActive() && lastPoolEval;
-  const visibleTotal = isWindowed ? lastPoolEval.visibleEntries.length : items.length;
-  const shownCount = isWindowed ? Math.min(renderWindowSize, visibleTotal) : items.length;
-  const hasMoreInWindow = Boolean(isWindowed && shownCount < visibleTotal);
-
-  const infoEl = bar.querySelector('#tp-cf-load-more-info');
-  if (infoEl) {
-    const dealLabel = isWindowed
-      ? `${shownCount} von ${visibleTotal} Deals angezeigt`
-      : `${items.length} Deals`;
-    if (totalHits > 0) {
-      infoEl.textContent = hasNext
-        ? `Seite ${pageNum} · ${dealLabel} (von ${totalHits.toLocaleString('de-CH')} Treffern)`
-        : `Seite ${pageNum} · ${dealLabel} · Alle Seiten erreicht`;
-    } else {
-      infoEl.textContent = hasNext
-        ? `Seite ${pageNum} · ${dealLabel}`
-        : `Seite ${pageNum} · ${dealLabel} · Alle Seiten erreicht`;
-    }
-  }
-  const winActions = bar.querySelector('#tp-cf-window-actions');
-  if (winActions) {
-    winActions.hidden = !hasMoreInWindow;
-    if (hasMoreInWindow) {
-      const remaining = visibleTotal - shownCount;
-      const step = Math.min(CUSTOM_FEED_RENDER_WINDOW, remaining);
-      const moreBtn = bar.querySelector('#tp-cf-show-more-btn');
-      if (moreBtn) moreBtn.textContent = `+${step} einblenden`;
-      const allBtn = bar.querySelector('#tp-cf-show-all-btn');
-      if (allBtn) {
-        allBtn.textContent = `Alle (${visibleTotal})`;
-        allBtn.title = visibleTotal > 250
-          ? `Alle ${visibleTotal} bereits geladenen Karten einblenden (kann bei sehr grossen Listen langsamer sein)`
-          : `Alle ${visibleTotal} bereits geladenen Karten einblenden`;
-      }
-    }
-  }
-  const cursors = currentSnapshot?.cursorByRating || {};
-  const minPage0 = Object.values(cursors).reduce((acc, c) => (c?.page0Count > 0 ? Math.min(acc, c.page0Count) : acc), Infinity);
-  const ippEl = bar.querySelector('#tp-cf-load-more-ipp');
-  if (ippEl) {
-    if (Number.isFinite(minPage0) && minPage0 <= 24 && totalHits > 48) {
-      ippEl.textContent = 'Tipp: 96/Seite in der Produktsuche liefert 4× mehr pro Seite';
-      ippEl.hidden = false;
-    } else {
-      ippEl.hidden = true;
-    }
-  }
-  const pendingFeedFetches = countPendingFetchRequests(currentSnapshot, active);
-  const hasMorePool = pendingFeedFetches > 0;
-  const appendBtn = bar.querySelector('#tp-cf-append-more-btn');
-  if (appendBtn) {
-    const isAppendFetching = fetching && activeFetchKind === 'append';
-    const appendLabel = isAppendFetching
-      ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : (hasMorePool ? formatMoreLabel(pendingFeedFetches) : '✓ Alle');
-    if (appendBtn.textContent !== appendLabel) appendBtn.textContent = appendLabel;
-    appendBtn.disabled = isAppendFetching ? false : (fetching || !hasMorePool);
-    appendBtn.title = isAppendFetching
-      ? 'Laufenden Abruf abbrechen'
-      : (hasMorePool
-        ? `${formatFetchCostPrefix(pendingFeedFetches)} · Weitere Deals direkt an diesen Feed anhängen`
-        : 'Alle verfügbaren Deals geladen');
-  }
-  const undoBtn = bar.querySelector('#tp-cf-undo-btn');
-  if (undoBtn) {
-    const topUndo = fetchUndoStack.length > 0 ? fetchUndoStack[fetchUndoStack.length - 1] : null;
-    undoBtn.hidden = !topUndo;
-    if (topUndo) {
-      const undoLabel = topUndo.addedCount > 0 ? `↩ Rückgängig (-${topUndo.addedCount})` : '↩ Rückgängig';
-      if (undoBtn.textContent !== undoLabel) undoBtn.textContent = undoLabel;
-      undoBtn.disabled = fetching;
-      const scopeStr = topUndo.kind === 'category' && topUndo.label ? ` (${topUndo.label})` : '';
-      undoBtn.title = topUndo.addedCount > 0
-        ? `Letzten Abruf rückgängig machen: -${topUndo.addedCount} Deals${scopeStr}`
-        : `Letzten Abruf rückgängig machen${scopeStr}`;
-    }
-  }
-  const prevBottomBtn = bar.querySelector('#tp-cf-prev-bottom-btn');
-  if (prevBottomBtn) {
-    prevBottomBtn.disabled = fetching || pageIdx <= 0;
-    prevBottomBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
-  }
-  const pageBottomInd = bar.querySelector('#tp-cf-page-bottom-ind');
-  if (pageBottomInd) {
-    const indText = `Seite ${pageNum}`;
-    if (pageBottomInd.textContent !== indText) pageBottomInd.textContent = indText;
-  }
-  const nextBottomBtn = bar.querySelector('#tp-cf-next-bottom-btn');
-  if (nextBottomBtn) {
-    const isPageFetching = fetching && (activeFetchKind === 'page' || activeFetchKind === 'refresh' || !activeFetchKind);
-    const label = isPageFetching
-      ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : 'Weiter ▶';
-    if (nextBottomBtn.textContent !== label) nextBottomBtn.textContent = label;
-    nextBottomBtn.disabled = isPageFetching ? false : (fetching || !hasNext);
-    nextBottomBtn.title = hasNext
-      ? `Nächste Feed-Seite (${pageNum + 1}) laden`
-      : 'Alle verfügbaren Seiten geladen';
-  }
-}
-
 export function renderCustomFeedHeader(progress = null, opts = null) {
   if (typeof document === 'undefined') return;
-  const header = document.getElementById(FEED_HEADER_ID);
-  if (!header) return;
-  ensureHeaderSkeleton(header);
-
   const profiles = getFeedProfiles();
   const active = getActiveFeedProfile();
   const counts = opts?.counts || computeVisibleFeedCounts(document.getElementById(FEED_LIST_ID), currentSnapshot, opts?.cards || null);
-  const fetching = isCustomFeedFetching();
-  const updatedText = currentSnapshot?.updatedAt ? `Stand: ${formatRelativeAge(currentSnapshot.updatedAt)}` : 'Noch nicht geladen';
-
-  if (isCustomFeedPage()) {
-    document.title = `✨ ${active.name} – Toppreise.ch`;
-  }
-
-  const selectEl = header.querySelector('#tp-cf-profile-select');
-  const cfgBtnEl = header.querySelector('#tp-cf-cfg-btn');
-  const cfgNameEl = header.querySelector('#tp-cf-cfg-name');
-  if (profiles.length > 1) {
-    const sig = profiles.map(p => `${p.id}:${p.name}`).join('|');
-    if (selectEl) {
-      if (selectEl.dataset.tpProfSig !== sig) {
-        selectEl.dataset.tpProfSig = sig;
-        selectEl.replaceChildren(...profiles.map(p => {
-          const opt = document.createElement('option');
-          opt.value = p.id;
-          opt.textContent = `✨ ${p.name}`;
-          return opt;
-        }));
-      }
-      if (selectEl.value !== active.id) selectEl.value = active.id;
-      selectEl.hidden = false;
+  const actions = {
+    getProfiles: getFeedProfiles,
+    getActiveProfile: getActiveFeedProfile,
+    getCurrentPage: () => Number(currentSnapshot?.feedPage) || 0,
+    onSelectProfile: pid => {
+      if (!pid || pid === getActiveFeedProfile().id) return;
+      cancelCustomFeedFetch();
+      cancelBatchDealCheck();
+      updateConfig('CUSTOM_FEED_ACTIVE_ID', pid);
+      loadActiveProfileSnapshot();
+    },
+    onRefresh: () => triggerCustomFeedRefresh(),
+    onGoToPage: page => triggerCustomFeedPage(page),
+    onRenderHeader: () => renderCustomFeedHeader(),
+    onCreateProfileSave: saved => {
+      const latest = getFeedProfiles();
+      saveFeedProfiles([...latest, saved], saved.id);
+      renderCustomFeedHeader();
+      triggerCustomFeedRefresh();
+    },
+    onEditProfileSave: saved => {
+      const latest = getFeedProfiles();
+      const nextList = latest.map(p => (p.id === saved.id ? saved : p));
+      saveFeedProfiles(nextList, saved.id);
+      renderCustomFeedHeader();
+      triggerCustomFeedRefresh();
+    },
+    onDeleteProfile: delId => {
+      cancelCustomFeedFetch();
+      cancelBatchDealCheck();
+      deleteCustomFeedSnapshot(delId).catch(() => {});
+      const latest = getFeedProfiles();
+      const remaining = latest.filter(p => p.id !== delId);
+      const fallback = remaining.length ? remaining : [normalizeFeedProfile(DEFAULT_FEED_PROFILE)];
+      saveFeedProfiles(fallback, fallback[0].id);
+      loadActiveProfileSnapshot();
     }
-    if (cfgNameEl) cfgNameEl.hidden = true;
-    if (cfgBtnEl) cfgBtnEl.title = 'Aktiven Feed konfigurieren';
-  } else {
-    if (selectEl) selectEl.hidden = true;
-    if (cfgNameEl) {
-      cfgNameEl.textContent = active.name;
-      cfgNameEl.hidden = false;
-    }
-    if (cfgBtnEl) cfgBtnEl.title = `Aktiven Feed konfigurieren (${active.name})`;
-  }
-
-  const newEl = header.querySelector('#tp-cf-stat-new');
-  if (newEl) newEl.textContent = `${counts.fresh} Neu`;
-  const dropEl = header.querySelector('#tp-cf-stat-drop');
-  if (dropEl) dropEl.textContent = `${counts.dropped} Gefallen`;
-  const totalEl = header.querySelector('#tp-cf-stat-total');
-  if (totalEl) totalEl.textContent = `${counts.visible} Deals`;
-
-  const filteredEl = header.querySelector('#tp-cf-stat-filtered');
-  if (filteredEl) {
-    if (counts.filtered > 0) {
-      filteredEl.textContent = `(${counts.filtered} gefiltert)`;
-      filteredEl.hidden = false;
-    } else {
-      filteredEl.hidden = true;
-    }
-  }
-
-  const STALE_MS = 6 * 3600 * 1000;
-  const isStale = !!currentSnapshot?.updatedAt && (Date.now() - currentSnapshot.updatedAt > STALE_MS);
-  const staleBtnEl = header.querySelector('#tp-cf-stale-refresh');
-  const updatedSpanEl = header.querySelector('#tp-cf-updated');
-  if (isStale) {
-    if (staleBtnEl) {
-      staleBtnEl.textContent = updatedText;
-      staleBtnEl.hidden = false;
-    }
-    if (updatedSpanEl) updatedSpanEl.hidden = true;
-  } else {
-    if (staleBtnEl) staleBtnEl.hidden = true;
-    if (updatedSpanEl) {
-      updatedSpanEl.textContent = updatedText;
-      updatedSpanEl.hidden = false;
-    }
-  }
-
-  const refreshLabel = fetching
-    ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-    : '🔄 Feed laden';
-  const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
-  if (refreshBtnEl) {
-    if (refreshBtnEl.textContent !== refreshLabel) refreshBtnEl.textContent = refreshLabel;
-    refreshBtnEl.title = fetching
-      ? 'Laufenden Feed-Abruf abbrechen'
-      : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
-  }
-  const headerPager = header.querySelector('#tp-cf-header-pager');
-  const hasItems = Boolean(currentSnapshot?.items?.length);
-  if (headerPager) {
-    headerPager.hidden = !hasItems;
-    if (hasItems) {
-      const pageIdx = Number(currentSnapshot?.feedPage) || 0;
-      const pageNum = pageIdx + 1;
-      const hasNext = hasNextCustomFeedPage(currentSnapshot, active);
-      const prevBtn = header.querySelector('#tp-cf-prev-btn');
-      const indEl = header.querySelector('#tp-cf-page-ind');
-      const nextBtn = header.querySelector('#tp-cf-next-btn');
-      if (indEl) {
-        const indText = `Seite ${pageNum}`;
-        if (indEl.textContent !== indText) indEl.textContent = indText;
-      }
-      if (prevBtn) {
-        prevBtn.disabled = fetching || pageIdx <= 0;
-        prevBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
-      }
-      if (nextBtn) {
-        const nextLabel = fetching ? '⏳' : '▶';
-        if (nextBtn.textContent !== nextLabel) nextBtn.textContent = nextLabel;
-        nextBtn.disabled = fetching || !hasNext;
-        nextBtn.title = hasNext ? `Weiter zu Seite ${pageNum + 1}` : 'Alle verfügbaren Seiten geladen';
-      }
-    }
-  }
-  renderLoadMoreBar(progress);
+  };
+  renderCustomFeedHeaderView({
+    snapshot: currentSnapshot,
+    profiles,
+    activeProfile: active,
+    counts,
+    progress,
+    actions
+  });
+  renderLoadMoreBarView({
+    snapshot: currentSnapshot,
+    activeProfile: active,
+    lastPoolEval,
+    renderWindowSize,
+    isWindowed: Boolean(isWindowedSnapshotActive() && lastPoolEval),
+    activeFetchKind,
+    progress,
+    onShowMoreWindow: () => {
+      renderWindowSize += CUSTOM_FEED_RENDER_WINDOW;
+      triggerProcessListings();
+    },
+    onShowAllWindow: () => {
+      renderWindowSize = Math.max(renderWindowSize, currentSnapshot?.items?.length || CUSTOM_FEED_RENDER_WINDOW);
+      triggerProcessListings();
+    },
+    onGoToPage: page => triggerCustomFeedPage(page),
+    onRenderHeader: () => renderCustomFeedHeader()
+  });
   syncCategoryMoreButtons(progress);
 }
 
@@ -1350,6 +1000,7 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
       triggerProcessListings();
     },
     getCategoryMoreState: rootId => getCategoryMoreState(rootId),
+    getCategoryTotalCount: rootId => getCategoryTotalCount(rootId),
     loadMoreCategory: (rootId, rootTitle) => triggerCustomFeedCategoryMore(rootId, rootTitle),
     undoLastFetch: () => undoLastCustomFeedFetch()
   });
@@ -1369,6 +1020,7 @@ export function unmountCustomFeedView() {
   if (typeof document === 'undefined') return;
   registerFeedPoolProvider(null);
   setSightingsChangeListener(null);
+  disconnectFeedWindowSentinel();
   closeCustomFeedConfig();
   currentSnapshot = null;
   lastPoolEval = null;

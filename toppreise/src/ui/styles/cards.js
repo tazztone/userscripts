@@ -296,26 +296,30 @@ export const STYLES_CARDS = `
     outline: 2px solid var(--tp-focus, #3b82f6) !important;
     outline-offset: -2px !important;
   }
-  .tp-cat-group-actions {
-    flex: 0 0 auto !important;
-    display: inline-flex !important;
+  .tp-cat-group-footer {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
     align-items: center !important;
-    gap: 4px !important;
-    margin-right: 6px !important;
+    justify-content: center !important;
+    gap: 8px !important;
+    margin: 2px 0 10px 0 !important;
   }
   .tp-cat-group-undo {
     flex: 0 0 auto !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 24px !important;
-    padding: 0 7px !important;
+    min-height: 36px !important;
+    padding: 0 12px !important;
     border-radius: 6px !important;
     border: 1px solid rgba(245, 158, 11, 0.4) !important;
     background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
     color: var(--tp-warn-txt) !important;
-    font: 700 12px/1 var(--tp-font, system-ui, sans-serif) !important;
+    font: 600 12px/1 var(--tp-font, system-ui, sans-serif) !important;
     cursor: pointer !important;
+    touch-action: manipulation !important;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
   }
   .tp-cat-group-undo[hidden] {
@@ -326,19 +330,20 @@ export const STYLES_CARDS = `
     border-color: rgba(245, 158, 11, 0.7) !important;
   }
   .tp-cat-group-more {
-    flex: 0 0 auto !important;
+    flex: 1 1 240px !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    height: 24px !important;
-    padding: 0 9px !important;
+    min-height: 36px !important;
+    padding: 6px 14px !important;
     border-radius: 6px !important;
     border: 1px solid var(--tp-line-soft) !important;
     background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
     color: var(--tp-acc-txt) !important;
-    font: 700 11px/1 var(--tp-font, system-ui, sans-serif) !important;
-    white-space: nowrap !important;
+    font: 600 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    text-align: center !important;
     cursor: pointer !important;
+    touch-action: manipulation !important;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
   }
   .tp-cat-group-more:hover:not(:disabled) {

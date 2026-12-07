@@ -17,6 +17,10 @@ export const STYLES_CUSTOM_FEED = `
   html.tp-custom-feed-active .Plugin_Breadcrumbs,
   html.tp-custom-feed-active .Plugin_SearchActions,
   html.tp-custom-feed-active .Plugin_MatchingsCountBrowsing,
+  html.tp-custom-feed-active .Plugin_ScrollFooter,
+  html.tp-custom-feed-active .Plugin_BrowsingFilterResponsiveButton,
+  html.tp-custom-feed-active .Plugin_BrowsingSettingsResponsiveButton,
+  html.tp-custom-feed-active .Plugin_BrowsingContentTab .row.d-md-none:has(.Plugin_BrowsingFilterResponsiveButton),
   #tp-custom-feed-list .Plugin_AddToWishlistButtonTooltip,
   #tp-custom-feed-list .Plugin_AddToProductComparisonButton {
     display: none !important;
@@ -550,6 +554,16 @@ export const STYLES_CUSTOM_FEED = `
     color: var(--tp-txt-dim, #334155) !important;
     padding: 0 4px !important;
     white-space: nowrap !important;
+  }
+  .tp-cf-window-sentinel {
+    width: 100% !important;
+    height: 1px !important;
+    pointer-events: none !important;
+  }
+  @media (max-width: 767.98px) {
+    #tp-cf-header-pager {
+      display: none !important;
+    }
   }
   #tp-custom-feed-list .Plugin_Product {
     content-visibility: auto;
