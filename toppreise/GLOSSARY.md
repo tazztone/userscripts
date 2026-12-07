@@ -39,7 +39,7 @@ Eine Differenz anhand der Preishistorie verifizieren und dadurch in einen Tiefst
 _Avoid_: Check Deals, checken
 
 **Feed-Aktualisierung**:
-Hintergrund-Abruf der aktuellen `/neue-toppreise`-Seite ohne Neuladen (F5): neue Deals werden oben eingefügt (`.tp-fresh-arrival`), Preisänderungen bestehender Karten aktualisiert und ungeprüfte Deals wieder zählbar gemacht. Auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`Alle verifiziert`). Auf `Mein Feed` erfolgt der Abruf strikt getrennt über `🔄 Feed laden` in der Workspace-Kopfzeile.
+Hintergrund-Abruf der aktuellen `/neue-toppreise`-Seite ohne Neuladen (F5): neue Deals werden oben eingefügt (`.tp-fresh-arrival`), Preisänderungen bestehender Karten aktualisiert und ungeprüfte Deals wieder zählbar gemacht. Auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`Alle verifiziert`). Auf `Mein Feed` erfolgt der Abruf strikt getrennt über `Feed laden` in der Workspace-Kopfzeile.
 _Avoid_: Page Reload, F5, Feed-Poller
 
 **Schlechter Deal**:
@@ -108,7 +108,7 @@ _Avoid_: Feed-Presets, Multi-Feed
 Echtzeit-Filtereingabe oberhalb des Kategorie-Baums zur sofortigen Schnellsuche über alle 2'593 Kategorienamen und Pfade.
 
 **Mein Feed**:
-Eigener virtueller Tiefstpreis-Feed unter `/produktsuche#tp-feed` (erreichbar über `✨ Mein Feed` in der Kopfzeile). Kombiniert Toppreise's serverseitige `Preiseinschätzung`-Filter (`sehr niedrig`, `bisher tiefster`, `Tiefstpreis 12 Mt.`) mit Multi-Kategorie-Auswahl (`cpsids=`, Standard: Sync der ignorierten Kategorien von `/neue-toppreise`), Preis-/Verfügbarkeits-/Jahres-Filtern und lokaler Chronologie.
+Eigener virtueller Tiefstpreis-Feed unter `/produktsuche#tp-feed` (erreichbar über `Mein Feed` in der Kopfzeile). Kombiniert Toppreise's serverseitige `Preiseinschätzung`-Filter (`sehr niedrig`, `bisher tiefster`, `Tiefstpreis 12 Mt.`) mit Multi-Kategorie-Auswahl (`cpsids=`, Standard: Sync der ignorierten Kategorien von `/neue-toppreise`), Preis-/Verfügbarkeits-/Jahres-Filtern und lokaler Chronologie.
 
 **Sichtung / Geprüft**:
 Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: markiert neu entdeckte Angebote (`● Neu`) und weitere Preisrückgänge (`📉 CHF X → Y`) bis zum nächsten Seiten-Reload (flache Liste nach aktiver Sortierung) und protokolliert bei Preis-Verifizierung `verifiedAt` + `verifiedPrice` (`✓ Geprüft vor X`). Die Header-Zähler zählen ausschliesslich sichtbare Karten (plus `(N gefiltert)`).
@@ -117,7 +117,7 @@ Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: markiert neu e
 Produkt im eigenen Feed, das gleichzeitig sowohl unter `sehr niedrig` (`pr~2`) als auch unter `bisher tiefster` (`pr~4`) erscheint (`💎 Top-Treffer`).
 
 **Kategorie-Gruppierung**:
-Orthogonaler Toolbar-Schalter (`📂 Kategorien`) auf `Mein Feed`, `/neue-toppreise` und mehrkategorischen `/produktsuche`-Seiten: gruppiert Angebote unter einklappbaren Hauptkategorie-Headern (sortiert nach bestem Deal je Gruppe) unter Beibehaltung der aktiven Sortierung (`💎` / `🕒`) innerhalb jeder Gruppe und zeigt die Unterkategorie als kompakte Pill auf der Karte.
+Orthogonaler Toolbar-Schalter (`📂 Kategorien`) auf `Mein Feed`, `/neue-toppreise` und mehrkategorischen `/produktsuche`-Seiten: gruppiert Angebote unter einklappbaren Hauptkategorie-Headern (sortiert nach bestem Deal je Gruppe) unter Beibehaltung der aktiven Sortierung (`💎` / `🕒`) innerhalb jeder Gruppe, zeigt die Unterkategorie als kompakte Pill auf der Karte und bietet am Ende aufgeklappter Gruppen in `Mein Feed` das gezielte Nachladen (`Weitere Deals in „…“ laden`) samt kontextuellem `Rückgängig`.
 
 
 
