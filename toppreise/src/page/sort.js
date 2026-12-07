@@ -19,6 +19,28 @@ import { getFeedPoolProvider, triggerProcessListings } from './adapter.js';
 
 const collapsedCatGroups = new Set();
 
+const SORT_SVG_PATHS = {
+  spinner: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>'
+};
+
+function setSortBtnContent(btn, iconName, text) {
+  if (!btn) return;
+  const sig = `${iconName || ''}:${text || ''}`;
+  if (btn.dataset?.tpCatSig === sig) return;
+  if (btn.dataset) btn.dataset.tpCatSig = sig;
+  const body = iconName ? (SORT_SVG_PATHS[iconName] || '') : '';
+  if (!body || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    btn.textContent = text || '';
+    return;
+  }
+  const span = document.createElement('span');
+  span.textContent = text || '';
+  btn.innerHTML = `<svg class="tp-cf-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  btn.appendChild(span);
+}
+
 export function toggleCategoryGroupCollapsed(rootId) {
   if (!rootId) return false;
   if (collapsedCatGroups.has(rootId)) {
@@ -458,9 +480,10 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
           const fetchCount = Number(moreState.fetchCount) || 0;
           const scopeLabel = `in „${grp.rootTitle}“`;
           const moreLabel = moreState.loading
-            ? (moreState.progress ? `⏳ Lade (${moreState.progress.step}/${moreState.progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-            : (moreState.exhausted ? `✓ Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
-          if (moreBtn.textContent !== moreLabel) moreBtn.textContent = moreLabel;
+            ? (moreState.progress ? `Lade (${moreState.progress.step}/${moreState.progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+            : (moreState.exhausted ? `Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
+          const moreIcon = moreState.loading ? 'spinner' : (moreState.exhausted ? 'check' : null);
+          setSortBtnContent(moreBtn, moreIcon, moreLabel);
           moreBtn.disabled = moreState.loading ? false : Boolean(moreState.exhausted || moreState.busy);
           moreBtn.classList?.toggle?.('tp-cat-more-loading', Boolean(moreState.loading));
           const costStr = `${fetchCount} ${fetchCount === 1 ? 'Abruf' : 'Abrufe'}`;
@@ -476,7 +499,7 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
             undoBtn.type = 'button';
             undoBtn.className = 'tp-cat-group-undo';
             undoBtn.setAttribute?.('data-tp-cat-undo', grp.rootId);
-            undoBtn.textContent = '↩ Rückgängig';
+            setSortBtnContent(undoBtn, 'undo', 'Rückgängig');
             undoBtn.addEventListener?.('click', e => {
               e?.stopPropagation?.();
               getFeedPoolProvider()?.undoLastFetch?.();

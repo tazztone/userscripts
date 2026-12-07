@@ -19,6 +19,42 @@ export const FEED_LIST_ID = 'tp-custom-feed-list';
 export const FEED_LOAD_MORE_BAR_ID = 'tp-cf-load-more-bar';
 export const FEED_WINDOW_SENTINEL_ID = 'tp-cf-window-sentinel';
 
+const CF_SVG_PATHS = {
+  feed: '<path d="M12 3l1.9 4.2L18 9l-4.1 1.8L12 15l-1.9-4.2L6 9l4.1-1.8L12 3z"/><path d="M5 17l.9 2 .1.1 2 .9-2 .9-.1.1-.9 2-.9-2-.1-.1-2-.9 2-.9.1-.1.9-2z"/>',
+  refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  spinner: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  chevLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevRight: '<path d="m9 18 6-6-6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>'
+};
+
+export function cfIconSvg(name) {
+  const body = CF_SVG_PATHS[name] || '';
+  return `<svg class="tp-cf-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+function setBtnIconLabel(btn, iconName, text, { iconAfter = false } = {}) {
+  if (!btn) return;
+  const sig = `${iconName || ''}:${text || ''}:${iconAfter ? 1 : 0}`;
+  if (btn.dataset?.tpCfSig === sig) return;
+  if (btn.dataset) btn.dataset.tpCfSig = sig;
+  const svgHtml = iconName ? cfIconSvg(iconName) : '';
+  const span = typeof document !== 'undefined' ? document.createElement('span') : null;
+  if (!span) {
+    btn.textContent = text || '';
+    return;
+  }
+  span.textContent = text || '';
+  btn.innerHTML = svgHtml;
+  if (text) {
+    if (iconAfter) btn.prepend(span);
+    else btn.appendChild(span);
+  }
+}
+
 let windowObserver = null;
 let windowSentinelEl = null;
 
@@ -71,7 +107,6 @@ export function renderNavbarFeedLink({ onBeforeExit, onBeforeEnter } = {}) {
     link = document.createElement('a');
     link.id = NAV_FEED_ID;
     link.href = '/produktsuche#tp-feed';
-    link.textContent = '✨ Mein Feed';
     link.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
     link.addEventListener('click', e => {
       if (isCustomFeedPage()) {
@@ -97,7 +132,13 @@ export function renderNavbarFeedLink({ onBeforeExit, onBeforeEnter } = {}) {
   }
   const active = isCustomFeedPage();
   link.classList.toggle('tp-nav-active', active);
-  link.textContent = active ? '✨ Mein Feed · ✕' : '✨ Mein Feed';
+  const sig = active ? 'active' : 'idle';
+  if (link.dataset?.tpNavSig !== sig) {
+    if (link.dataset) link.dataset.tpNavSig = sig;
+    link.innerHTML = active
+      ? `${cfIconSvg('feed')}<span>Mein Feed</span>${cfIconSvg('close')}`
+      : `${cfIconSvg('feed')}<span>Mein Feed</span>`;
+  }
   link.title = active
     ? 'Zurück zur normalen Produktsuche'
     : 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
@@ -110,7 +151,7 @@ function ensureHeaderSkeleton(header, actions) {
   header.innerHTML = `
     <div class="tp-cf-left">
       <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
-      <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren" aria-label="Aktiven Feed konfigurieren"><span aria-hidden="true">⚙️</span><span id="tp-cf-cfg-name" class="tp-cf-cfg-name"></span></button>
+      <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren" aria-label="Aktiven Feed konfigurieren">${cfIconSvg('settings')}<span id="tp-cf-cfg-name" class="tp-cf-cfg-name"></span></button>
     </div>
     <div class="tp-cf-status">
       <span id="tp-cf-stat-new" class="tp-cf-stat-new"></span>
@@ -126,9 +167,9 @@ function ensureHeaderSkeleton(header, actions) {
     <div class="tp-cf-actions">
       <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
       <div class="tp-cf-pager" id="tp-cf-header-pager" hidden>
-        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">◀</button>
+        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">${cfIconSvg('chevLeft')}</button>
         <span class="tp-cf-page-ind" id="tp-cf-page-ind"></span>
-        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-btn" aria-label="Nächste Feed-Seite" title="Nächste Seite">▶</button>
+        <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-btn" aria-label="Nächste Feed-Seite" title="Nächste Seite">${cfIconSvg('chevRight')}</button>
       </div>
     </div>
   `;
@@ -224,9 +265,9 @@ export function renderLoadMoreBarView({
       </div>
       <div class="tp-cf-bottom-actions">
         <div class="tp-cf-pager tp-cf-pager-native">
-          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
+          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-bottom-btn">${cfIconSvg('chevLeft')}<span>Zurück</span></button>
           <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
-          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-bottom-btn"><span>Weiter</span>${cfIconSvg('chevRight')}</button>
         </div>
       </div>
     `;
@@ -319,9 +360,9 @@ export function renderLoadMoreBarView({
   if (nextBottomBtn) {
     const isPageFetching = fetching && (activeFetchKind === 'page' || activeFetchKind === 'refresh' || !activeFetchKind);
     const label = isPageFetching
-      ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : 'Weiter ▶';
-    if (nextBottomBtn.textContent !== label) nextBottomBtn.textContent = label;
+      ? (progress ? `Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+      : 'Weiter';
+    setBtnIconLabel(nextBottomBtn, isPageFetching ? 'spinner' : 'chevRight', label, { iconAfter: !isPageFetching });
     nextBottomBtn.disabled = isPageFetching ? false : (fetching || !hasNext);
     nextBottomBtn.title = hasNext
       ? `Nächste Feed-Seite (${pageNum + 1}) laden`
@@ -414,11 +455,11 @@ export function renderCustomFeedHeaderView({
   }
 
   const refreshLabel = fetching
-    ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-    : '🔄 Feed laden';
+    ? (progress ? `Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+    : 'Feed laden';
   const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
   if (refreshBtnEl) {
-    if (refreshBtnEl.textContent !== refreshLabel) refreshBtnEl.textContent = refreshLabel;
+    setBtnIconLabel(refreshBtnEl, fetching ? 'spinner' : 'refresh', refreshLabel);
     refreshBtnEl.title = fetching
       ? 'Laufenden Feed-Abruf abbrechen'
       : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
@@ -443,8 +484,7 @@ export function renderCustomFeedHeaderView({
         prevBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
       }
       if (nextBtn) {
-        const nextLabel = fetching ? '⏳' : '▶';
-        if (nextBtn.textContent !== nextLabel) nextBtn.textContent = nextLabel;
+        setBtnIconLabel(nextBtn, fetching ? 'spinner' : 'chevRight', '');
         nextBtn.disabled = fetching || !hasNext;
         nextBtn.title = hasNext ? `Weiter zu Seite ${pageNum + 1}` : 'Alle verfügbaren Seiten geladen';
       }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.623
+// @version      2.18.624
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -411,18 +411,18 @@ const STYLES_CARDS = `
     gap: 8px !important;
     margin: 12px 0 6px 0 !important;
     padding: 0 !important;
-    border-radius: var(--tp-r-md, 8px) !important;
-    border: 1px solid var(--tp-line) !important;
-    background: var(--tp-tint) !important;
-    color: var(--tp-txt) !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    background: var(--tp-bg-surface, var(--tp-tint)) !important;
+    color: var(--tp-text, var(--tp-txt)) !important;
     font: 700 12.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
     text-align: left !important;
     cursor: pointer !important;
     transition: background 0.15s ease, border-color 0.15s ease !important;
   }
   .tp-cat-group-header:hover {
-    background: var(--tp-tint-hover) !important;
-    border-color: var(--tp-line-soft) !important;
+    background: var(--tp-bg-surface-2, var(--tp-tint-hover)) !important;
+    border-color: var(--tp-border-blue, var(--tp-line-soft)) !important;
   }
   .tp-cat-group-toggle {
     flex: 1 1 auto !important;
@@ -483,12 +483,13 @@ const STYLES_CARDS = `
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    gap: 6px !important;
     min-height: 36px !important;
     padding: 6px 14px !important;
     border-radius: 6px !important;
-    border: 1px solid var(--tp-line-soft) !important;
-    background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
-    color: var(--tp-acc-txt) !important;
+    border: 1px solid var(--tp-border, var(--tp-line-soft)) !important;
+    background: var(--tp-bg-surface, var(--tp-bg-sub)) !important;
+    color: var(--tp-link, #004098) !important;
     font: 600 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
     text-align: center !important;
     cursor: pointer !important;
@@ -496,8 +497,8 @@ const STYLES_CARDS = `
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
   }
   .tp-cat-group-more:hover:not(:disabled) {
-    background: var(--tp-acc, #10b981) !important;
-    border-color: transparent !important;
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    border-color: var(--tp-accent-hoverblue, #005a8c) !important;
     color: #fff !important;
   }
   .tp-cat-group-more.tp-cat-more-loading {
@@ -3697,48 +3698,67 @@ const STYLES_CUSTOM_FEED = `
     max-width: 100% !important;
   }
 
-  /* ─── NAVBAR ENTRY PILL ─── */
+  /* ─── NAVBAR ENTRY (NATIVE TOPPREISE HEADER STYLE) ─── */
   #tp-nav-custom-feed {
     display: inline-flex !important;
     align-items: center !important;
     align-self: center !important;
     order: 3 !important;
-    height: auto !important;
+    height: 30px !important;
     gap: 5px !important;
-    padding: 5px 11px !important;
+    padding: 0 10px !important;
     margin: 0 6px !important;
-    border-radius: var(--tp-r-pill, 999px) !important;
-    background: linear-gradient(135deg, #0ea5e9, #10b981) !important;
-    color: #fff !important;
-    font: 700 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    border-radius: 6px !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    color: var(--tp-link, #004098) !important;
+    font: 600 12px/1 var(--tp-font, system-ui, sans-serif) !important;
     text-decoration: none !important;
     white-space: nowrap !important;
     cursor: pointer !important;
-    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3) !important;
-    transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
     z-index: 10 !important;
   }
   #tp-nav-custom-feed:hover {
-    transform: translateY(-1px) !important;
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.45) !important;
-    color: #fff !important;
+    background: var(--tp-bg-muted, var(--tp-tint-hover)) !important;
+    border-color: var(--tp-border-blue, #005a8c) !important;
+    color: var(--tp-accent-hoverblue, #005a8c) !important;
   }
   #tp-nav-custom-feed.tp-nav-active {
-    outline: 2px solid var(--tp-acc-deep, #047857) !important;
-    outline-offset: 2px !important;
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    border-color: var(--tp-accent-hoverblue, #005a8c) !important;
+    color: #fff !important;
+  }
+  :root[data-theme="dark"] #tp-nav-custom-feed.tp-nav-active {
+    background: #1c3d5a !important;
+    border-color: var(--tp-border-blue, #6cb8e6) !important;
+    color: #fff !important;
+  }
+  .tp-cf-svg {
+    width: 14px !important;
+    height: 14px !important;
+    flex: 0 0 auto !important;
+    display: inline-block !important;
+    vertical-align: middle !important;
+  }
+  @media (max-width: 767.98px) {
+    #tp-nav-custom-feed {
+      height: 28px !important;
+      padding: 0 8px !important;
+      margin: 2px 4px !important;
+      font-size: 11.5px !important;
+    }
   }
 
-  /* ─── WORKSPACE HEADER (SINGLE-ROW LIGHT SUITE LOOK) ─── */
+  /* ─── WORKSPACE HEADER (FLAT NATIVE SURFACE) ─── */
   #tp-custom-feed-header {
-    background: var(--tp-glass) !important;
-    backdrop-filter: blur(14px) !important;
-    -webkit-backdrop-filter: blur(14px) !important;
-    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
-    border-radius: var(--tp-r-lg, 12px) !important;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08) !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
     padding: 6px 10px !important;
     margin: 8px 0 8px 0 !important;
-    color: var(--tp-txt, #0f172a) !important;
+    color: var(--tp-text, var(--tp-txt)) !important;
     font-family: var(--tp-font, system-ui, sans-serif) !important;
     display: flex !important;
     flex-direction: row !important;
@@ -3803,12 +3823,17 @@ const STYLES_CUSTOM_FEED = `
     pointer-events: none !important;
   }
   .tp-cf-btn-primary {
-    background: var(--tp-grad-acc, linear-gradient(135deg, #047857 0%, #065f46 100%)) !important;
-    border-color: transparent !important;
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    border-color: var(--tp-accent-hoverblue, #005a8c) !important;
+    color: #fff !important;
+  }
+  :root[data-theme="dark"] .tp-cf-btn-primary {
+    background: #1c3d5a !important;
+    border-color: var(--tp-border-blue, #6cb8e6) !important;
     color: #fff !important;
   }
   .tp-cf-btn-primary:hover {
-    filter: brightness(1.06) !important;
+    filter: brightness(1.08) !important;
     color: #fff !important;
   }
   .tp-cf-btn-danger {
@@ -4140,10 +4165,10 @@ const STYLES_CUSTOM_FEED = `
     gap: 8px !important;
     padding: 10px 14px !important;
     margin: 12px 0 16px 0 !important;
-    border-radius: var(--tp-r-lg, 12px) !important;
-    background: var(--tp-glass) !important;
-    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
-    color: var(--tp-mut, #64748b) !important;
+    border-radius: 6px !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    color: var(--tp-text-muted, var(--tp-mut)) !important;
     font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
   }
   .tp-cf-load-more-meta {
@@ -4213,13 +4238,27 @@ const STYLES_CUSTOM_FEED = `
     display: none !important;
   }
   .tp-cf-pager-btn {
-    padding: 0 8px !important;
-    min-width: 28px !important;
+    padding: 0 9px !important;
+    min-width: 30px !important;
+    border-radius: 4px !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    color: var(--tp-text, var(--tp-txt)) !important;
+  }
+  .tp-cf-pager-btn:hover:not(:disabled) {
+    background: var(--tp-bg-muted, var(--tp-tint-hover)) !important;
+    border-color: var(--tp-border-blue, #005a8c) !important;
   }
   .tp-cf-page-ind {
     font: 600 11.5px/1 var(--tp-font, system-ui, sans-serif) !important;
-    color: var(--tp-txt-dim, #334155) !important;
-    padding: 0 4px !important;
+    color: var(--tp-text, var(--tp-txt-dim)) !important;
+    padding: 0 8px !important;
+    height: 30px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    border-radius: 4px !important;
+    background: var(--tp-bg-surface-2, var(--tp-tint)) !important;
+    border: 1px solid var(--tp-border-light, var(--tp-line)) !important;
     white-space: nowrap !important;
   }
   .tp-cf-window-sentinel {
@@ -15305,6 +15344,28 @@ const SHADOW_MODAL_STYLES = `
 
   const collapsedCatGroups = new Set();
 
+  const SORT_SVG_PATHS = {
+    spinner: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>'
+  };
+
+  function setSortBtnContent(btn, iconName, text) {
+    if (!btn) return;
+    const sig = `${iconName || ''}:${text || ''}`;
+    if (btn.dataset?.tpCatSig === sig) return;
+    if (btn.dataset) btn.dataset.tpCatSig = sig;
+    const body = iconName ? (SORT_SVG_PATHS[iconName] || '') : '';
+    if (!body || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      btn.textContent = text || '';
+      return;
+    }
+    const span = document.createElement('span');
+    span.textContent = text || '';
+    btn.innerHTML = `<svg class="tp-cf-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    btn.appendChild(span);
+  }
+
   function toggleCategoryGroupCollapsed(rootId) {
     if (!rootId) return false;
     if (collapsedCatGroups.has(rootId)) {
@@ -15744,9 +15805,10 @@ const SHADOW_MODAL_STYLES = `
             const fetchCount = Number(moreState.fetchCount) || 0;
             const scopeLabel = `in „${grp.rootTitle}“`;
             const moreLabel = moreState.loading
-              ? (moreState.progress ? `⏳ Lade (${moreState.progress.step}/${moreState.progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-              : (moreState.exhausted ? `✓ Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
-            if (moreBtn.textContent !== moreLabel) moreBtn.textContent = moreLabel;
+              ? (moreState.progress ? `Lade (${moreState.progress.step}/${moreState.progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+              : (moreState.exhausted ? `Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
+            const moreIcon = moreState.loading ? 'spinner' : (moreState.exhausted ? 'check' : null);
+            setSortBtnContent(moreBtn, moreIcon, moreLabel);
             moreBtn.disabled = moreState.loading ? false : Boolean(moreState.exhausted || moreState.busy);
             moreBtn.classList?.toggle?.('tp-cat-more-loading', Boolean(moreState.loading));
             const costStr = `${fetchCount} ${fetchCount === 1 ? 'Abruf' : 'Abrufe'}`;
@@ -15762,7 +15824,7 @@ const SHADOW_MODAL_STYLES = `
               undoBtn.type = 'button';
               undoBtn.className = 'tp-cat-group-undo';
               undoBtn.setAttribute?.('data-tp-cat-undo', grp.rootId);
-              undoBtn.textContent = '↩ Rückgängig';
+              setSortBtnContent(undoBtn, 'undo', 'Rückgängig');
               undoBtn.addEventListener?.('click', e => {
                 e?.stopPropagation?.();
                 getFeedPoolProvider()?.undoLastFetch?.();
@@ -27395,6 +27457,42 @@ const SHADOW_MODAL_STYLES = `
   const FEED_LOAD_MORE_BAR_ID = 'tp-cf-load-more-bar';
   const FEED_WINDOW_SENTINEL_ID = 'tp-cf-window-sentinel';
 
+  const CF_SVG_PATHS = {
+    feed: '<path d="M12 3l1.9 4.2L18 9l-4.1 1.8L12 15l-1.9-4.2L6 9l4.1-1.8L12 3z"/><path d="M5 17l.9 2 .1.1 2 .9-2 .9-.1.1-.9 2-.9-2-.1-.1-2-.9 2-.9.1-.1.9-2z"/>',
+    refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    spinner: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    chevLeft: '<path d="m15 18-6-6 6-6"/>',
+    chevRight: '<path d="m9 18 6-6-6-6"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>'
+  };
+
+  function cfIconSvg(name) {
+    const body = CF_SVG_PATHS[name] || '';
+    return `<svg class="tp-cf-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
+
+  function setBtnIconLabel(btn, iconName, text, { iconAfter = false } = {}) {
+    if (!btn) return;
+    const sig = `${iconName || ''}:${text || ''}:${iconAfter ? 1 : 0}`;
+    if (btn.dataset?.tpCfSig === sig) return;
+    if (btn.dataset) btn.dataset.tpCfSig = sig;
+    const svgHtml = iconName ? cfIconSvg(iconName) : '';
+    const span = typeof document !== 'undefined' ? document.createElement('span') : null;
+    if (!span) {
+      btn.textContent = text || '';
+      return;
+    }
+    span.textContent = text || '';
+    btn.innerHTML = svgHtml;
+    if (text) {
+      if (iconAfter) btn.prepend(span);
+      else btn.appendChild(span);
+    }
+  }
+
   let windowObserver = null;
   let windowSentinelEl = null;
 
@@ -27447,7 +27545,6 @@ const SHADOW_MODAL_STYLES = `
       link = document.createElement('a');
       link.id = NAV_FEED_ID;
       link.href = '/produktsuche#tp-feed';
-      link.textContent = '✨ Mein Feed';
       link.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
       link.addEventListener('click', e => {
         if (isCustomFeedPage()) {
@@ -27473,7 +27570,13 @@ const SHADOW_MODAL_STYLES = `
     }
     const active = isCustomFeedPage();
     link.classList.toggle('tp-nav-active', active);
-    link.textContent = active ? '✨ Mein Feed · ✕' : '✨ Mein Feed';
+    const sig = active ? 'active' : 'idle';
+    if (link.dataset?.tpNavSig !== sig) {
+      if (link.dataset) link.dataset.tpNavSig = sig;
+      link.innerHTML = active
+        ? `${cfIconSvg('feed')}<span>Mein Feed</span>${cfIconSvg('close')}`
+        : `${cfIconSvg('feed')}<span>Mein Feed</span>`;
+    }
     link.title = active
       ? 'Zurück zur normalen Produktsuche'
       : 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
@@ -27486,7 +27589,7 @@ const SHADOW_MODAL_STYLES = `
     header.innerHTML = `
       <div class="tp-cf-left">
         <select id="tp-cf-profile-select" class="tp-cf-profile-select" aria-label="Feed-Profil" title="Aktives Feed-Profil wechseln" hidden></select>
-        <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren" aria-label="Aktiven Feed konfigurieren"><span aria-hidden="true">⚙️</span><span id="tp-cf-cfg-name" class="tp-cf-cfg-name"></span></button>
+        <button type="button" class="tp-cf-btn" id="tp-cf-cfg-btn" title="Aktiven Feed konfigurieren" aria-label="Aktiven Feed konfigurieren">${cfIconSvg('settings')}<span id="tp-cf-cfg-name" class="tp-cf-cfg-name"></span></button>
       </div>
       <div class="tp-cf-status">
         <span id="tp-cf-stat-new" class="tp-cf-stat-new"></span>
@@ -27502,9 +27605,9 @@ const SHADOW_MODAL_STYLES = `
       <div class="tp-cf-actions">
         <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
         <div class="tp-cf-pager" id="tp-cf-header-pager" hidden>
-          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">◀</button>
+          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">${cfIconSvg('chevLeft')}</button>
           <span class="tp-cf-page-ind" id="tp-cf-page-ind"></span>
-          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-btn" aria-label="Nächste Feed-Seite" title="Nächste Seite">▶</button>
+          <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-btn" aria-label="Nächste Feed-Seite" title="Nächste Seite">${cfIconSvg('chevRight')}</button>
         </div>
       </div>
     `;
@@ -27600,9 +27703,9 @@ const SHADOW_MODAL_STYLES = `
         </div>
         <div class="tp-cf-bottom-actions">
           <div class="tp-cf-pager tp-cf-pager-native">
-            <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-bottom-btn">◀ Zurück</button>
+            <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-bottom-btn">${cfIconSvg('chevLeft')}<span>Zurück</span></button>
             <span class="tp-cf-page-ind" id="tp-cf-page-bottom-ind"></span>
-            <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-bottom-btn">Weiter ▶</button>
+            <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-next-bottom-btn"><span>Weiter</span>${cfIconSvg('chevRight')}</button>
           </div>
         </div>
       `;
@@ -27695,9 +27798,9 @@ const SHADOW_MODAL_STYLES = `
     if (nextBottomBtn) {
       const isPageFetching = fetching && (activeFetchKind === 'page' || activeFetchKind === 'refresh' || !activeFetchKind);
       const label = isPageFetching
-        ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-        : 'Weiter ▶';
-      if (nextBottomBtn.textContent !== label) nextBottomBtn.textContent = label;
+        ? (progress ? `Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+        : 'Weiter';
+      setBtnIconLabel(nextBottomBtn, isPageFetching ? 'spinner' : 'chevRight', label, { iconAfter: !isPageFetching });
       nextBottomBtn.disabled = isPageFetching ? false : (fetching || !hasNext);
       nextBottomBtn.title = hasNext
         ? `Nächste Feed-Seite (${pageNum + 1}) laden`
@@ -27790,11 +27893,11 @@ const SHADOW_MODAL_STYLES = `
     }
 
     const refreshLabel = fetching
-      ? (progress ? `⏳ Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : '🔄 Feed laden';
+      ? (progress ? `Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+      : 'Feed laden';
     const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
     if (refreshBtnEl) {
-      if (refreshBtnEl.textContent !== refreshLabel) refreshBtnEl.textContent = refreshLabel;
+      setBtnIconLabel(refreshBtnEl, fetching ? 'spinner' : 'refresh', refreshLabel);
       refreshBtnEl.title = fetching
         ? 'Laufenden Feed-Abruf abbrechen'
         : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
@@ -27819,8 +27922,7 @@ const SHADOW_MODAL_STYLES = `
           prevBtn.title = pageIdx > 0 ? `Zurück zu Seite ${pageNum - 1}` : 'Bereits auf Seite 1';
         }
         if (nextBtn) {
-          const nextLabel = fetching ? '⏳' : '▶';
-          if (nextBtn.textContent !== nextLabel) nextBtn.textContent = nextLabel;
+          setBtnIconLabel(nextBtn, fetching ? 'spinner' : 'chevRight', '');
           nextBtn.disabled = fetching || !hasNext;
           nextBtn.title = hasNext ? `Weiter zu Seite ${pageNum + 1}` : 'Alle verfügbaren Seiten geladen';
         }
@@ -27917,9 +28019,17 @@ const SHADOW_MODAL_STYLES = `
       const title = btn.getAttribute('data-tp-cat-title') || '';
       const scopeLabel = title ? `in „${title}“` : 'in dieser Kategorie';
       const label = st.loading
-        ? (st.progress ? `⏳ Lade (${st.progress.step}/${st.progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-        : (st.exhausted ? `✓ Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
-      if (btn.textContent !== label) btn.textContent = label;
+        ? (st.progress ? `Lade (${st.progress.step}/${st.progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+        : (st.exhausted ? `Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
+      const iconName = st.loading ? 'spinner' : (st.exhausted ? 'check' : null);
+      const sig = `${iconName || ''}:${label}`;
+      if (btn.dataset?.tpCatSig !== sig) {
+        if (btn.dataset) btn.dataset.tpCatSig = sig;
+        const span = document.createElement('span');
+        span.textContent = label;
+        btn.innerHTML = iconName ? cfIconSvg(iconName) : '';
+        btn.appendChild(span);
+      }
       btn.disabled = st.loading ? false : Boolean(st.exhausted || st.busy);
       btn.classList.toggle('tp-cat-more-loading', Boolean(st.loading));
       if (st.loading) {
@@ -28830,11 +28940,8 @@ const SHADOW_MODAL_STYLES = `
     }
     document.getElementById(FEED_HEADER_ID)?.remove();
     document.getElementById(FEED_LIST_ID)?.remove();
-    const navLink = document.getElementById(NAV_FEED_ID);
-    if (navLink) {
-      navLink.classList.remove('tp-nav-active');
-      navLink.textContent = '✨ Mein Feed';
-      navLink.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
+    if (document.getElementById(NAV_FEED_ID)) {
+      ensureNavbarFeedLink();
     }
     if (savedDocumentTitle !== null) {
       document.title = savedDocumentTitle;
@@ -29771,7 +29878,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.623';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.624';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

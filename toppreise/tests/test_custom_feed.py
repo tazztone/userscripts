@@ -61,8 +61,8 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_selector('#tp-custom-feed-header')
     page.wait_for_selector('#tp-custom-feed-list')
     assert page.locator('#tp-nav-custom-feed').is_visible()
-    assert page.locator('#tp-nav-custom-feed').text_content() == '✨ Mein Feed · ✕'
-    assert page.locator('#tp-cf-refresh-btn').text_content() == '🔄 Feed laden'
+    assert page.locator('#tp-nav-custom-feed').text_content() == 'Mein Feed'
+    assert page.locator('#tp-cf-refresh-btn').text_content() == 'Feed laden'
     assert page.locator('#tp-cf-mark-seen-btn').count() == 0
     assert page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
@@ -289,7 +289,7 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.click('#tp-nav-custom-feed')
     page.evaluate("() => window.ToppreiseSuite.handleRouteTransition()")
     assert page.locator('#tp-custom-feed-header').count() == 0
-    assert page.locator('#tp-nav-custom-feed').text_content() == '✨ Mein Feed'
+    assert page.locator('#tp-nav-custom-feed').text_content() == 'Mein Feed'
     assert not page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
 
@@ -850,7 +850,7 @@ def test_custom_feed_on_demand_more_per_category(page: Page):
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 3
     assert page.locator('.Plugin_Product[data-entity-id="3002"].tp-cat-collapsed').count() == 0
     assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').is_disabled() is True
-    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == '✓ Alle Deals in „HiFi & Audio“ geladen'
+    assert page.locator('.tp-cat-group-more[data-tp-cat-more="c653"]').text_content() == 'Alle Deals in „HiFi & Audio“ geladen'
     assert 'HiFi & Audio (2)' in (page.locator('.tp-cat-group-header[data-tp-cat-root="c653"] .tp-cat-group-toggle').text_content() or '')
     assert '3 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
 

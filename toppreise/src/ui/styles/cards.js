@@ -262,18 +262,18 @@ export const STYLES_CARDS = `
     gap: 8px !important;
     margin: 12px 0 6px 0 !important;
     padding: 0 !important;
-    border-radius: var(--tp-r-md, 8px) !important;
-    border: 1px solid var(--tp-line) !important;
-    background: var(--tp-tint) !important;
-    color: var(--tp-txt) !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    background: var(--tp-bg-surface, var(--tp-tint)) !important;
+    color: var(--tp-text, var(--tp-txt)) !important;
     font: 700 12.5px/1.3 var(--tp-font, system-ui, sans-serif) !important;
     text-align: left !important;
     cursor: pointer !important;
     transition: background 0.15s ease, border-color 0.15s ease !important;
   }
   .tp-cat-group-header:hover {
-    background: var(--tp-tint-hover) !important;
-    border-color: var(--tp-line-soft) !important;
+    background: var(--tp-bg-surface-2, var(--tp-tint-hover)) !important;
+    border-color: var(--tp-border-blue, var(--tp-line-soft)) !important;
   }
   .tp-cat-group-toggle {
     flex: 1 1 auto !important;
@@ -334,12 +334,13 @@ export const STYLES_CARDS = `
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    gap: 6px !important;
     min-height: 36px !important;
     padding: 6px 14px !important;
     border-radius: 6px !important;
-    border: 1px solid var(--tp-line-soft) !important;
-    background: var(--tp-bg-sub, rgba(15, 23, 42, 0.06)) !important;
-    color: var(--tp-acc-txt) !important;
+    border: 1px solid var(--tp-border, var(--tp-line-soft)) !important;
+    background: var(--tp-bg-surface, var(--tp-bg-sub)) !important;
+    color: var(--tp-link, #004098) !important;
     font: 600 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
     text-align: center !important;
     cursor: pointer !important;
@@ -347,8 +348,8 @@ export const STYLES_CARDS = `
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
   }
   .tp-cat-group-more:hover:not(:disabled) {
-    background: var(--tp-acc, #10b981) !important;
-    border-color: transparent !important;
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    border-color: var(--tp-accent-hoverblue, #005a8c) !important;
     color: #fff !important;
   }
   .tp-cat-group-more.tp-cat-more-loading {

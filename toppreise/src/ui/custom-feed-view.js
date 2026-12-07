@@ -44,7 +44,8 @@ import {
   renderNavbarFeedLink,
   renderCustomFeedHeaderView,
   renderLoadMoreBarView,
-  disconnectFeedWindowSentinel
+  disconnectFeedWindowSentinel,
+  cfIconSvg
 } from './custom-feed-controls.js';
 
 export { NAV_FEED_ID, FEED_HEADER_ID, FEED_LIST_ID, FEED_LOAD_MORE_BAR_ID };
@@ -125,9 +126,17 @@ function syncCategoryMoreButtons(progress = null) {
     const title = btn.getAttribute('data-tp-cat-title') || '';
     const scopeLabel = title ? `in „${title}“` : 'in dieser Kategorie';
     const label = st.loading
-      ? (st.progress ? `⏳ Lade (${st.progress.step}/${st.progress.totalSteps}) · Abbrechen` : '⏳ Lade… · Abbrechen')
-      : (st.exhausted ? `✓ Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
-    if (btn.textContent !== label) btn.textContent = label;
+      ? (st.progress ? `Lade (${st.progress.step}/${st.progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
+      : (st.exhausted ? `Alle Deals ${scopeLabel} geladen` : `Weitere Deals ${scopeLabel} laden`);
+    const iconName = st.loading ? 'spinner' : (st.exhausted ? 'check' : null);
+    const sig = `${iconName || ''}:${label}`;
+    if (btn.dataset?.tpCatSig !== sig) {
+      if (btn.dataset) btn.dataset.tpCatSig = sig;
+      const span = document.createElement('span');
+      span.textContent = label;
+      btn.innerHTML = iconName ? cfIconSvg(iconName) : '';
+      btn.appendChild(span);
+    }
     btn.disabled = st.loading ? false : Boolean(st.exhausted || st.busy);
     btn.classList.toggle('tp-cat-more-loading', Boolean(st.loading));
     if (st.loading) {
@@ -1038,11 +1047,8 @@ export function unmountCustomFeedView() {
   }
   document.getElementById(FEED_HEADER_ID)?.remove();
   document.getElementById(FEED_LIST_ID)?.remove();
-  const navLink = document.getElementById(NAV_FEED_ID);
-  if (navLink) {
-    navLink.classList.remove('tp-nav-active');
-    navLink.textContent = '✨ Mein Feed';
-    navLink.title = 'Eigener chronologischer Tiefstpreis-Feed (Preiseinschätzung)';
+  if (document.getElementById(NAV_FEED_ID)) {
+    ensureNavbarFeedLink();
   }
   if (savedDocumentTitle !== null) {
     document.title = savedDocumentTitle;

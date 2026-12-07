@@ -30,48 +30,67 @@ export const STYLES_CUSTOM_FEED = `
     max-width: 100% !important;
   }
 
-  /* ─── NAVBAR ENTRY PILL ─── */
+  /* ─── NAVBAR ENTRY (NATIVE TOPPREISE HEADER STYLE) ─── */
   #tp-nav-custom-feed {
     display: inline-flex !important;
     align-items: center !important;
     align-self: center !important;
     order: 3 !important;
-    height: auto !important;
+    height: 30px !important;
     gap: 5px !important;
-    padding: 5px 11px !important;
+    padding: 0 10px !important;
     margin: 0 6px !important;
-    border-radius: var(--tp-r-pill, 999px) !important;
-    background: linear-gradient(135deg, #0ea5e9, #10b981) !important;
-    color: #fff !important;
-    font: 700 12px/1.2 var(--tp-font, system-ui, sans-serif) !important;
+    border-radius: 6px !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    color: var(--tp-link, #004098) !important;
+    font: 600 12px/1 var(--tp-font, system-ui, sans-serif) !important;
     text-decoration: none !important;
     white-space: nowrap !important;
     cursor: pointer !important;
-    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3) !important;
-    transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
     z-index: 10 !important;
   }
   #tp-nav-custom-feed:hover {
-    transform: translateY(-1px) !important;
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.45) !important;
-    color: #fff !important;
+    background: var(--tp-bg-muted, var(--tp-tint-hover)) !important;
+    border-color: var(--tp-border-blue, #005a8c) !important;
+    color: var(--tp-accent-hoverblue, #005a8c) !important;
   }
   #tp-nav-custom-feed.tp-nav-active {
-    outline: 2px solid var(--tp-acc-deep, #047857) !important;
-    outline-offset: 2px !important;
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    border-color: var(--tp-accent-hoverblue, #005a8c) !important;
+    color: #fff !important;
+  }
+  :root[data-theme="dark"] #tp-nav-custom-feed.tp-nav-active {
+    background: #1c3d5a !important;
+    border-color: var(--tp-border-blue, #6cb8e6) !important;
+    color: #fff !important;
+  }
+  .tp-cf-svg {
+    width: 14px !important;
+    height: 14px !important;
+    flex: 0 0 auto !important;
+    display: inline-block !important;
+    vertical-align: middle !important;
+  }
+  @media (max-width: 767.98px) {
+    #tp-nav-custom-feed {
+      height: 28px !important;
+      padding: 0 8px !important;
+      margin: 2px 4px !important;
+      font-size: 11.5px !important;
+    }
   }
 
-  /* ─── WORKSPACE HEADER (SINGLE-ROW LIGHT SUITE LOOK) ─── */
+  /* ─── WORKSPACE HEADER (FLAT NATIVE SURFACE) ─── */
   #tp-custom-feed-header {
-    background: var(--tp-glass) !important;
-    backdrop-filter: blur(14px) !important;
-    -webkit-backdrop-filter: blur(14px) !important;
-    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
-    border-radius: var(--tp-r-lg, 12px) !important;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08) !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
     padding: 6px 10px !important;
     margin: 8px 0 8px 0 !important;
-    color: var(--tp-txt, #0f172a) !important;
+    color: var(--tp-text, var(--tp-txt)) !important;
     font-family: var(--tp-font, system-ui, sans-serif) !important;
     display: flex !important;
     flex-direction: row !important;
@@ -136,12 +155,17 @@ export const STYLES_CUSTOM_FEED = `
     pointer-events: none !important;
   }
   .tp-cf-btn-primary {
-    background: var(--tp-grad-acc, linear-gradient(135deg, #047857 0%, #065f46 100%)) !important;
-    border-color: transparent !important;
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    border-color: var(--tp-accent-hoverblue, #005a8c) !important;
+    color: #fff !important;
+  }
+  :root[data-theme="dark"] .tp-cf-btn-primary {
+    background: #1c3d5a !important;
+    border-color: var(--tp-border-blue, #6cb8e6) !important;
     color: #fff !important;
   }
   .tp-cf-btn-primary:hover {
-    filter: brightness(1.06) !important;
+    filter: brightness(1.08) !important;
     color: #fff !important;
   }
   .tp-cf-btn-danger {
@@ -473,10 +497,10 @@ export const STYLES_CUSTOM_FEED = `
     gap: 8px !important;
     padding: 10px 14px !important;
     margin: 12px 0 16px 0 !important;
-    border-radius: var(--tp-r-lg, 12px) !important;
-    background: var(--tp-glass) !important;
-    border: 1px solid var(--tp-line, rgba(15, 23, 42, 0.12)) !important;
-    color: var(--tp-mut, #64748b) !important;
+    border-radius: 6px !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    color: var(--tp-text-muted, var(--tp-mut)) !important;
     font: 500 12px/1.3 var(--tp-font, system-ui, sans-serif) !important;
   }
   .tp-cf-load-more-meta {
@@ -546,13 +570,27 @@ export const STYLES_CUSTOM_FEED = `
     display: none !important;
   }
   .tp-cf-pager-btn {
-    padding: 0 8px !important;
-    min-width: 28px !important;
+    padding: 0 9px !important;
+    min-width: 30px !important;
+    border-radius: 4px !important;
+    background: var(--tp-bg-surface, var(--tp-bg)) !important;
+    border: 1px solid var(--tp-border, var(--tp-line)) !important;
+    color: var(--tp-text, var(--tp-txt)) !important;
+  }
+  .tp-cf-pager-btn:hover:not(:disabled) {
+    background: var(--tp-bg-muted, var(--tp-tint-hover)) !important;
+    border-color: var(--tp-border-blue, #005a8c) !important;
   }
   .tp-cf-page-ind {
     font: 600 11.5px/1 var(--tp-font, system-ui, sans-serif) !important;
-    color: var(--tp-txt-dim, #334155) !important;
-    padding: 0 4px !important;
+    color: var(--tp-text, var(--tp-txt-dim)) !important;
+    padding: 0 8px !important;
+    height: 30px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    border-radius: 4px !important;
+    background: var(--tp-bg-surface-2, var(--tp-tint)) !important;
+    border: 1px solid var(--tp-border-light, var(--tp-line)) !important;
     white-space: nowrap !important;
   }
   .tp-cf-window-sentinel {

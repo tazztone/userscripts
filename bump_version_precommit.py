@@ -79,9 +79,6 @@ def process_script(script_relpath):
                 subprocess.run(['node', 'tools/build.js'], cwd=script_dir, check=True)
                 subprocess.run(['node', 'tools/build.js', '--check'], cwd=script_dir, check=True)
                 subprocess.run(['git', 'add', script_abspath], check=True)
-                demo_bundle = os.path.join(script_dir, 'site', 'demo', 'toppreise.user.js')
-                if os.path.exists(demo_bundle):
-                    subprocess.run(['git', 'add', '-f', demo_bundle], check=True)
 
     # Sync package.json if it exists
     pkg_path = os.path.join(script_dir, 'package.json')
@@ -120,9 +117,6 @@ def check_toppreise_quality_gates(toppreise_dir):
         subprocess.run(['node', 'tools/build.js'], cwd=toppreise_dir, check=True)
         bundle_path = os.path.join(toppreise_dir, 'toppreise.user.js')
         subprocess.run(['git', 'add', bundle_path], check=True)
-        demo_bundle = os.path.join(toppreise_dir, 'site', 'demo', 'toppreise.user.js')
-        if os.path.exists(demo_bundle):
-            subprocess.run(['git', 'add', '-f', demo_bundle], check=True)
 
         # 2. Check drift gate
         subprocess.run(['node', 'tools/build.js', '--check'], cwd=toppreise_dir, check=True)
