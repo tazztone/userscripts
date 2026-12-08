@@ -91,7 +91,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
                 <button id="tp-clear-neg-btn" title="Text leeren" style="display: ${CONFIG.NEGATIVE_TERMS ? 'inline-flex' : 'none'};">✕</button>
               </div>
               <span class="tp-count-badge" data-row-count="neg" style="display: ${negHidden > 0 ? 'inline-flex' : 'none'};">${negHidden > 0 ? negHidden : ''}</span>
-              <button class="tp-filter-mode-btn" data-mode-key="FILTER_NEG_MODE">Normal</button>
+              <select class="tp-filter-mode-btn" data-mode-key="FILTER_NEG_MODE" aria-label="Filtermodus Begriffe"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <div class="tp-filter-row" data-filter-row="min">
               <span class="tp-filter-label" title="Karten mit weniger als N Angeboten dimmen/verbergen">Min-Angebote</span>
@@ -102,17 +102,17 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
                 <button class="tp-stepper-btn" id="tp-bar-min-plus" title="Mehr Angebote fordern">+</button>
               </div>
               <span class="tp-count-badge" data-row-count="min" style="display: ${minHidden > 0 ? 'inline-flex' : 'none'};">${minHidden > 0 ? minHidden : ''}</span>
-              <button class="tp-filter-mode-btn" data-mode-key="FILTER_MIN_MODE">Normal</button>
+              <select class="tp-filter-mode-btn" data-mode-key="FILTER_MIN_MODE" aria-label="Filtermodus Min-Angebote"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <div class="tp-filter-row" data-filter-row="unchecked">
               <span class="tp-filter-label tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>
               <span class="tp-count-badge" data-row-count="unchecked" style="display: ${uncheckedHiddenCount > 0 ? 'inline-flex' : 'none'};">${uncheckedHiddenCount > 0 ? uncheckedHiddenCount : ''}</span>
-              <button class="tp-filter-mode-btn" data-mode-key="HIDE_UNCHECKED_MODE">Normal</button>
+              <select class="tp-filter-mode-btn" data-mode-key="HIDE_UNCHECKED_MODE" aria-label="Filtermodus Ungeprüfte"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <div class="tp-filter-row" data-filter-row="vortief">
               <span class="tp-filter-label tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>
               <span class="tp-count-badge" data-row-count="vortief" style="display: ${vortiefHidden > 0 ? 'inline-flex' : 'none'};">${vortiefHidden > 0 ? vortiefHidden : ''}</span>
-              <button class="tp-filter-mode-btn" data-mode-key="VORTIEF_MODE">Normal</button>
+              <select class="tp-filter-mode-btn" data-mode-key="VORTIEF_MODE" aria-label="Filtermodus Fallback-Tiefs"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <div class="tp-filter-row" data-filter-row="price">
               <span class="tp-filter-label tp-glossary-term" title="Preisbereich in CHF. Angebote ausserhalb des Bereichs werden gefiltert.">Preis (CHF)</span>
@@ -122,7 +122,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
                 <input type="number" id="tp-price-max-input" class="tp-range-input" placeholder="Max" min="0" step="any" value="${CONFIG.FILTER_PRICE_MAX > 0 ? CONFIG.FILTER_PRICE_MAX : ''}">
               </div>
               <span class="tp-count-badge" data-row-count="price" style="display: ${priceHidden > 0 ? 'inline-flex' : 'none'};">${priceHidden > 0 ? priceHidden : ''}</span>
-              <button class="tp-filter-mode-btn" data-mode-key="FILTER_PRICE_MODE">Normal</button>
+              <select class="tp-filter-mode-btn" data-mode-key="FILTER_PRICE_MODE" aria-label="Filtermodus Preis"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <div class="tp-filter-row" data-filter-row="deal-disc">
               <span class="tp-filter-label tp-glossary-term" title="Mindest-Rabatt in Prozent. Geprüfte Angebote mit weniger Rabatt oder Aufschlägen werden gefiltert; ungeprüfte bleiben sichtbar.">Min-Rabatt</span>
@@ -132,7 +132,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
                 <button class="tp-stepper-btn" id="tp-bar-deal-disc-plus" title="Höheren Rabatt fordern">+</button>
               </div>
               <span class="tp-count-badge" data-row-count="deal-disc" style="display: none;"></span>
-              <button class="tp-filter-mode-btn" data-mode-key="FILTER_DEAL_DISCOUNT_MODE">Normal</button>
+              <select class="tp-filter-mode-btn" data-mode-key="FILTER_DEAL_DISCOUNT_MODE" aria-label="Filtermodus Min-Rabatt"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <div class="tp-filter-row" data-filter-row="savings">
               <span class="tp-filter-label tp-glossary-term" title="Mindest-Ersparnis in CHF. Geprüfte Angebote mit weniger Ersparnis werden gefiltert; ungeprüfte bleiben sichtbar.">Min-Ersparnis</span>
@@ -140,13 +140,13 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
                 <input type="number" id="tp-savings-min-input" class="tp-range-input" placeholder="Min" min="0" step="any" value="${CONFIG.FILTER_SAVINGS_MIN > 0 ? CONFIG.FILTER_SAVINGS_MIN : ''}">
               </div>
               <span class="tp-count-badge" data-row-count="savings" style="display: ${savingsHidden > 0 ? 'inline-flex' : 'none'};">${savingsHidden > 0 ? savingsHidden : ''}</span>
-              <button class="tp-filter-mode-btn" data-mode-key="FILTER_SAVINGS_MODE">Normal</button>
+              <select class="tp-filter-mode-btn" data-mode-key="FILTER_SAVINGS_MODE" aria-label="Filtermodus Min-Ersparnis"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <div class="tp-filter-row" data-filter-row="dealer">
               <span class="tp-filter-label" title="Karten, deren günstigstes Angebot nicht vom gewählten Händler kommt, dimmen/verbergen — nur aktiv wenn Händler gewählt">Händler</span>
               <span class="tp-filter-note" data-dealer-note>greift bei gewähltem Händler</span>
               <span class="tp-count-badge" data-row-count="dealer" style="display: ${dealerHidden > 0 ? 'inline-flex' : 'none'};">${dealerHidden > 0 ? dealerHidden : ''}</span>
-              <button class="tp-filter-mode-btn tp-active" data-mode-key="DEALER_MODE">Normal</button>
+              <select class="tp-filter-mode-btn tp-active" data-mode-key="DEALER_MODE" aria-label="Filtermodus Händler"><option value="off" hidden>Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
             </div>
             <button class="tp-bar-btn tp-calc-reset" id="tp-filter-reset" title="Filter zurücksetzen">Zurücksetzen</button>
           </div>

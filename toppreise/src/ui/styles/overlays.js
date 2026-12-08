@@ -129,27 +129,24 @@ export const STYLES_OVERLAYS = `
     flex: 1 1 auto !important;
   }
   .tp-filter-mode-btn {
+    font: inherit !important;
     font-size: var(--tp-fs-xs) !important;
     font-weight: 600 !important;
     min-height: 26px !important;
-    padding: 3px 8px !important;
+    padding: 3px 6px !important;
     border: 1px solid var(--tp-line) !important;
     border-radius: var(--tp-r-md) !important;
     background: var(--tp-bg) !important;
     color: var(--tp-txt-dim, #64748b) !important;
     cursor: pointer !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 3px !important;
     line-height: 1.4 !important;
     box-sizing: border-box !important;
   }
-  .tp-filter-mode-btn:focus-visible { outline: 2px solid var(--tp-focus) !important; outline-offset: 2px !important; }
-  .tp-filter-mode-btn::after {
-    content: " ▾";
-    font-size: 9px !important;
-    opacity: 0.6 !important;
+  .tp-filter-mode-btn option {
+    background: var(--tp-bg) !important;
+    color: var(--tp-txt) !important;
   }
+  .tp-filter-mode-btn:focus-visible { outline: 2px solid var(--tp-focus) !important; outline-offset: 2px !important; }
   .tp-filter-mode-btn.tp-state-normal {
     background: var(--tp-bg) !important;
     border-color: var(--tp-line) !important;

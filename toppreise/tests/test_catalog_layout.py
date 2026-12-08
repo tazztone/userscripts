@@ -78,30 +78,30 @@ def test_filter_toggles_preserve_settings(page: Page):
     page.wait_for_selector('#card-negative.tp-negative-filtered', state='attached')
     page.wait_for_selector('#card-low-offers.tp-min-offers-filtered', state='attached')
 
-    neg_btn = page.locator('button[data-mode-key="FILTER_NEG_MODE"]')
-    min_btn = page.locator('button[data-mode-key="FILTER_MIN_MODE"]')
-    assert neg_btn.inner_text() == 'Dimmen'
-    assert min_btn.inner_text() == 'Dimmen'
+    neg_btn = page.locator('select[data-mode-key="FILTER_NEG_MODE"]')
+    min_btn = page.locator('select[data-mode-key="FILTER_MIN_MODE"]')
+    assert neg_btn.input_value() == 'dim'
+    assert min_btn.input_value() == 'dim'
     assert page.locator('#tp-suite-filter-bar .tp-mini-state').count() == 0
     # Co-located next to respective setting, not far-right cluster
-    assert page.evaluate("() => document.querySelector('button[data-mode-key=\"FILTER_NEG_MODE\"]').closest('[data-filter-row=\"neg\"]') !== null")
-    assert page.evaluate("() => document.querySelector('button[data-mode-key=\"FILTER_MIN_MODE\"]').closest('[data-filter-row=\"min\"]') !== null")
+    assert page.evaluate("() => document.querySelector('select[data-mode-key=\"FILTER_NEG_MODE\"]').closest('[data-filter-row=\"neg\"]') !== null")
+    assert page.evaluate("() => document.querySelector('select[data-mode-key=\"FILTER_MIN_MODE\"]').closest('[data-filter-row=\"min\"]') !== null")
     # No separate strictness toggle anymore: strictness lives in the Tiefstpreise mode.
     assert page.evaluate("() => document.getElementById('tp-toggle-bestpreis') === null")
     assert page.locator('#tp-suite-filter-bar .tp-filter-toggles-group').count() == 0
     _open_filter_popover(page)
-    neg_btn.click()
-    min_btn.click()
-    assert neg_btn.inner_text() == 'Verbergen'
-    assert min_btn.inner_text() == 'Verbergen'
-    neg_btn.click()
-    min_btn.click()
-    assert neg_btn.inner_text() == 'Hervorheben'
-    assert min_btn.inner_text() == 'Hervorheben'
-    neg_btn.click()
-    min_btn.click()
-    assert neg_btn.inner_text() == 'Normal'
-    assert min_btn.inner_text() == 'Normal'
+    neg_btn.select_option('hide')
+    min_btn.select_option('hide')
+    assert neg_btn.input_value() == 'hide'
+    assert min_btn.input_value() == 'hide'
+    neg_btn.select_option('highlight')
+    min_btn.select_option('highlight')
+    assert neg_btn.input_value() == 'highlight'
+    assert min_btn.input_value() == 'highlight'
+    neg_btn.select_option('off')
+    min_btn.select_option('off')
+    assert neg_btn.input_value() == 'off'
+    assert min_btn.input_value() == 'off'
     page.wait_for_function("() => window.ToppreiseSuite.CONFIG.FILTER_NEG_ENABLED === false")
 
     # OFF dims the corresponding tool gray (cycle buttons themselves stay bright)
@@ -119,12 +119,12 @@ def test_filter_toggles_preserve_settings(page: Page):
     assert config['NEGATIVE_TERMS'] == 'Case'
     assert config['MIN_OFFERS'] == 10
 
-    # Single click re-enables from Aus to Dimmen
+    # Single selection re-enables from Aus to Dimmen
     _open_filter_popover(page)
-    neg_btn.click()
-    min_btn.click()
-    assert neg_btn.inner_text() == 'Dimmen'
-    assert min_btn.inner_text() == 'Dimmen'
+    neg_btn.select_option('dim')
+    min_btn.select_option('dim')
+    assert neg_btn.input_value() == 'dim'
+    assert min_btn.input_value() == 'dim'
     page.wait_for_function("() => window.ToppreiseSuite.CONFIG.FILTER_NEG_ENABLED === true")
 
     # Re-enabled tools lose the dimming
@@ -380,8 +380,8 @@ def test_deal_features_enabled_on_category_page(page: Page):
     assert 'Filter – Verbergen (2)' in (page.locator('#tp-bar-filter-btn').get_attribute('title') or '')
     _open_filter_popover(page)
     assert page.locator('#tp-inline-negative-input').is_visible()
-    assert page.locator('button[data-mode-key="FILTER_NEG_MODE"]').inner_text() == 'Verbergen'
-    assert page.locator('button[data-mode-key="FILTER_NEG_MODE"]').is_visible()
+    assert page.locator('select[data-mode-key="FILTER_NEG_MODE"]').input_value() == 'hide'
+    assert page.locator('select[data-mode-key="FILTER_NEG_MODE"]').is_visible()
     assert page.locator('#tp-suite-filter-bar .tp-mini-state').count() == 0
 
     # Category deal check and heatmap features are visible
@@ -404,22 +404,22 @@ def test_bar_buttons_distinguish_view_peek_from_unchecked_filter(page: Page):
     # the unchecked row cycles Normal → Dimmen → Verbergen → Normal.
     _open_filter_popover(page)
     assert page.locator('#tp-suite-filter-bar #tp-bar-filter-btn').count() == 1
-    unchecked_btn = page.locator('button[data-mode-key="HIDE_UNCHECKED_MODE"]')
-    assert unchecked_btn.inner_text() == 'Normal'
+    unchecked_btn = page.locator('select[data-mode-key="HIDE_UNCHECKED_MODE"]')
+    assert unchecked_btn.input_value() == 'off'
     _open_filter_popover(page)
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Dimmen'
+    unchecked_btn.select_option('dim')
+    assert unchecked_btn.input_value() == 'dim'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is True
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Verbergen'
+    unchecked_btn.select_option('hide')
+    assert unchecked_btn.input_value() == 'hide'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.HIDE_UNCHECKED_MODE") == 'hide'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is True
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Hervorheben'
+    unchecked_btn.select_option('highlight')
+    assert unchecked_btn.input_value() == 'highlight'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.HIDE_UNCHECKED_MODE") == 'highlight'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is True
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Normal'
+    unchecked_btn.select_option('off')
+    assert unchecked_btn.input_value() == 'off'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is False
 
 def test_unchecked_filter_deterministic_regardless_of_checks(page: Page):
@@ -443,34 +443,34 @@ def test_fallback_bar_pill_toggles_vortief_exclusion(page: Page):
     seed_verified_deal(page, '797571', {'tiefstpreis': 1800, 'previousLow': 2000, 'dataPointCount': 3})
     page.evaluate("() => window.ToppreiseSuite.updateConfig('BESTPREISE_INCLUDE_VORTIEF', true)")
     _open_filter_popover(page)
-    vortief_btn = page.locator('button[data-mode-key="VORTIEF_MODE"]')
+    vortief_btn = page.locator('select[data-mode-key="VORTIEF_MODE"]')
     # Normal: fallback shown, row badge hidden
-    assert vortief_btn.inner_text() == 'Normal'
+    assert vortief_btn.input_value() == 'off'
     assert page.locator('#card-cheapest').is_visible()
     assert page.locator('[data-row-count="vortief"]').evaluate('el => getComputedStyle(el).display') == 'none'
     # Normal -> Dimmen: fallback dimmed, row badge + dim counter show
-    vortief_btn.click()
-    assert vortief_btn.inner_text() == 'Dimmen'
+    vortief_btn.select_option('dim')
+    assert vortief_btn.input_value() == 'dim'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_INCLUDE_VORTIEF") is False
     page.wait_for_selector('#card-cheapest.tp-dimmed', state='attached')
     assert page.locator('#card-cheapest').is_visible()
     assert page.locator('[data-row-count="vortief"]').evaluate('el => getComputedStyle(el).display') != 'none'
     assert int(page.locator('#tp-filter-dim-count').inner_text()) >= 1
     # Dimmen -> Verbergen: fallback removed, header count + row badge show
-    vortief_btn.click()
-    assert vortief_btn.inner_text() == 'Verbergen'
+    vortief_btn.select_option('hide')
+    assert vortief_btn.input_value() == 'hide'
     page.wait_for_function("() => getComputedStyle(document.querySelector('#card-cheapest')).display === 'none'")
     assert page.locator('[data-row-count="vortief"]').evaluate('el => getComputedStyle(el).display') != 'none'
     assert page.locator('#tp-filter-count').evaluate('el => getComputedStyle(el).display') != 'none'
     # Verbergen -> Hervorheben: card visible, highlighted inner border, badge visible
-    vortief_btn.click()
-    assert vortief_btn.inner_text() == 'Hervorheben'
+    vortief_btn.select_option('highlight')
+    assert vortief_btn.input_value() == 'highlight'
     page.wait_for_function("() => getComputedStyle(document.querySelector('#card-cheapest')).display !== 'none'")
     page.wait_for_selector('#card-cheapest.tp-highlighted', state='attached')
     assert page.locator('[data-row-count="vortief"]').evaluate('el => getComputedStyle(el).display') != 'none'
     # Hervorheben -> Normal: fallback back, badge hidden
-    vortief_btn.click()
-    assert vortief_btn.inner_text() == 'Normal'
+    vortief_btn.select_option('off')
+    assert vortief_btn.input_value() == 'off'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_INCLUDE_VORTIEF") is True
     page.wait_for_function("() => getComputedStyle(document.querySelector('#card-cheapest')).display !== 'none'")
     assert page.locator('[data-row-count="vortief"]').evaluate('el => getComputedStyle(el).display') == 'none'
@@ -505,24 +505,24 @@ def test_filter_popover_dim_mode(page: Page):
     assert page.locator('#tp-filter-count').is_visible()
     # hide -> Normal: filter off, card back with no removal, count hidden
     _open_filter_popover(page)
-    mode_btn = page.locator('button[data-mode-key="FILTER_NEG_MODE"]')
+    mode_btn = page.locator('select[data-mode-key="FILTER_NEG_MODE"]')
     assert mode_btn.count() == 1
-    assert mode_btn.inner_text() == 'Verbergen'
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Hervorheben'
+    assert mode_btn.input_value() == 'hide'
+    mode_btn.select_option('highlight')
+    assert mode_btn.input_value() == 'highlight'
     page.wait_for_selector('#card-negative.tp-highlighted', state='attached')
     assert 'tp-highlighted' in (page.locator('#card-negative').get_attribute('class') or '')
     assert 'tp-filtered' not in (page.locator('#card-negative').get_attribute('class') or '')
     assert page.locator('#card-negative').is_visible()
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Normal'
+    mode_btn.select_option('off')
+    assert mode_btn.input_value() == 'off'
     page.wait_for_selector('#card-negative:not(.tp-filtered)', state='visible')
     assert 'tp-filtered' not in (page.locator('#card-negative').get_attribute('class') or '')
     assert page.locator('#card-negative').is_visible()
     assert page.locator('#tp-filter-count').evaluate('el => getComputedStyle(el).display') == 'none'
-    # Normal -> Dimmen: button text flips, card dims, dim badge shows
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Dimmen'
+    # Normal -> Dimmen: mode flips, card dims, dim badge shows
+    mode_btn.select_option('dim')
+    assert mode_btn.input_value() == 'dim'
     page.wait_for_selector('#card-negative.tp-dimmed', state='attached')
     assert 'tp-dimmed' in (page.locator('#card-negative').get_attribute('class') or '')
     assert 'tp-filtered' not in (page.locator('#card-negative').get_attribute('class') or '')
@@ -530,9 +530,9 @@ def test_filter_popover_dim_mode(page: Page):
     assert page.locator('#tp-filter-count').evaluate('el => getComputedStyle(el).display') == 'none'
     assert page.locator('#tp-filter-dim-count').inner_text() == '1'
     assert page.locator('#tp-filter-dim-count').is_visible()
-    # Dimmen -> Verbergen: full cycle back on the same row
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Verbergen'
+    # Dimmen -> Verbergen: direct switch back on the same row
+    mode_btn.select_option('hide')
+    assert mode_btn.input_value() == 'hide'
     page.wait_for_selector('#card-negative.tp-filtered', state='attached')
     assert 'tp-filtered' in (page.locator('#card-negative').get_attribute('class') or '')
     assert page.locator('#tp-filter-count').inner_text() == '1'
@@ -595,13 +595,13 @@ def test_hide_unchecked_toggle_filters_unverified(page: Page):
     assert page.locator('#tp-hide-unchecked-toggle').count() == 0
     _open_filter_popover(page)
 
-    # Two cycle clicks (Normal -> Dimmen -> Verbergen) hide unchecked cards, verified card stays visible
-    unchecked_btn = page.locator('button[data-mode-key="HIDE_UNCHECKED_MODE"]')
-    assert unchecked_btn.inner_text() == 'Normal'
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Dimmen'
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Verbergen'
+    # Select switches unchecked cards (Normal -> Dimmen -> Verbergen -> Hervorheben -> Normal)
+    unchecked_btn = page.locator('select[data-mode-key="HIDE_UNCHECKED_MODE"]')
+    assert unchecked_btn.input_value() == 'off'
+    unchecked_btn.select_option('dim')
+    assert unchecked_btn.input_value() == 'dim'
+    unchecked_btn.select_option('hide')
+    assert unchecked_btn.input_value() == 'hide'
     page.wait_for_selector('#card-negative.tp-unchecked-hidden', state='attached')
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is True
     assert page.evaluate("() => window.getComputedStyle(document.querySelector('#card-negative')).display") == 'none'
@@ -611,16 +611,16 @@ def test_hide_unchecked_toggle_filters_unverified(page: Page):
     assert page.evaluate("() => window.ToppreiseSuite.isCardFilteredOut(document.querySelector('#card-negative'), null, { forScan: true })") is False
     assert 'verifizieren' in (page.locator('#tp-floating-check-main').text_content() or '').lower()
 
-    # Third click (Verbergen -> Hervorheben)
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Hervorheben'
+    # Select Hervorheben
+    unchecked_btn.select_option('highlight')
+    assert unchecked_btn.input_value() == 'highlight'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is True
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.HIDE_UNCHECKED_MODE") == 'highlight'
     page.wait_for_selector('#card-negative.tp-highlighted', state='attached')
 
-    # Fourth click (Hervorheben -> Normal) brings unchecked cards back
-    unchecked_btn.click()
-    assert unchecked_btn.inner_text() == 'Normal'
+    # Select Normal brings unchecked cards back
+    unchecked_btn.select_option('off')
+    assert unchecked_btn.input_value() == 'off'
     page.wait_for_function("() => !document.getElementById('card-negative').classList.contains('tp-unchecked-hidden')")
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is False
 
@@ -3125,8 +3125,8 @@ def test_dealer_row_inactive_without_store_filter(page: Page):
     _open_filter_popover(page)
     assert 'inaktiv' in (row.text_content() or '')
     assert 'tp-row-inactive' in (row.get_attribute('class') or '')
-    assert page.locator('button[data-mode-key="DEALER_MODE"]').is_disabled()
-    assert page.locator('button[data-mode-key="DEALER_MODE"]').inner_text() == 'Normal'
+    assert page.locator('select[data-mode-key="DEALER_MODE"]').is_disabled()
+    assert page.locator('select[data-mode-key="DEALER_MODE"]').input_value() == 'off'
 
 
 def test_toolbar_stacks_below_site_dropdown(page: Page):
@@ -3154,7 +3154,7 @@ def test_filter_modes_default_to_dim_on_fresh_install(page: Page):
     modes = page.evaluate("() => ['FILTER_NEG_MODE', 'FILTER_MIN_MODE', 'FILTER_DEAL_DISCOUNT_MODE', 'HIDE_UNCHECKED_MODE', 'VORTIEF_MODE', 'FILTER_PRICE_MODE', 'FILTER_SAVINGS_MODE', 'DEALER_MODE'].map(k => window.ToppreiseSuite.CONFIG[k])")
     assert modes == ['dim'] * 8
     _open_filter_popover(page)
-    assert [b.inner_text() for b in page.locator('.tp-filter-mode-btn').all()] == ['Normal'] * 8 + ['Dimmen']
+    assert [b.input_value() for b in page.locator('select.tp-filter-mode-btn').all()] == ['off'] * 7 + ['dim']
 
 
 def test_stored_hide_modes_migrate_to_dim_once(page: Page, userscript_content):
@@ -3230,11 +3230,11 @@ def test_universal_filter_rows_and_min_discount_filter(page: Page):
     page.click('#tp-bar-deal-disc-minus')
     assert disc_val.inner_text() == '5%'
 
-    # 3. Cycle button toggles modes
+    # 3. Mode select switches modes directly
     mode_btn = page.locator('[data-mode-key="FILTER_DEAL_DISCOUNT_MODE"]')
-    assert mode_btn.inner_text() == 'Dimmen'
-    page.click('[data-mode-key="FILTER_DEAL_DISCOUNT_MODE"]')
-    assert mode_btn.inner_text() == 'Verbergen'
+    assert mode_btn.input_value() == 'dim'
+    mode_btn.select_option('hide')
+    assert mode_btn.input_value() == 'hide'
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.FILTER_DEAL_DISCOUNT_MODE") == 'hide'
 
     # 4. Reset button restores defaults
@@ -3243,7 +3243,7 @@ def test_universal_filter_rows_and_min_discount_filter(page: Page):
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.MIN_DEAL_DISCOUNT") == 0
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.FILTER_DEAL_DISCOUNT_ENABLED") is False
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.FILTER_DEAL_DISCOUNT_MODE") == 'dim'
-    assert mode_btn.inner_text() == 'Normal'
+    assert mode_btn.input_value() == 'off'
 
 
 def test_global_filter_toggle_temporarily_disables_all_filters(page: Page):
@@ -3257,10 +3257,8 @@ def test_global_filter_toggle_temporarily_disables_all_filters(page: Page):
     neg_input = page.locator('#tp-inline-negative-input')
     neg_input.fill('schwarz')
     neg_mode_btn = page.locator('[data-mode-key="FILTER_NEG_MODE"]')
-    # Click to switch from Normal -> Dimmen -> Verbergen
-    neg_mode_btn.click()
-    neg_mode_btn.click()
-    assert neg_mode_btn.inner_text() == 'Verbergen'
+    neg_mode_btn.select_option('hide')
+    assert neg_mode_btn.input_value() == 'hide'
     page.wait_for_selector('#card-negative.tp-filtered', state='attached')
     assert page.evaluate("() => window.getComputedStyle(document.querySelector('#card-negative')).display") == 'none'
 

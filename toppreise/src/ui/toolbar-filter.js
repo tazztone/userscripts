@@ -17,23 +17,21 @@ const CYCLE_TOASTS = {
   HIDE_UNCHECKED_MODE: { dim: '✓ Ungeprüfte: Dimmen', hide: '✓ Ungeprüfte: Verbergen', highlight: '✓ Ungeprüfte: Hervorheben', off: '✓ Ungeprüfte: Normal — alle werden angezeigt' },
   VORTIEF_MODE: { dim: 'Fallback-Tiefs werden gedimmt', hide: 'Fallback-Tiefs ausgeschlossen (Filtergrund)', highlight: 'Fallback-Tiefs werden hervorgehoben', off: 'Fallback-Tiefs eingeschlossen' },
 };
-function cycleFilter(modeKey) {
+function setFilterMode(modeKey, nextState) {
   const pair = FILTER_CYCLE[modeKey];
-  if (!pair) return;
-  const toasts = CYCLE_TOASTS[modeKey];
-  const s = cycleStateOf(modeKey);
-  if (s === 'off') {
-    updateConfigs({ [pair.enable]: pair.on, [modeKey]: 'dim' });
-    showToast(toasts.dim);
-  } else if (s === 'dim') {
-    updateConfig(modeKey, 'hide');
-    showToast(toasts.hide);
-  } else if (s === 'hide') {
-    updateConfig(modeKey, 'highlight');
-    showToast(toasts.highlight);
-  } else {
-    updateConfig(pair.enable, !pair.on);
-    showToast(toasts.off);
+  if (pair) {
+    const toasts = CYCLE_TOASTS[modeKey];
+    if (nextState === 'off') {
+      updateConfig(pair.enable, !pair.on);
+      showToast(toasts.off);
+    } else if (nextState === 'dim' || nextState === 'hide' || nextState === 'highlight') {
+      updateConfigs({ [pair.enable]: pair.on, [modeKey]: nextState });
+      showToast(toasts[nextState]);
+    }
+    return;
+  }
+  if (nextState === 'dim' || nextState === 'hide' || nextState === 'highlight') {
+    updateConfig(modeKey, nextState);
   }
 }
 
@@ -79,18 +77,11 @@ export function wireFilterPopover(bar) {
       const open = filterPopover.classList.toggle('tp-show');
       filterBtn.setAttribute('aria-expanded', String(open));
     };
-    filterPopover.onclick = e => {
-      const btn = e.target?.closest?.('.tp-filter-mode-btn');
-      if (!btn) return;
-      const modeKey = btn.dataset.modeKey;
-      if (modeKey in FILTER_CYCLE) {
-        cycleFilter(modeKey);
-        return;
-      }
-      const cur = CONFIG[modeKey] || 'dim';
-      const next = cur === 'dim' ? 'hide' : cur === 'hide' ? 'highlight' : 'dim';
-      updateConfig(modeKey, next);
-    };
+    filterPopover.addEventListener('change', e => {
+      const sel = e.target?.closest?.('select.tp-filter-mode-btn');
+      if (!sel) return;
+      setFilterMode(sel.dataset.modeKey, sel.value);
+    });
     const resetBtn = bar.querySelector('#tp-filter-reset');
     if (resetBtn) {
       resetBtn.onclick = () => {
@@ -273,10 +264,10 @@ export function syncFilterRow(bar, counts, flags) {
       btn.title = !dealerActive
         ? 'Filter: Normal — kein Händler gewählt'
         : mode === 'dim'
-          ? 'Modus: Dimmen — klicken für Verbergen'
+          ? 'Modus: Dimmen'
           : mode === 'hide'
-            ? 'Modus: Verbergen — klicken für Hervorheben'
-            : 'Modus: Hervorheben — klicken für Dimmen';
+            ? 'Modus: Verbergen'
+            : 'Modus: Hervorheben';
     });
   }
   const dealerRow = bar.querySelector('[data-filter-row="dealer"]');

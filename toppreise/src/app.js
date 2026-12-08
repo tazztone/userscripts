@@ -99,7 +99,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.626
+// @version      2.18.627
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -130,7 +130,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.626';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.627';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

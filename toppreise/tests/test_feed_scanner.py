@@ -434,24 +434,24 @@ def test_mode_sorts_deals_first_markups_stay_visible(page: Page):
     page.wait_for_selector('#card-negative.tp-negative-filtered', state='attached')
     assert not page.locator('#card-negative').is_visible()
     page.click('#tp-bar-filter-btn')
-    mode_btn = page.locator('button[data-mode-key="FILTER_NEG_MODE"]')
+    mode_btn = page.locator('select[data-mode-key="FILTER_NEG_MODE"]')
     assert mode_btn.count() == 1
-    assert mode_btn.inner_text() == 'Verbergen'
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Hervorheben'
+    assert mode_btn.input_value() == 'hide'
+    mode_btn.select_option('highlight')
+    assert mode_btn.input_value() == 'highlight'
     page.wait_for_selector('#card-negative.tp-highlighted', state='attached')
     assert page.locator('#card-negative').is_visible()
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Normal'
+    mode_btn.select_option('off')
+    assert mode_btn.input_value() == 'off'
     page.wait_for_selector('#card-negative:not(.tp-negative-filtered)', state='visible')
     assert page.locator('#card-negative').is_visible()
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Dimmen'
+    mode_btn.select_option('dim')
+    assert mode_btn.input_value() == 'dim'
     page.wait_for_selector('#card-negative.tp-dimmed', state='attached')
     assert page.locator('#card-negative').is_visible()
     assert page.evaluate("() => window.ToppreiseSuite.isCardFilteredOut(document.querySelector('#card-negative'), null, { forScan: true })") is False
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Verbergen'
+    mode_btn.select_option('hide')
+    assert mode_btn.input_value() == 'hide'
     page.wait_for_selector('#card-negative.tp-negative-filtered', state='attached')
     assert not page.locator('#card-negative').is_visible()
     page.evaluate("() => { window.ToppreiseSuite.updateConfig('NEGATIVE_TERMS', ''); window.ToppreiseSuite.updateConfig('FILTER_NEG_MODE', 'hide'); }")
@@ -667,29 +667,29 @@ def test_check_deals_skips_ignored_invisible_products(page: Page):
     # Verbergen removes them again.
     page.evaluate("() => window.ToppreiseSuite.updateConfig('FILTER_NEG_MODE', 'hide')")
     page.click('#tp-bar-filter-btn')
-    mode_btn = page.locator('button[data-mode-key="FILTER_NEG_MODE"]')
+    mode_btn = page.locator('select[data-mode-key="FILTER_NEG_MODE"]')
     assert mode_btn.count() == 1
-    assert mode_btn.inner_text() == 'Verbergen'
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Hervorheben'
+    assert mode_btn.input_value() == 'hide'
+    mode_btn.select_option('highlight')
+    assert mode_btn.input_value() == 'highlight'
     page.wait_for_selector('#card-negative.tp-highlighted', state='attached')
     assert page.locator('#card-negative').is_visible()
     assert page.locator('#card-iphone').is_visible()
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Normal'
+    mode_btn.select_option('off')
+    assert mode_btn.input_value() == 'off'
     page.wait_for_selector('#card-negative:not(.tp-negative-filtered)', state='visible')
     assert page.locator('#card-negative').is_visible()
     assert page.locator('#card-iphone').is_visible()
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Dimmen'
+    mode_btn.select_option('dim')
+    assert mode_btn.input_value() == 'dim'
     page.wait_for_selector('#card-negative.tp-dimmed', state='attached')
     assert page.locator('#card-negative').is_visible()
     assert page.locator('#card-iphone').is_visible()
     assert page.evaluate("() => window.ToppreiseSuite.isCardFilteredOut(document.querySelector('#card-negative'), null, { forScan: true })") is False
     assert cta.is_visible()
     assert '💰 2 verifizieren' in (cta_main.text_content() or '')
-    mode_btn.click()
-    assert mode_btn.inner_text() == 'Verbergen'
+    mode_btn.select_option('hide')
+    assert mode_btn.input_value() == 'hide'
     page.wait_for_selector('#card-negative.tp-negative-filtered', state='attached')
     assert not page.locator('#card-negative').is_visible()
 

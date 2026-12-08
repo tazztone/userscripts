@@ -20,7 +20,11 @@ export function syncMiniToggle(input, enabled, titleBase) {
 
 export function paintCycleButton(btn, state) {
   if (!btn) return;
-  btn.textContent = state === 'off' ? 'Normal' : state === 'highlight' ? 'Hervorheben' : state === 'dim' ? 'Dimmen' : 'Verbergen';
+  if (btn.tagName === 'SELECT') {
+    btn.value = state;
+  } else {
+    btn.textContent = state === 'off' ? 'Normal' : state === 'highlight' ? 'Hervorheben' : state === 'dim' ? 'Dimmen' : 'Verbergen';
+  }
   btn.classList.toggle('tp-state-normal', state === 'off');
   btn.classList.toggle('tp-state-dim', state === 'dim');
   btn.classList.toggle('tp-state-hide', state === 'hide');

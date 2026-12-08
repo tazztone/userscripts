@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.626
+// @version      2.18.627
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -2210,27 +2210,24 @@ const STYLES_OVERLAYS = `
     flex: 1 1 auto !important;
   }
   .tp-filter-mode-btn {
+    font: inherit !important;
     font-size: var(--tp-fs-xs) !important;
     font-weight: 600 !important;
     min-height: 26px !important;
-    padding: 3px 8px !important;
+    padding: 3px 6px !important;
     border: 1px solid var(--tp-line) !important;
     border-radius: var(--tp-r-md) !important;
     background: var(--tp-bg) !important;
     color: var(--tp-txt-dim, #64748b) !important;
     cursor: pointer !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 3px !important;
     line-height: 1.4 !important;
     box-sizing: border-box !important;
   }
-  .tp-filter-mode-btn:focus-visible { outline: 2px solid var(--tp-focus) !important; outline-offset: 2px !important; }
-  .tp-filter-mode-btn::after {
-    content: " ▾";
-    font-size: 9px !important;
-    opacity: 0.6 !important;
+  .tp-filter-mode-btn option {
+    background: var(--tp-bg) !important;
+    color: var(--tp-txt) !important;
   }
+  .tp-filter-mode-btn:focus-visible { outline: 2px solid var(--tp-focus) !important; outline-offset: 2px !important; }
   .tp-filter-mode-btn.tp-state-normal {
     background: var(--tp-bg) !important;
     border-color: var(--tp-line) !important;
@@ -7693,7 +7690,11 @@ const SHADOW_MODAL_STYLES = `
 
   function paintCycleButton(btn, state) {
     if (!btn) return;
-    btn.textContent = state === 'off' ? 'Normal' : state === 'highlight' ? 'Hervorheben' : state === 'dim' ? 'Dimmen' : 'Verbergen';
+    if (btn.tagName === 'SELECT') {
+      btn.value = state;
+    } else {
+      btn.textContent = state === 'off' ? 'Normal' : state === 'highlight' ? 'Hervorheben' : state === 'dim' ? 'Dimmen' : 'Verbergen';
+    }
     btn.classList.toggle('tp-state-normal', state === 'off');
     btn.classList.toggle('tp-state-dim', state === 'dim');
     btn.classList.toggle('tp-state-hide', state === 'hide');
@@ -8197,10 +8198,10 @@ const SHADOW_MODAL_STYLES = `
     return CONFIG[modeKey] || 'dim';
   };
   const CYCLE_TITLE = Object.freeze({
-    off: 'Filter: Normal — klicken für Dimmen',
-    dim: 'Filter: Dimmen — klicken für Verbergen',
-    hide: 'Filter: Verbergen — klicken für Hervorheben',
-    highlight: 'Filter: Hervorheben — klicken für Normal'
+    off: 'Filter: Normal',
+    dim: 'Filter: Dimmen',
+    hide: 'Filter: Verbergen',
+    highlight: 'Filter: Hervorheben'
   });
 
   function paintCycleModeButton(btn, modeKey) {
@@ -24512,23 +24513,21 @@ const SHADOW_MODAL_STYLES = `
     HIDE_UNCHECKED_MODE: { dim: '✓ Ungeprüfte: Dimmen', hide: '✓ Ungeprüfte: Verbergen', highlight: '✓ Ungeprüfte: Hervorheben', off: '✓ Ungeprüfte: Normal — alle werden angezeigt' },
     VORTIEF_MODE: { dim: 'Fallback-Tiefs werden gedimmt', hide: 'Fallback-Tiefs ausgeschlossen (Filtergrund)', highlight: 'Fallback-Tiefs werden hervorgehoben', off: 'Fallback-Tiefs eingeschlossen' },
   };
-  function cycleFilter(modeKey) {
+  function setFilterMode(modeKey, nextState) {
     const pair = FILTER_CYCLE[modeKey];
-    if (!pair) return;
-    const toasts = CYCLE_TOASTS[modeKey];
-    const s = cycleStateOf(modeKey);
-    if (s === 'off') {
-      updateConfigs({ [pair.enable]: pair.on, [modeKey]: 'dim' });
-      showToast(toasts.dim);
-    } else if (s === 'dim') {
-      updateConfig(modeKey, 'hide');
-      showToast(toasts.hide);
-    } else if (s === 'hide') {
-      updateConfig(modeKey, 'highlight');
-      showToast(toasts.highlight);
-    } else {
-      updateConfig(pair.enable, !pair.on);
-      showToast(toasts.off);
+    if (pair) {
+      const toasts = CYCLE_TOASTS[modeKey];
+      if (nextState === 'off') {
+        updateConfig(pair.enable, !pair.on);
+        showToast(toasts.off);
+      } else if (nextState === 'dim' || nextState === 'hide' || nextState === 'highlight') {
+        updateConfigs({ [pair.enable]: pair.on, [modeKey]: nextState });
+        showToast(toasts[nextState]);
+      }
+      return;
+    }
+    if (nextState === 'dim' || nextState === 'hide' || nextState === 'highlight') {
+      updateConfig(modeKey, nextState);
     }
   }
 
@@ -24574,18 +24573,11 @@ const SHADOW_MODAL_STYLES = `
         const open = filterPopover.classList.toggle('tp-show');
         filterBtn.setAttribute('aria-expanded', String(open));
       };
-      filterPopover.onclick = e => {
-        const btn = e.target?.closest?.('.tp-filter-mode-btn');
-        if (!btn) return;
-        const modeKey = btn.dataset.modeKey;
-        if (modeKey in FILTER_CYCLE) {
-          cycleFilter(modeKey);
-          return;
-        }
-        const cur = CONFIG[modeKey] || 'dim';
-        const next = cur === 'dim' ? 'hide' : cur === 'hide' ? 'highlight' : 'dim';
-        updateConfig(modeKey, next);
-      };
+      filterPopover.addEventListener('change', e => {
+        const sel = e.target?.closest?.('select.tp-filter-mode-btn');
+        if (!sel) return;
+        setFilterMode(sel.dataset.modeKey, sel.value);
+      });
       const resetBtn = bar.querySelector('#tp-filter-reset');
       if (resetBtn) {
         resetBtn.onclick = () => {
@@ -24768,10 +24760,10 @@ const SHADOW_MODAL_STYLES = `
         btn.title = !dealerActive
           ? 'Filter: Normal — kein Händler gewählt'
           : mode === 'dim'
-            ? 'Modus: Dimmen — klicken für Verbergen'
+            ? 'Modus: Dimmen'
             : mode === 'hide'
-              ? 'Modus: Verbergen — klicken für Hervorheben'
-              : 'Modus: Hervorheben — klicken für Dimmen';
+              ? 'Modus: Verbergen'
+              : 'Modus: Hervorheben';
       });
     }
     const dealerRow = bar.querySelector('[data-filter-row="dealer"]');
@@ -24898,7 +24890,7 @@ const SHADOW_MODAL_STYLES = `
                   <button id="tp-clear-neg-btn" title="Text leeren" style="display: ${CONFIG.NEGATIVE_TERMS ? 'inline-flex' : 'none'};">✕</button>
                 </div>
                 <span class="tp-count-badge" data-row-count="neg" style="display: ${negHidden > 0 ? 'inline-flex' : 'none'};">${negHidden > 0 ? negHidden : ''}</span>
-                <button class="tp-filter-mode-btn" data-mode-key="FILTER_NEG_MODE">Normal</button>
+                <select class="tp-filter-mode-btn" data-mode-key="FILTER_NEG_MODE" aria-label="Filtermodus Begriffe"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <div class="tp-filter-row" data-filter-row="min">
                 <span class="tp-filter-label" title="Karten mit weniger als N Angeboten dimmen/verbergen">Min-Angebote</span>
@@ -24909,17 +24901,17 @@ const SHADOW_MODAL_STYLES = `
                   <button class="tp-stepper-btn" id="tp-bar-min-plus" title="Mehr Angebote fordern">+</button>
                 </div>
                 <span class="tp-count-badge" data-row-count="min" style="display: ${minHidden > 0 ? 'inline-flex' : 'none'};">${minHidden > 0 ? minHidden : ''}</span>
-                <button class="tp-filter-mode-btn" data-mode-key="FILTER_MIN_MODE">Normal</button>
+                <select class="tp-filter-mode-btn" data-mode-key="FILTER_MIN_MODE" aria-label="Filtermodus Min-Angebote"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <div class="tp-filter-row" data-filter-row="unchecked">
                 <span class="tp-filter-label tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>
                 <span class="tp-count-badge" data-row-count="unchecked" style="display: ${uncheckedHiddenCount > 0 ? 'inline-flex' : 'none'};">${uncheckedHiddenCount > 0 ? uncheckedHiddenCount : ''}</span>
-                <button class="tp-filter-mode-btn" data-mode-key="HIDE_UNCHECKED_MODE">Normal</button>
+                <select class="tp-filter-mode-btn" data-mode-key="HIDE_UNCHECKED_MODE" aria-label="Filtermodus Ungeprüfte"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <div class="tp-filter-row" data-filter-row="vortief">
                 <span class="tp-filter-label tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>
                 <span class="tp-count-badge" data-row-count="vortief" style="display: ${vortiefHidden > 0 ? 'inline-flex' : 'none'};">${vortiefHidden > 0 ? vortiefHidden : ''}</span>
-                <button class="tp-filter-mode-btn" data-mode-key="VORTIEF_MODE">Normal</button>
+                <select class="tp-filter-mode-btn" data-mode-key="VORTIEF_MODE" aria-label="Filtermodus Fallback-Tiefs"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <div class="tp-filter-row" data-filter-row="price">
                 <span class="tp-filter-label tp-glossary-term" title="Preisbereich in CHF. Angebote ausserhalb des Bereichs werden gefiltert.">Preis (CHF)</span>
@@ -24929,7 +24921,7 @@ const SHADOW_MODAL_STYLES = `
                   <input type="number" id="tp-price-max-input" class="tp-range-input" placeholder="Max" min="0" step="any" value="${CONFIG.FILTER_PRICE_MAX > 0 ? CONFIG.FILTER_PRICE_MAX : ''}">
                 </div>
                 <span class="tp-count-badge" data-row-count="price" style="display: ${priceHidden > 0 ? 'inline-flex' : 'none'};">${priceHidden > 0 ? priceHidden : ''}</span>
-                <button class="tp-filter-mode-btn" data-mode-key="FILTER_PRICE_MODE">Normal</button>
+                <select class="tp-filter-mode-btn" data-mode-key="FILTER_PRICE_MODE" aria-label="Filtermodus Preis"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <div class="tp-filter-row" data-filter-row="deal-disc">
                 <span class="tp-filter-label tp-glossary-term" title="Mindest-Rabatt in Prozent. Geprüfte Angebote mit weniger Rabatt oder Aufschlägen werden gefiltert; ungeprüfte bleiben sichtbar.">Min-Rabatt</span>
@@ -24939,7 +24931,7 @@ const SHADOW_MODAL_STYLES = `
                   <button class="tp-stepper-btn" id="tp-bar-deal-disc-plus" title="Höheren Rabatt fordern">+</button>
                 </div>
                 <span class="tp-count-badge" data-row-count="deal-disc" style="display: none;"></span>
-                <button class="tp-filter-mode-btn" data-mode-key="FILTER_DEAL_DISCOUNT_MODE">Normal</button>
+                <select class="tp-filter-mode-btn" data-mode-key="FILTER_DEAL_DISCOUNT_MODE" aria-label="Filtermodus Min-Rabatt"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <div class="tp-filter-row" data-filter-row="savings">
                 <span class="tp-filter-label tp-glossary-term" title="Mindest-Ersparnis in CHF. Geprüfte Angebote mit weniger Ersparnis werden gefiltert; ungeprüfte bleiben sichtbar.">Min-Ersparnis</span>
@@ -24947,13 +24939,13 @@ const SHADOW_MODAL_STYLES = `
                   <input type="number" id="tp-savings-min-input" class="tp-range-input" placeholder="Min" min="0" step="any" value="${CONFIG.FILTER_SAVINGS_MIN > 0 ? CONFIG.FILTER_SAVINGS_MIN : ''}">
                 </div>
                 <span class="tp-count-badge" data-row-count="savings" style="display: ${savingsHidden > 0 ? 'inline-flex' : 'none'};">${savingsHidden > 0 ? savingsHidden : ''}</span>
-                <button class="tp-filter-mode-btn" data-mode-key="FILTER_SAVINGS_MODE">Normal</button>
+                <select class="tp-filter-mode-btn" data-mode-key="FILTER_SAVINGS_MODE" aria-label="Filtermodus Min-Ersparnis"><option value="off">Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <div class="tp-filter-row" data-filter-row="dealer">
                 <span class="tp-filter-label" title="Karten, deren günstigstes Angebot nicht vom gewählten Händler kommt, dimmen/verbergen — nur aktiv wenn Händler gewählt">Händler</span>
                 <span class="tp-filter-note" data-dealer-note>greift bei gewähltem Händler</span>
                 <span class="tp-count-badge" data-row-count="dealer" style="display: ${dealerHidden > 0 ? 'inline-flex' : 'none'};">${dealerHidden > 0 ? dealerHidden : ''}</span>
-                <button class="tp-filter-mode-btn tp-active" data-mode-key="DEALER_MODE">Normal</button>
+                <select class="tp-filter-mode-btn tp-active" data-mode-key="DEALER_MODE" aria-label="Filtermodus Händler"><option value="off" hidden>Normal</option><option value="dim">Dimmen</option><option value="hide">Verbergen</option><option value="highlight">Hervorheben</option></select>
               </div>
               <button class="tp-bar-btn tp-calc-reset" id="tp-filter-reset" title="Filter zurücksetzen">Zurücksetzen</button>
             </div>
@@ -29973,7 +29965,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.626';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.627';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

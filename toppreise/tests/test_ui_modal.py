@@ -535,7 +535,7 @@ def test_config_dispatcher_syncs_toolbar_and_modal(page: Page):
         const barMinVal = document.getElementById('tp-bar-min-val')?.textContent;
         const floatingThreshInput = document.getElementById('tp-floating-threshold-input')?.value;
         const modalThreshVal = document.getElementById('tp-root').shadowRoot.getElementById('tp-real-deal-min-val')?.value;
-        const vortiefBtn = document.querySelector('button[data-mode-key="VORTIEF_MODE"]');
+        const vortiefBtn = document.querySelector('select[data-mode-key="VORTIEF_MODE"]');
         const vortiefRowCount = document.querySelector('[data-row-count="vortief"]');
         return {
             minConfig: window.ToppreiseSuite.CONFIG.MIN_OFFERS,
@@ -543,7 +543,7 @@ def test_config_dispatcher_syncs_toolbar_and_modal(page: Page):
             threshConfig: window.ToppreiseSuite.CONFIG.REAL_DEAL_MIN_DISCOUNT,
             floatingThreshInput,
             modalThreshVal,
-            vortiefText: vortiefBtn?.textContent,
+            vortiefText: vortiefBtn?.selectedOptions?.[0]?.textContent,
             vortiefRowCountPresent: vortiefRowCount !== null
         };
     }""")
@@ -554,7 +554,7 @@ def test_config_dispatcher_syncs_toolbar_and_modal(page: Page):
     assert res_sync['modalThreshVal'] == '25'
     assert res_sync['vortiefText'] == 'Dimmen'
     assert res_sync['vortiefRowCountPresent'] is True
-    assert page.locator('button[data-mode-key="VORTIEF_MODE"]').inner_text() == 'Dimmen'
+    assert page.locator('select[data-mode-key="VORTIEF_MODE"]').input_value() == 'dim'
 
     # Close modal
     page.click('#tp-root >> #tp-btn-close')

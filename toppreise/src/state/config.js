@@ -74,10 +74,10 @@ export const cycleStateOf = modeKey => {
   return CONFIG[modeKey] || 'dim';
 };
 export const CYCLE_TITLE = Object.freeze({
-  off: 'Filter: Normal — klicken für Dimmen',
-  dim: 'Filter: Dimmen — klicken für Verbergen',
-  hide: 'Filter: Verbergen — klicken für Hervorheben',
-  highlight: 'Filter: Hervorheben — klicken für Normal'
+  off: 'Filter: Normal',
+  dim: 'Filter: Dimmen',
+  hide: 'Filter: Verbergen',
+  highlight: 'Filter: Hervorheben'
 });
 
 export function paintCycleModeButton(btn, modeKey) {
