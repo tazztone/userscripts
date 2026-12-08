@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.627
+// @version      2.18.628
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -8260,6 +8260,7 @@ const SHADOW_MODAL_STYLES = `
   });
 
   function initPageProfiles(forceType = null) {
+    if (typeof window !== 'undefined') getConfigChannel();
     if (!CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE) return;
     const profileType = forceType || getPageProfileType();
     activeProfileType = profileType;
@@ -8359,6 +8360,62 @@ const SHADOW_MODAL_STYLES = `
 
   // Keys that update chrome/css directly and skip a full processListings() re-render.
   const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'HIDE_ADS']);
+  const CONFIG_BC_NAME = 'tp_suite_config_v1';
+  let configChannel = null;
+
+  function getConfigChannel() {
+    if (configChannel) return configChannel;
+    try {
+      const BC = typeof window !== 'undefined' ? globalThis.BroadcastChannel : null;
+      if (typeof BC === 'function') {
+        configChannel = new BC(CONFIG_BC_NAME);
+        configChannel.onmessage = ev => applyConfigBroadcast(ev?.data);
+        configChannel.unref?.();
+      }
+    } catch {}
+    return configChannel;
+  }
+
+  function broadcastConfigPatch(entries) {
+    if (!entries || typeof entries !== 'object') return;
+    const filtered = {};
+    let hasAny = false;
+    for (const [k, v] of Object.entries(entries)) {
+      if (SECRET_KEYS.has(k) || v === undefined) continue;
+      filtered[k] = v;
+      hasAny = true;
+    }
+    if (!hasAny) return;
+    try { getConfigChannel()?.postMessage({ type: 'config-patch', entries: filtered, profileType: getActiveProfileType() }); } catch {}
+  }
+
+  function applyConfigBroadcast(msg) {
+    if (!msg || typeof msg !== 'object' || msg.type !== 'config-patch' || !msg.entries || typeof msg.entries !== 'object') return;
+    const localProfile = getActiveProfileType();
+    let bodyChanged = false;
+    let cacheLimitChanged = false;
+    let needsRender = false;
+
+    for (const [k, rawVal] of Object.entries(msg.entries)) {
+      if (SECRET_KEYS.has(k)) continue;
+      if (CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE && PAGE_SCOPED_KEYS.has(k) && msg.profileType && msg.profileType !== localProfile) {
+        continue;
+      }
+      const clean = sanitizeConfigValue(k, rawVal);
+      if (clean === undefined || CONFIG[k] === clean) continue;
+      CONFIG[k] = clean;
+      syncUiControl(k, clean, { silent: true });
+      if (k === 'DIM_OPACITY' || k === 'HIDE_ADS') bodyChanged = true;
+      if (k === 'CACHE_MEMORY_LIMIT') cacheLimitChanged = true;
+      if (!FAST_SYNC_KEYS.has(k)) needsRender = true;
+    }
+
+    if (bodyChanged) updateBodyClasses();
+    if (cacheLimitChanged) cacheLimitListener?.(CONFIG.CACHE_MEMORY_LIMIT);
+    if (needsRender) triggerProcessListings();
+  }
+
+  if (typeof window !== 'undefined') getConfigChannel();
   const getDiscordChannels = () => {
     const list = Array.isArray(CONFIG.DISCORD_CHANNELS) ? CONFIG.DISCORD_CHANNELS : [];
     if (list.length > 0) return list;
@@ -8402,6 +8459,9 @@ const SHADOW_MODAL_STYLES = `
     if (!options.skipRender && !FAST_SYNC_KEYS.has(key)) {
       triggerProcessListings();
     }
+    if (!options.skipBroadcast && !SECRET_KEYS.has(key)) {
+      broadcastConfigPatch({ [key]: val });
+    }
   }
 
   function updateConfigs(entries, options = {}) {
@@ -8412,7 +8472,7 @@ const SHADOW_MODAL_STYLES = `
       ordered.unshift(pair);
     }
     for (const [k, v] of ordered) {
-      updateConfig(k, v, { ...options, skipRender: true, deferProfileSave: true });
+      updateConfig(k, v, { ...options, skipRender: true, skipBroadcast: true, deferProfileSave: true });
     }
     if (CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE) {
       const touchedScoped = ordered.filter(([k]) => PAGE_SCOPED_KEYS.has(k) && !SECRET_KEYS.has(k));
@@ -8435,9 +8495,13 @@ const SHADOW_MODAL_STYLES = `
     if (needsRender) {
       triggerProcessListings();
     }
+    if (!options.skipBroadcast) {
+      broadcastConfigPatch(Object.fromEntries(ordered.filter(([k]) => !SECRET_KEYS.has(k)).map(([k]) => [k, CONFIG[k]])));
+    }
   }
 
-  function resetConfigToDefaults({ includeSecrets = false, skipRender = false } = {}) {
+  function resetConfigToDefaults({ includeSecrets = false, skipRender = false, skipBroadcast = false } = {}) {
+    const resetPatch = {};
     for (const [k, defaultVal] of Object.entries(DEFAULTS)) {
       if (!includeSecrets && SECRET_KEYS.has(k)) continue;
       const clean = SECRET_KEYS.has(k)
@@ -8446,6 +8510,7 @@ const SHADOW_MODAL_STYLES = `
       if (clean === undefined) continue;
       CONFIG[k] = clean;
       _setValue(k, clean);
+      if (!SECRET_KEYS.has(k)) resetPatch[k] = clean;
     }
 
     if (CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE) {
@@ -8472,6 +8537,9 @@ const SHADOW_MODAL_STYLES = `
     cacheLimitListener?.(CONFIG.CACHE_MEMORY_LIMIT);
     if (!skipRender) {
       triggerProcessListings();
+    }
+    if (!skipBroadcast) {
+      broadcastConfigPatch(resetPatch);
     }
   }
   // Re-exports: storage/schema/migrate symbols moved to siblings — every
@@ -29965,7 +30033,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.627';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.628';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

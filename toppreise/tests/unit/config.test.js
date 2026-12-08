@@ -592,6 +592,101 @@ describe('FILTER_CYCLE deal discount mapping', () => {
       assert.equal(kwInput.value, 'Test');
       assert.equal(previewEl.innerHTML, 'keep');
     });
+
+    it('applyConfigBroadcast applies global keys, ignores secrets, and isolates page-scoped keys per profile', async () => {
+      const { applyConfigBroadcast, getActiveProfileType } = await import('../../src/state/config.js');
+      const prevMinDisc = CONFIG.REAL_DEAL_MIN_DISCOUNT;
+      const prevOrKey = CONFIG.OPENROUTER_API_KEY;
+      const prevWebhook = CONFIG.DISCORD_WEBHOOK_URL;
+      const prevNegEn = CONFIG.FILTER_NEG_ENABLED;
+      const prevNegTerms = CONFIG.NEGATIVE_TERMS;
+      const prevRemember = CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE;
+      const localProfile = getActiveProfileType();
+      const otherProfile = localProfile === 'neue' ? 'search' : 'neue';
+
+      try {
+        CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE = true;
+        CONFIG.FILTER_NEG_ENABLED = false;
+        CONFIG.NEGATIVE_TERMS = '';
+
+        // Global key applies; secrets ignored; foreign profile page-scoped keys ignored
+        applyConfigBroadcast({
+          type: 'config-patch',
+          profileType: otherProfile,
+          entries: {
+            REAL_DEAL_MIN_DISCOUNT: 15,
+            OPENROUTER_API_KEY: 'sk-injected',
+            DISCORD_WEBHOOK_URL: 'https://discord.com/api/webhooks/evil/1',
+            FILTER_NEG_ENABLED: true,
+            NEGATIVE_TERMS: 'foreign'
+          }
+        });
+
+        assert.equal(CONFIG.REAL_DEAL_MIN_DISCOUNT, 15);
+        assert.equal(CONFIG.OPENROUTER_API_KEY, prevOrKey);
+        assert.equal(CONFIG.DISCORD_WEBHOOK_URL, prevWebhook);
+        assert.equal(CONFIG.FILTER_NEG_ENABLED, false);
+        assert.equal(CONFIG.NEGATIVE_TERMS, '');
+
+        // Matching profile applies page-scoped keys
+        applyConfigBroadcast({
+          type: 'config-patch',
+          profileType: localProfile,
+          entries: {
+            FILTER_NEG_ENABLED: true,
+            NEGATIVE_TERMS: 'localTerm'
+          }
+        });
+
+        assert.equal(CONFIG.FILTER_NEG_ENABLED, true);
+        assert.equal(CONFIG.NEGATIVE_TERMS, 'localTerm');
+      } finally {
+        CONFIG.REAL_DEAL_MIN_DISCOUNT = prevMinDisc;
+        CONFIG.OPENROUTER_API_KEY = prevOrKey;
+        CONFIG.DISCORD_WEBHOOK_URL = prevWebhook;
+        CONFIG.FILTER_NEG_ENABLED = prevNegEn;
+        CONFIG.NEGATIVE_TERMS = prevNegTerms;
+        CONFIG.FILTER_REMEMBER_PER_PAGE_TYPE = prevRemember;
+      }
+    });
+
+    it('updateConfig/updateConfigs broadcast once without echoing back from applyConfigBroadcast', async () => {
+      const posted = [];
+      const origWindow = globalThis.window;
+      const origBC = globalThis.BroadcastChannel;
+      globalThis.window = globalThis.window || {};
+      globalThis.BroadcastChannel = class StubBroadcastChannel {
+        constructor(name) { this.name = name; }
+        postMessage(msg) { posted.push(msg); }
+        unref() {}
+      };
+
+      const { updateConfig, updateConfigs, applyConfigBroadcast } = await import('../../src/state/config.js');
+      const prevMinDisc = CONFIG.REAL_DEAL_MIN_DISCOUNT;
+      const prevOpacity = CONFIG.DIM_OPACITY;
+      const prevNeg = CONFIG.NEGATIVE_TERMS;
+      try {
+        updateConfig('REAL_DEAL_MIN_DISCOUNT', 10, { skipRender: true, skipUiSync: true });
+        assert.equal(posted.length, 1);
+        assert.deepEqual(posted[0].entries, { REAL_DEAL_MIN_DISCOUNT: 10 });
+
+        updateConfigs({ DIM_OPACITY: 0.4, NEGATIVE_TERMS: 'batchSync', OPENROUTER_API_KEY: 'sk-secret' }, { skipRender: true, skipUiSync: true });
+        assert.equal(posted.length, 2);
+        assert.deepEqual(posted[1].entries, { DIM_OPACITY: 0.4, NEGATIVE_TERMS: 'batchSync' });
+        assert.equal('OPENROUTER_API_KEY' in posted[1].entries, false);
+
+        const countBeforeApply = posted.length;
+        applyConfigBroadcast({ type: 'config-patch', entries: { REAL_DEAL_MIN_DISCOUNT: 5 } });
+        assert.equal(CONFIG.REAL_DEAL_MIN_DISCOUNT, 5);
+        assert.equal(posted.length, countBeforeApply);
+      } finally {
+        CONFIG.REAL_DEAL_MIN_DISCOUNT = prevMinDisc;
+        CONFIG.DIM_OPACITY = prevOpacity;
+        CONFIG.NEGATIVE_TERMS = prevNeg;
+        if (origWindow === undefined) delete globalThis.window; else globalThis.window = origWindow;
+        if (origBC === undefined) delete globalThis.BroadcastChannel; else globalThis.BroadcastChannel = origBC;
+      }
+    });
   });
 });
 
