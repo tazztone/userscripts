@@ -138,7 +138,7 @@ export function ensureModalSection(shadow) {
         <div class="tp-settings-group">
           <label title="Nur Differenzen ab diesem Wert automatisch prüfen">Prüf-Vorauswahl: Mindest-Differenz für Batch-Check (%)</label>
           <div class="tp-range-container">
-            <input type="range" id="tp-real-deal-min-range" min="10" max="70" step="5" value="30">
+            <input type="range" id="tp-real-deal-min-range" min="0" max="90" step="5" value="30">
             <input type="number" id="tp-real-deal-min-val" min="0" max="90" step="5" value="30">
           </div>
           <span class="tp-switch-desc tp-field-hint">Nur Differenzen ab diesem Wert (ungeprüft) werden automatisch geprüft. Die Prüfung ersetzt sie durch den echten Rabatt.</span>
@@ -175,7 +175,7 @@ export function ensureModalSection(shadow) {
           <span class="tp-switch-desc tp-field-hint">Aktives Profil: <span id="tp-profile-active-badge" class="tp-profile-pill">⚡ Neue Toppreise</span></span>
         </div>
         <div class="tp-settings-group">
-          <span class="tp-switch-desc tp-field-hint">Negativ-Terme, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>, <span class="tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen, verbergen oder hervorheben.">Gesehen</span> und Händler stehen im Filter-Popover der Filterleiste.</span>
+          <span class="tp-switch-desc tp-field-hint">Begriffe, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>, Preis (CHF), Min-Rabatt, Min-Ersparnis und Händler stehen im Filter-Popover der Filterleiste.</span>
         </div>
         <div class="tp-settings-group">
           <label title="So viel teurer darf der gewählte Händler als der Bestpreis sein">Preis-Toleranz (%)</label>

@@ -320,7 +320,7 @@ export function renderEmptyState(cards, counts, totalOverride = 0) {
       <div class="tp-empty-state-actions">
         ${counts.uncheckedDeals > 0 ? `<button class="tp-empty-state-btn" id="tp-empty-check-deals-btn" title="${verifyTitle}">${verifyLabel}</button>` : ''}
         ${CONFIG.BESTPREISE_HIDE_UNCHECKED === true && CONFIG.HIDE_UNCHECKED_MODE === 'hide' ? `<button class="tp-empty-state-btn" id="tp-empty-hide-unchecked-btn" title="Ungeprüfte wieder einblenden (${counts.uncheckedHidden || 0})">Ungeprüfte einblenden</button>` : ''}
-        <button class="tp-empty-state-btn" id="tp-empty-toggle-filters-btn" title="Alle Filter pausieren (alles anzeigen)">⚡ Filter ausschalten</button>
+        <button class="tp-empty-state-btn" id="tp-empty-toggle-filters-btn" title="Alle Filter pausieren (alles anzeigen)">⏸️ Filter pausieren</button>
       </div>
     `;
 
@@ -336,12 +336,7 @@ export function renderEmptyState(cards, counts, totalOverride = 0) {
     });
 
     emptyNotice.querySelector('#tp-empty-toggle-filters-btn')?.addEventListener('click', () => {
-      const updates = {};
-      for (const def of FILTER_CAUSE_DEFS) {
-        if (def.enableKey) updates[def.enableKey] = def.resetVal ?? false;
-        if (def.resetMode) updates[def.modeKey] = def.resetMode;
-      }
-      updateConfigs(updates);
+      updateConfig('FILTERS_ENABLED', false);
       showToast('⏸️ Alle Filter pausiert (alle Angebote sichtbar)');
     });
   } else if (emptyNotice) {

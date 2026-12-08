@@ -71,9 +71,21 @@ def test_pruef_vorauswahl_threshold_persists(page: Page):
 
     page.locator('#tp-root >> details[data-sub="deals-weights"] > summary').click()
 
-    # Threshold still exists with default 30
+    # Threshold still exists with default 30 and range covers 0..90
+    min_discount_range = page.locator('#tp-root >> #tp-real-deal-min-range')
+    assert min_discount_range.get_attribute('min') == '0'
+    assert min_discount_range.get_attribute('max') == '90'
     min_discount_input = page.locator('#tp-root >> #tp-real-deal-min-val')
     assert min_discount_input.input_value() == '30'
+
+    # Set threshold to 0 and save
+    min_discount_input.fill('0')
+    page.click('#tp-root >> #tp-btn-save')
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
+
+    open_settings(page)
+    assert page.locator('#tp-root >> #tp-real-deal-min-val').input_value() == '0'
+    assert page.locator('#tp-root >> #tp-real-deal-min-range').input_value() == '0'
 
     # Set threshold to 40 and save
     min_discount_input.fill('40')

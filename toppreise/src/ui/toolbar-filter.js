@@ -193,7 +193,6 @@ export function syncFilterRow(bar, counts, flags) {
   const dealDiscHidden = counts.dealDisc || 0;
   const savingsHidden = counts.savings || 0;
   const vortiefHidden = counts.vortief || 0;
-  const seenHidden = counts.seen || 0;
   const uncheckedHiddenCount = counts.uncheckedHidden || 0;
   const dealerHidden = counts.dealer || 0;
 

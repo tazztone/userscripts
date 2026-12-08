@@ -277,6 +277,7 @@ function ensureCta() {
     };
 
     threshInput.onfocus = () => {
+      threshInput.value = String(realDealMinDiscount());
       threshInput.select();
     };
     threshInput.onkeydown = e => {

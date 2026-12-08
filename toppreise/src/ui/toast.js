@@ -25,6 +25,9 @@ export function showToast(message, opts = null) {
   toast.appendChild(textSpan);
 
   const hasAction = Boolean(opts && typeof opts.actionLabel === 'string' && opts.actionLabel && typeof opts.onAction === 'function');
+  if (!hasAction) {
+    container.querySelectorAll('.tp-toast:not(.tp-toast-interactive)').forEach(el => el.remove());
+  }
   const durationMs = Number.isFinite(Number(opts?.durationMs)) && Number(opts.durationMs) > 0
     ? Number(opts.durationMs)
     : (hasAction ? 6500 : 2500);

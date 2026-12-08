@@ -41,7 +41,7 @@ export function renderAiProviderTopMarkup() {
   return `
         <div class="tp-settings-subhead">KI-Anbieter (Direkt-Fazit, Discord &amp; Batch)</div>
         <div class="tp-settings-group">
-          <label for="tp-ai-provider-select" title="Wähle, ob 🌐 auf der Karte direkt ein KI-Fazit via OpenRouter/Tavily lädt oder Google-Suche öffnet.">Aktiver KI-Anbieter</label>
+          <label for="tp-ai-provider-select" title="Wählt den Standard-Anbieter für Direkt-Fazits (OpenRouter/Tavily), Discord {ai} und gecachte Zusammenfassungen; 🌐 auf Karten öffnet den Web-/KI-Launcher.">Aktiver KI-Anbieter</label>
           <select id="tp-ai-provider-select" class="tp-select tp-field-dark">
             <option value="google">Google Web-Suche (Standard, kein Key)</option>
             <option value="openrouter">OpenRouter (openrouter:web_search + Quellen)</option>
@@ -198,7 +198,7 @@ ${renderAiProviderTopMarkup()}
           <div class="tp-settings-group tp-switch-container">
             <div class="tp-switch-label">
               <label title="Aktiviert Tavily KI-Zusammenfassungen für Direkt-Fazit auf der Karte und {ai} in Discord.">Tavily KI-Suche aktivieren</label>
-              <span class="tp-switch-desc">AUS = 🌐 öffnet Websuche direkt, kein KI-Fazit auf Karte &amp; in Discord</span>
+              <span class="tp-switch-desc">AUS = kein Tavily-Direktfazit im 🌐-Launcher &amp; in Discord</span>
             </div>
             <label class="tp-switch tp-purple">
               <input type="checkbox" id="tp-tavily-enabled-toggle">

@@ -305,15 +305,14 @@ def test_empty_state_notice_and_actions(page: Page):
     assert page.locator('#tp-empty-reveal-btn').count() == 0
     assert 'tp-reveal-all' not in (page.locator('body').get_attribute('class') or '')
     assert notice.is_visible()
-    # Clicking "⚡ Filter ausschalten" disables all suite filter toggles safely and restores cards
+    # Clicking "⏸️ Filter pausieren" pauses all filters without erasing rules and restores cards
     page.click('#tp-empty-toggle-filters-btn')
     assert not page.locator('#tp-empty-state-notice').is_visible()
     assert page.locator('#card-cheapest').is_visible()
-    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.FILTER_NEG_ENABLED") is False
-    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.FILTER_MIN_ENABLED") is False
-    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is False
-    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_INCLUDE_VORTIEF") is True
-    page.evaluate(f"() => {{ window.ToppreiseSuite.updateConfig('MIN_OFFERS', {prev_min}); window.ToppreiseSuite.updateConfig('FILTER_MIN_ENABLED', {str(prev_min_enabled).lower()}); }}")
+    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.FILTERS_ENABLED") is False
+    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.FILTER_MIN_ENABLED") is True
+    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_HIDE_UNCHECKED") is True
+    page.evaluate(f"() => {{ window.ToppreiseSuite.updateConfig('FILTERS_ENABLED', true); window.ToppreiseSuite.updateConfig('BESTPREISE_HIDE_UNCHECKED', false); window.ToppreiseSuite.updateConfig('MIN_OFFERS', {prev_min}); window.ToppreiseSuite.updateConfig('FILTER_MIN_ENABLED', {str(prev_min_enabled).lower()}); }}")
 
 
 

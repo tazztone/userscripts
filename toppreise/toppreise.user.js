@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.625
+// @version      2.18.626
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -20903,7 +20903,7 @@ const SHADOW_MODAL_STYLES = `
         <div class="tp-empty-state-actions">
           ${counts.uncheckedDeals > 0 ? `<button class="tp-empty-state-btn" id="tp-empty-check-deals-btn" title="${verifyTitle}">${verifyLabel}</button>` : ''}
           ${CONFIG.BESTPREISE_HIDE_UNCHECKED === true && CONFIG.HIDE_UNCHECKED_MODE === 'hide' ? `<button class="tp-empty-state-btn" id="tp-empty-hide-unchecked-btn" title="Ungeprüfte wieder einblenden (${counts.uncheckedHidden || 0})">Ungeprüfte einblenden</button>` : ''}
-          <button class="tp-empty-state-btn" id="tp-empty-toggle-filters-btn" title="Alle Filter pausieren (alles anzeigen)">⚡ Filter ausschalten</button>
+          <button class="tp-empty-state-btn" id="tp-empty-toggle-filters-btn" title="Alle Filter pausieren (alles anzeigen)">⏸️ Filter pausieren</button>
         </div>
       `;
 
@@ -20919,12 +20919,7 @@ const SHADOW_MODAL_STYLES = `
       });
 
       emptyNotice.querySelector('#tp-empty-toggle-filters-btn')?.addEventListener('click', () => {
-        const updates = {};
-        for (const def of FILTER_CAUSE_DEFS) {
-          if (def.enableKey) updates[def.enableKey] = def.resetVal ?? false;
-          if (def.resetMode) updates[def.modeKey] = def.resetMode;
-        }
-        updateConfigs(updates);
+        updateConfig('FILTERS_ENABLED', false);
         showToast('⏸️ Alle Filter pausiert (alle Angebote sichtbar)');
       });
     } else if (emptyNotice) {
@@ -21075,6 +21070,9 @@ const SHADOW_MODAL_STYLES = `
     toast.appendChild(textSpan);
 
     const hasAction = Boolean(opts && typeof opts.actionLabel === 'string' && opts.actionLabel && typeof opts.onAction === 'function');
+    if (!hasAction) {
+      container.querySelectorAll('.tp-toast:not(.tp-toast-interactive)').forEach(el => el.remove());
+    }
     const durationMs = Number.isFinite(Number(opts?.durationMs)) && Number(opts.durationMs) > 0
       ? Number(opts.durationMs)
       : (hasAction ? 6500 : 2500);
@@ -21918,7 +21916,7 @@ const SHADOW_MODAL_STYLES = `
     return `
           <div class="tp-settings-subhead">KI-Anbieter (Direkt-Fazit, Discord &amp; Batch)</div>
           <div class="tp-settings-group">
-            <label for="tp-ai-provider-select" title="Wähle, ob 🌐 auf der Karte direkt ein KI-Fazit via OpenRouter/Tavily lädt oder Google-Suche öffnet.">Aktiver KI-Anbieter</label>
+            <label for="tp-ai-provider-select" title="Wählt den Standard-Anbieter für Direkt-Fazits (OpenRouter/Tavily), Discord {ai} und gecachte Zusammenfassungen; 🌐 auf Karten öffnet den Web-/KI-Launcher.">Aktiver KI-Anbieter</label>
             <select id="tp-ai-provider-select" class="tp-select tp-field-dark">
               <option value="google">Google Web-Suche (Standard, kein Key)</option>
               <option value="openrouter">OpenRouter (openrouter:web_search + Quellen)</option>
@@ -22075,7 +22073,7 @@ const SHADOW_MODAL_STYLES = `
             <div class="tp-settings-group tp-switch-container">
               <div class="tp-switch-label">
                 <label title="Aktiviert Tavily KI-Zusammenfassungen für Direkt-Fazit auf der Karte und {ai} in Discord.">Tavily KI-Suche aktivieren</label>
-                <span class="tp-switch-desc">AUS = 🌐 öffnet Websuche direkt, kein KI-Fazit auf Karte &amp; in Discord</span>
+                <span class="tp-switch-desc">AUS = kein Tavily-Direktfazit im 🌐-Launcher &amp; in Discord</span>
               </div>
               <label class="tp-switch tp-purple">
                 <input type="checkbox" id="tp-tavily-enabled-toggle">
@@ -22432,7 +22430,7 @@ const SHADOW_MODAL_STYLES = `
           <div class="tp-settings-group">
             <label title="Nur Differenzen ab diesem Wert automatisch prüfen">Prüf-Vorauswahl: Mindest-Differenz für Batch-Check (%)</label>
             <div class="tp-range-container">
-              <input type="range" id="tp-real-deal-min-range" min="10" max="70" step="5" value="30">
+              <input type="range" id="tp-real-deal-min-range" min="0" max="90" step="5" value="30">
               <input type="number" id="tp-real-deal-min-val" min="0" max="90" step="5" value="30">
             </div>
             <span class="tp-switch-desc tp-field-hint">Nur Differenzen ab diesem Wert (ungeprüft) werden automatisch geprüft. Die Prüfung ersetzt sie durch den echten Rabatt.</span>
@@ -22469,7 +22467,7 @@ const SHADOW_MODAL_STYLES = `
             <span class="tp-switch-desc tp-field-hint">Aktives Profil: <span id="tp-profile-active-badge" class="tp-profile-pill">⚡ Neue Toppreise</span></span>
           </div>
           <div class="tp-settings-group">
-            <span class="tp-switch-desc tp-field-hint">Negativ-Terme, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>, <span class="tp-glossary-term" title="Bereits gesehene Deals im eigenen Tiefstpreis-Feed dimmen, verbergen oder hervorheben.">Gesehen</span> und Händler stehen im Filter-Popover der Filterleiste.</span>
+            <span class="tp-switch-desc tp-field-hint">Begriffe, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>, Preis (CHF), Min-Rabatt, Min-Ersparnis und Händler stehen im Filter-Popover der Filterleiste.</span>
           </div>
           <div class="tp-settings-group">
             <label title="So viel teurer darf der gewählte Händler als der Bestpreis sein">Preis-Toleranz (%)</label>
@@ -24690,7 +24688,6 @@ const SHADOW_MODAL_STYLES = `
     const dealDiscHidden = counts.dealDisc || 0;
     const savingsHidden = counts.savings || 0;
     const vortiefHidden = counts.vortief || 0;
-    const seenHidden = counts.seen || 0;
     const uncheckedHiddenCount = counts.uncheckedHidden || 0;
     const dealerHidden = counts.dealer || 0;
 
@@ -29271,6 +29268,7 @@ const SHADOW_MODAL_STYLES = `
       };
 
       threshInput.onfocus = () => {
+        threshInput.value = String(realDealMinDiscount());
         threshInput.select();
       };
       threshInput.onkeydown = e => {
@@ -29975,7 +29973,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.625';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.626';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
