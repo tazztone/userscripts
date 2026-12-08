@@ -21,6 +21,7 @@ export function clearCardCache(card) {
   if (card.dataset) {
     delete card.dataset.tpOfferCount;
     delete card.dataset.tpDiff;
+    delete card.dataset.tpDiffPid;
     delete card.dataset.tpProductId;
     delete card.dataset.tpAppliedHeat;
   }

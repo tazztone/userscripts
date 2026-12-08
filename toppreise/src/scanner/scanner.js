@@ -7,9 +7,9 @@
 import { getCachedPriceStats, setCachedPriceStats, currentCacheGen, hasUsablePriceStats, isPriceCacheHydrated, ensurePriceCacheHydrated, hasKnownIdbKey, hydrateKeyFromIdb, statsKey } from './cache.js';
 import { isIdbAvailable } from '../state/idb.js';
 import { analyzePriceTimeSeries, parsePriceStatsFromHtml, extractCanonicalPrice } from '../domain/price.js';
-import { getProductCards, getCardProductId, extractCardData, extractActiveStores, extractOfferCount, scanEligibility } from '../page/cards.js';
+import { getProductCards, getCardProductId, extractCardData, extractCardDiscount, extractActiveStores, extractOfferCount, scanEligibility } from '../page/cards.js';
 import { dealerLoserFor, applyCardFilters, parseNegativeTerms, scanCandidateState } from '../page/card-filters.js';
-import { isShippingPriceActive, isNeueToppreisePage, isCustomFeedPage, triggerProcessListings, triggerPatchCard, getFeedPoolProvider } from '../page/adapter.js';
+import { isShippingPriceActive, isNeueToppreisePage, isCustomFeedPage, triggerProcessListings, triggerPatchCard, runWithDomMutationLock, getFeedPoolProvider } from '../page/adapter.js';
 import { recordPriceVerification, flushSightingsWrites } from '../state/sightings.js';
 import { CONFIG } from '../state/config.js';
 import { scanState } from '../state/store.js';
@@ -358,6 +358,7 @@ export async function runProductScanner(options = {}) {
           completed++;
           Object.assign(scanState, { progress: { completed, total } });
           if (onProgress) onProgress(completed, total);
+          triggerPatchCard(liveCard);
           continue;
         }
       } else if (isWindowedPool && !liveCard) {
@@ -382,16 +383,27 @@ export async function runProductScanner(options = {}) {
       scanState.currentlyScanningPid = item.pid;
       if (liveCard?.isConnected) {
         try {
-          const badgeEl = liveCard.querySelector('.badge-dif, [class*="badge-dif"]');
-          if (badgeEl) {
-            badgeEl.classList.add('tp-deal-loading');
-            setHtmlIfChanged(
-              badgeEl,
-              badgeEl.classList.contains('tp-deal-pill')
-                ? '<span>⏳</span><p>Prüfe...</p>'
-                : '<div class="text">Prüfe...</div><p>⏳</p>'
-            );
-          }
+          runWithDomMutationLock(() => {
+            const badgeEl = liveCard.querySelector('.badge-dif, [class*="badge-dif"]');
+            if (badgeEl) {
+              if (badgeEl.dataset && (badgeEl.dataset.tpOriginalPid !== (item.pid ?? '') || !('tpOriginalDiscount' in badgeEl.dataset) || badgeEl.dataset.tpOriginalDiscount === '')) {
+                const d = extractCardDiscount(liveCard);
+                badgeEl.dataset.tpOriginalDiscount = (d !== null && !isNaN(d)) ? String(d) : 'none';
+                badgeEl.dataset.tpOriginalPid = item.pid ?? '';
+              }
+              badgeEl.classList.add('tp-deal-loading');
+              setHtmlIfChanged(
+                badgeEl,
+                badgeEl.classList.contains('tp-deal-pill')
+                  ? '<span>⏳</span><p>Prüfe...</p>'
+                  : '<div class="text">Prüfe...</div><p>⏳</p>'
+              );
+              if (badgeEl.dataset) {
+                badgeEl.dataset.tpPainted = 'true';
+                badgeEl.dataset.tpPaintedText = badgeEl.textContent ?? '';
+              }
+            }
+          });
         } catch {}
       }
 
@@ -486,13 +498,14 @@ export async function runProductScanner(options = {}) {
     flushSightingsWrites();
   }
 
-  const meta = { abortedByCooldown };
+  const cancelled = !abortedByCooldown && isCancelled(signal, shouldCancelFn);
+  const meta = { abortedByCooldown, cancelled };
   if (onComplete) {
     onComplete(completed, total, newlyVerified, meta);
   } else {
     triggerProcessListings();
   }
-  return { completed, total, newlyVerified, abortedByCooldown };
+  return { completed, total, newlyVerified, abortedByCooldown, cancelled };
 }
 
 async function runScan({ minDiscount = 30, onProgress = null, onComplete = null } = {}) {

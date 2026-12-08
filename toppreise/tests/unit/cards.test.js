@@ -871,4 +871,21 @@ describe('extractCardData single cache probe', () => {
       memoryCache.delete(statsKey('sp-mm', true));
     });
   });
+
+  it('prefers .badge-dif over earlier .badge and ignores stale tpDiff on reused pid', () => {
+    const nonDiffBadge = { className: 'badge', textContent: 'Neu' };
+    const diffBadge = { className: 'badge badge-dif', textContent: '-42%' };
+    const card = {
+      dataset: { entityId: 'p1' },
+      querySelectorAll: () => [nonDiffBadge, diffBadge]
+    };
+    assert.equal(extractCardDiff(card), -42);
+    assert.equal(card.dataset.tpDiffPid, 'p1');
+
+    // Reused card DOM node with a new product ID must not return p1's cached diff
+    card.dataset.entityId = 'p2';
+    diffBadge.textContent = '-15%';
+    assert.equal(extractCardDiff(card), -15);
+    assert.equal(card.dataset.tpDiffPid, 'p2');
+  });
 });

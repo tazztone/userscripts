@@ -67,3 +67,15 @@ test('evaluateFeedPool: filters, ranks 924 items in pure JS, and builds full-poo
   });
   memoryCache.delete(statsKey(hotPid, true));
 });
+
+test('custom-feed-pool: deduplicates uncheckedDeals and unavailableDeals counts by pid:basis', () => {
+  const dupItems = [
+    { pid: 'dup-1', priceShipping: 100, priceProduct: 95, siteDiff: -20, offerCount: 2, titleLower: 'dup one' },
+    { pid: 'dup-1', priceShipping: 100, priceProduct: 95, siteDiff: -20, offerCount: 2, titleLower: 'dup one' }
+  ];
+  withConfigs({ BESTPREISE_MODE_ACTIVE: false, FILTERS_ENABLED: false }, () => {
+    const res = evaluateFeedPool(dupItems, { useShipping: true, termsList: [], minOffers: 0 });
+    assert.equal(res.counts.uncheckedDeals, 1);
+    assert.equal(res.scanTargets.length, 1);
+  });
+});

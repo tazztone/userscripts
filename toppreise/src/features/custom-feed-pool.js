@@ -79,6 +79,7 @@ export function evaluateFeedPool(items, {
   const visibleEntries = [];
   const scanTargets = [];
   const seenScanKeys = new Set();
+  const seenUnavailableKeys = new Set();
 
   for (let idx = 0; idx < list.length; idx++) {
     const item = list[idx];
@@ -165,13 +166,16 @@ export function evaluateFeedPool(items, {
 
     const excludedForScan = filtersActive && FILTER_CAUSE_DEFS.some(def => !def.scanExempt && filters[def.flag] && isHide(CONFIG[def.modeKey]));
     if (!excludedForScan && cardPrice > 0 && cardPriceBasis) {
+      const scanKey = `${pid}:${cardPriceBasis}`;
       if (stats && stats.unavailable && basisMatchesFor(stats, cardPriceBasis)) {
-        counts.unavailableDeals++;
+        if (!seenUnavailableKeys.has(scanKey)) {
+          seenUnavailableKeys.add(scanKey);
+          counts.unavailableDeals++;
+        }
       } else if (!usable) {
-        counts.uncheckedDeals++;
-        const scanKey = `${pid}:${cardPriceBasis}`;
         if (!seenScanKeys.has(scanKey)) {
           seenScanKeys.add(scanKey);
+          counts.uncheckedDeals++;
           scanTargets.push({
             pid,
             price: cardPrice,

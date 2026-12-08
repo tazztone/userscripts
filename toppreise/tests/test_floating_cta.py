@@ -187,5 +187,59 @@ def test_floating_cta_no_overflow_or_fab_overlap_on_narrow_coarse_mobile(browser
             context.close()
 
 
+def test_floating_cta_surfaces_below_threshold_deals_with_one_click_verify(page: Page):
+    """After verifying >=30% deals, CTA sublabel names remaining below-threshold deals and empty click offers 1-click verify."""
+    mock_pricechart(page, {
+        '797571': 500, '797572': 500, '797573': 500, '797574': 500,
+        '797575': 500, '1003795': 500, '818734': 500, '879527': 500, '879526': 500
+    })
+
+    # 1. Verify all deals >= 30% (leaves 3 below-threshold cards unverified)
+    page.click('#tp-floating-check-btn')
+    page.wait_for_selector('#tp-floating-check-cta.tp-empty')
+    assert '3 unter ≥30%' in (page.locator('#tp-floating-check-sub').text_content() or '')
+
+    # 2. Clicking empty CTA triggers feed refresh; with 0 remote changes it surfaces the 1-click action
+    page.evaluate("""() => {
+        const origFetch = window.fetch;
+        window.fetch = async (url, opts) => {
+            if (typeof url === 'string' && (url.includes('mock_toppreise.html') || url === location.href)) {
+                return { ok: true, status: 200, text: async () => document.documentElement.outerHTML };
+            }
+            return origFetch(url, opts);
+        };
+    }""")
+    page.click('#tp-floating-check-btn')
+    action_btn = page.locator('#tp-root >> .tp-toast-action', has_text='Alle prüfen (≥0%)')
+    action_btn.wait_for(state='visible')
+    assert '3 ungeprüft unter ≥30%' in (page.evaluate("() => window.ToppreiseSuite.lastToast()") or '')
+
+    # 3. Clicking the toast action lowers threshold to 0% and verifies the -5% card
+    action_btn.click()
+    page.wait_for_function("() => window.ToppreiseSuite.CONFIG.REAL_DEAL_MIN_DISCOUNT === 0")
+    page.wait_for_function("() => (document.querySelector('#tp-floating-check-sub')?.textContent || '') === 'Alle verifiziert'")
+
+
+def test_floating_cta_cancel_keeps_aborted_toast(page: Page):
+    """Cancelling an active batch scan keeps 'Verifizierung abgebrochen' without batchCompletionToast overwriting it."""
+    page.evaluate("""() => {
+        const origFetch = window.fetch;
+        window.fetch = (url, opts) => {
+            if (typeof url === 'string' && url.includes('pricechart')) {
+                return new Promise((_resolve, reject) => {
+                    opts?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+                });
+            }
+            return origFetch(url, opts);
+        };
+    }""")
+    page.click('#tp-floating-check-btn')
+    page.wait_for_selector('#tp-floating-check-cta.tp-scanning')
+    page.click('#tp-floating-check-btn')
+    page.wait_for_selector('#tp-floating-check-cta:not(.tp-scanning)')
+    assert page.evaluate("() => window.ToppreiseSuite.lastToast()") == 'Verifizierung abgebrochen'
+
+
+
 
 

@@ -13,7 +13,7 @@ import { getCardSortableUnit } from '../../page/sort.js';
 import { extractCanonicalPrice, parsePrice, priceToCents } from '../../domain/price.js';
 import { fetchSingleProductPriceStats } from '../../scanner/scanner.js';
 import { getCachedPriceStats, hasUsablePriceStats, bumpCacheGeneration, setDealerCacheInvalidateListener, setDealerCacheSyncListener, lruSet } from '../../scanner/cache.js';
-import { isShippingPriceActive, triggerProcessListings } from '../../page/adapter.js';
+import { isShippingPriceActive, triggerProcessListings, runWithDomMutationLock } from '../../page/adapter.js';
 import { markFreshVerified } from '../fresh-glow.js';
 import { scanState, isScanningPid } from '../../state/store.js';
 import { logActivity } from '../../state/activity-log.js';
@@ -78,13 +78,19 @@ async function runSingleDealCheck(card, badgeDifEl) {
   const reqPrice = cardPriceData.price;
   const reqCents = priceToCents(reqPrice);
   const isListView = badgeDifEl.classList.contains('tp-deal-pill');
-  badgeDifEl.classList.add('tp-deal-loading');
-  setHtmlIfChanged(
-    badgeDifEl,
-    isListView
-      ? `<span>⏳</span><p>Prüfe...</p>`
-      : `<div class="text">Prüfe...</div><p>⏳</p>`
-  );
+  runWithDomMutationLock(() => {
+    badgeDifEl.classList.add('tp-deal-loading');
+    setHtmlIfChanged(
+      badgeDifEl,
+      isListView
+        ? `<span>⏳</span><p>Prüfe...</p>`
+        : `<div class="text">Prüfe...</div><p>⏳</p>`
+    );
+    if (badgeDifEl.dataset) {
+      badgeDifEl.dataset.tpPainted = 'true';
+      badgeDifEl.dataset.tpPaintedText = badgeDifEl.textContent ?? '';
+    }
+  });
   scanState.singleScanningPids.add(reqPid);
   let fetchedStats = null;
   try {
@@ -102,14 +108,20 @@ async function runSingleDealCheck(card, badgeDifEl) {
     markFreshVerified(reqPid);
     triggerProcessListings();
   } else {
-    badgeDifEl.classList.remove('tp-deal-alltime-low', 'tp-deal-not-low', 'tp-is-severe-markup');
-    setHtmlIfChanged(
-      badgeDifEl,
-      isListView
-        ? `<span>⚠️</span><p>n/v</p>`
-        : `<div class="text">Fehler</div><p style="font-size: 13px;">⚠️ n/v</p>`
-    );
-    badgeDifEl.title = '⚠️ Preishistorie zurzeit nicht verfügbar (Klicken für erneuten Versuch)';
+    runWithDomMutationLock(() => {
+      badgeDifEl.classList.remove('tp-deal-alltime-low', 'tp-deal-not-low', 'tp-is-severe-markup');
+      setHtmlIfChanged(
+        badgeDifEl,
+        isListView
+          ? `<span>⚠️</span><p>n/v</p>`
+          : `<div class="text">Fehler</div><p style="font-size: 13px;">⚠️ n/v</p>`
+      );
+      badgeDifEl.title = '⚠️ Preishistorie zurzeit nicht verfügbar (Klicken für erneuten Versuch)';
+      if (badgeDifEl.dataset) {
+        badgeDifEl.dataset.tpPainted = 'true';
+        badgeDifEl.dataset.tpPaintedText = badgeDifEl.textContent ?? '';
+      }
+    });
     setTimeout(() => {
       if (badgeDifEl?.isConnected && !hasUsablePriceStats(getCardStats(reqPid, reqBasis))) {
         triggerProcessListings();

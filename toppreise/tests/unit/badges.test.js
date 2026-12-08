@@ -945,4 +945,32 @@ describe('dom-helpers setHtmlIfChanged / setTextIfChanged', () => {
     assert.equal(badge.dataset.tpOriginalDiscount, 'none');
     assert.equal(setup.rawDiscount, null);
   });
+
+  it('renderDealVerdict shows unavailable and noShippingSeries tooltips on unchecked/unavailable cards', async () => {
+    const { renderDealVerdict } = await import('../../src/ui/badges/deal-verdict.js');
+    const makeBadge = () => ({
+      attributes: {},
+      classList: { contains: () => false, add() {}, remove() {}, toggle() {} },
+      setAttribute(k, v) { this.attributes[k] = v; },
+      title: '',
+      innerHTML: '',
+      textContent: ''
+    });
+    const ctxBase = {
+      card: { classList: { add() {}, remove() {} }, querySelector: () => null },
+      pid: 'unavail-1',
+      cardPrice: 100,
+      cardPriceEl: null,
+      dealData: null,
+      heatInfo: null
+    };
+
+    const b1 = makeBadge();
+    renderDealVerdict({ ...ctxBase, stats: { unavailable: true, time: Date.now() } }, {}, true, b1, false, '-20%', 20, false);
+    assert.ok(b1.title.includes('Preishistorie zurzeit nicht verfügbar'));
+
+    const b2 = makeBadge();
+    renderDealVerdict({ ...ctxBase, stats: { unavailable: true, noShippingSeries: true, time: Date.now() } }, {}, true, b2, false, '-20%', 20, false);
+    assert.ok(b2.title.includes('Keine Versandpreis-Historie verfügbar'));
+  });
 });

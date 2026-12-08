@@ -148,20 +148,26 @@ export function renderDealVerdict(ctx, filters, isNeueFeed, badgeDifEl, isListVi
       histPriceEl.remove();
     }
   } else {
-    // Unchecked State
+    // Unchecked State (or cached unavailable / noShippingSeries)
     if (filters.isUnchecked === true) card.classList.add('tp-unchecked-hidden');
     badgeDifEl.classList.add('tp-deal-badge-interactive');
     badgeDifEl.classList.remove('tp-deal-alltime-low', 'tp-deal-new-record', 'tp-deal-not-low', 'tp-is-severe-markup', 'tp-deal-loading');
+    const isUnavailable = stats?.unavailable === true;
+    const unavailTip = isUnavailable
+      ? (stats.noShippingSeries
+          ? '⚠️ Keine Versandpreis-Historie verfügbar (nur Produktpreis-Verlauf).\n[Klicken: erneut prüfen]'
+          : '⚠️ Preishistorie zurzeit nicht verfügbar (geprüft).\n[Klicken: erneut prüfen]')
+      : null;
 
     if (rawDiscount !== null && !isNaN(rawDiscount)) {
-      setTitleIfChanged(badgeDifEl, `🔍 Ungeprüft: ${sitePctText} ist die Differenz, kein Tiefstpreis.\n[Klicken: echten Tiefstpreis prüfen]`);
+      setTitleIfChanged(badgeDifEl, unavailTip || `🔍 Ungeprüft: ${sitePctText} ist die Differenz, kein Tiefstpreis.\n[Klicken: echten Tiefstpreis prüfen]`);
       if (isListView) {
         setHtmlIfChanged(badgeDifEl, `<span>🔍</span><p>${sitePctText}</p>`);
       } else {
         setHtmlIfChanged(badgeDifEl, `<div class="text">Differenz</div><p>${sitePctText}</p><span class="tp-badge-loupe-icon">🔍</span>`);
       }
     } else {
-      setTitleIfChanged(badgeDifEl, `🔍 Klicken: Preishistorie & Allzeit-Tiefstpreis prüfen.`);
+      setTitleIfChanged(badgeDifEl, unavailTip || `🔍 Klicken: Preishistorie & Allzeit-Tiefstpreis prüfen.`);
       if (isListView) {
         setHtmlIfChanged(badgeDifEl, `<span>🔍</span><p>Prüfen</p>`);
       } else {

@@ -104,13 +104,34 @@ export function getCardProductId(card) {
   return null;
 }
 
-export function extractCardDiff(card) {
-  if (card.dataset?.tpDiff !== undefined && card.dataset.tpDiff !== '') {
-    if (card.dataset.tpDiff === 'none') return null;
-    const cached = parseFloat(card.dataset.tpDiff);
-    return isNaN(cached) ? null : (cached === 0 ? 0 : cached);
+export function queryNativeDiffBadge(card) {
+  if (!card) return null;
+  if (typeof card.querySelectorAll === 'function') {
+    const all = card.querySelectorAll('.badge-dif:not(.tp-injected-badge), [class*="badge-dif"]:not(.tp-injected-badge), .badge:not(.tp-injected-badge)');
+    if (all.length > 0) {
+      for (const el of all) {
+        const cls = el.className || '';
+        if (typeof cls === 'string' && cls.includes('badge-dif')) return el;
+        if (el.classList?.contains?.('badge-dif')) return el;
+      }
+      return all[0];
+    }
   }
-  const badgeEl = card.querySelector('.badge-dif:not(.tp-injected-badge), .badge:not(.tp-injected-badge), [class*="badge-dif"]:not(.tp-injected-badge)');
+  return card.querySelector?.('.badge-dif:not(.tp-injected-badge), .badge:not(.tp-injected-badge), [class*="badge-dif"]:not(.tp-injected-badge)') || null;
+}
+
+export function extractCardDiff(card) {
+  const pid = getCardProductId(card) ?? '';
+  if (card.dataset?.tpDiff !== undefined && card.dataset.tpDiff !== '') {
+    if (!card.dataset.tpDiffPid || card.dataset.tpDiffPid === pid) {
+      if (card.dataset.tpDiff === 'none') return null;
+      const cached = parseFloat(card.dataset.tpDiff);
+      return isNaN(cached) ? null : (cached === 0 ? 0 : cached);
+    }
+    delete card.dataset.tpDiff;
+    delete card.dataset.tpDiffPid;
+  }
+  const badgeEl = queryNativeDiffBadge(card);
   // Never parse script-painted ribbon text as the site Differenz: after a
   // cache clear the badge still shows our verdict, not the host number.
   // Fall back to the pid-keyed snapshot (tpOriginalDiscount stores the site
@@ -132,7 +153,7 @@ export function extractCardDiff(card) {
     if (badgeEl.dataset.tpPainted === 'true') {
       const snap = badgeEl.dataset.tpOriginalDiscount;
       const snapPid = badgeEl.dataset.tpOriginalPid ?? '';
-      if (snap !== undefined && snap !== '' && snapPid === (getCardProductId(card) ?? '')) {
+      if (snap !== undefined && snap !== '' && snapPid === pid) {
         const discount = parseFloat(snap);
         if (!isNaN(discount)) return discount === 0 ? 0 : -discount;
       }
@@ -144,7 +165,10 @@ export function extractCardDiff(card) {
   // fall back to full card.textContent (specs like "40% Vol." or "99% sRGB"
   // would become phantom discounts).
   if (!badgeEl) {
-    if (card.dataset) card.dataset.tpDiff = 'none';
+    if (card.dataset) {
+      card.dataset.tpDiff = 'none';
+      if (pid) card.dataset.tpDiffPid = pid;
+    }
     return null;
   }
   const text = badgeEl.textContent || '';
@@ -154,12 +178,14 @@ export function extractCardDiff(card) {
     if (!isNaN(val)) {
       if (card.dataset) {
         card.dataset.tpDiff = val;
+        if (pid) card.dataset.tpDiffPid = pid;
       }
       return val;
     }
   }
   if (card.dataset) {
     card.dataset.tpDiff = 'none';
+    if (pid) card.dataset.tpDiffPid = pid;
   }
   return null;
 }

@@ -4,7 +4,7 @@
  * arrived cards and updated prices without requiring a full page reload (F5).
  */
 
-import { getProductCards, getCardProductId } from './cards.js';
+import { getProductCards, getCardProductId, queryNativeDiffBadge } from './cards.js';
 import { getCardSortableUnit } from './sort.js';
 import { clearCardCache, triggerProcessListings } from './adapter.js';
 import { deleteCachedDealer } from '../scanner/cache.js';
@@ -93,11 +93,6 @@ function replaceWithSanitized(target, source, targetDoc) {
   target.innerHTML = source.innerHTML;
 }
 
-const NATIVE_DIFF_BADGE_SEL = SELECTORS.cards.diffBadge
-  .split(',')
-  .map(s => `${s.trim()}:not(.tp-injected-badge)`)
-  .join(', ');
-
 export function reconcileFeedCards(incomingDoc, targetDoc = (typeof document !== 'undefined' ? document : null), preScannedIncoming = null) {
   if (!incomingDoc || !targetDoc) {
     return { added: 0, updated: 0 };
@@ -154,8 +149,8 @@ export function reconcileFeedCards(incomingDoc, targetDoc = (typeof document !==
           // TP-owned children (alarm bell, sparkline) are re-created by the
           // triggerProcessListings pass that follows the merge.
           replaceWithSanitized(liveContainer, inContainer, targetDoc);
-          const inBadge = inCard.querySelector?.(NATIVE_DIFF_BADGE_SEL);
-          const liveBadge = existing.querySelector?.(NATIVE_DIFF_BADGE_SEL);
+          const inBadge = queryNativeDiffBadge(inCard);
+          const liveBadge = queryNativeDiffBadge(existing);
           const isInjected = el => el?.classList?.contains('tp-injected-badge') === true;
           if (inBadge && liveBadge && !isInjected(liveBadge)) {
             replaceWithSanitized(liveBadge, inBadge, targetDoc);
@@ -209,7 +204,7 @@ export function reconcileFeedCards(incomingDoc, targetDoc = (typeof document !==
   return { added, updated };
 }
 
-export async function refreshFeed({ onStart, onEnd, onProgress, customFetch, timeoutMs = 15000 } = {}) {
+export async function refreshFeed({ onStart, onEnd, onProgress, customFetch, timeoutMs = 15000, noChangeToast = null, noChangeToastOpts = null } = {}) {
   if (isRefreshing) {
     showToast('Feed wird bereits aktualisiert');
     return;
@@ -283,7 +278,7 @@ export async function refreshFeed({ onStart, onEnd, onProgress, customFetch, tim
         : (updated === 1 ? '1 Deal aktualisiert' : `${updated} Deals aktualisiert`);
       showToast(msg);
     } else {
-      showToast('Keine neuen Deals gefunden');
+      showToast(noChangeToast || 'Keine neuen Deals gefunden', noChangeToast ? noChangeToastOpts : null);
     }
   } catch (err) {
     if (err?.cancelled) {

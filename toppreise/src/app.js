@@ -99,7 +99,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.624
+// @version      2.18.625
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -130,7 +130,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.624';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.625';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -254,8 +254,11 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
       const cardDataList = cards.map(extractCardData);
 
       // --- Filter ---
-      const counts = { neg: 0, min: 0, dealDisc: 0, price: 0, savings: 0, uncheckedDeals: 0, unavailableDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: activeStores.length > 0, filteredCount: 0, dimmed: 0 };
+      const counts = { neg: 0, min: 0, dealDisc: 0, price: 0, savings: 0, uncheckedDeals: 0, belowThresholdDeals: 0, unavailableDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: activeStores.length > 0, filteredCount: 0, dimmed: 0 };
       const pageHasOffers = cardDataList.some(cd => cd.offerCount > 0);
+      const seenUncheckedKeys = new Set();
+      const seenUnavailableKeys = new Set();
+      const seenBelowKeys = new Set();
 
       for (const cd of cardDataList) {
         cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers);
@@ -264,13 +267,24 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
         // Scan bucket from the shared resolver: fresh unavailable markers
         // wait out the negative TTL (counted aside, CTA ignores them).
         const elig = scanCandidateState(cd, { isFeed: isNeueFeed, minDiscount: minDealDiscount });
-        if (elig?.canScan) counts.uncheckedDeals++;
-        else if (elig?.state === 'unavailable') counts.unavailableDeals++;
+        const scanKey = cd.pid ? `${cd.pid}:${cd.cardPriceBasis}` : null;
+        if (elig?.canScan && scanKey) {
+          seenUncheckedKeys.add(scanKey);
+        } else if (elig?.state === 'unavailable' && scanKey) {
+          seenUnavailableKeys.add(scanKey);
+        } else if (isNeueFeed && minDealDiscount > 0 && scanKey && (cd.discountVal === null || cd.discountVal < minDealDiscount)) {
+          const anyElig = scanCandidateState(cd, { isFeed: false, minDiscount: 0 });
+          if (anyElig?.canScan) seenBelowKeys.add(scanKey);
+          else if (anyElig?.state === 'unavailable') seenUnavailableKeys.add(scanKey);
+        }
         // Verified markups are removed nowhere, so counted nowhere.
         // (No recompute here: extractCardData already scored with identical inputs.)
         if (cd.dealScore) counts.bestpreiseDeals++;
         else if ((cd.displayDelta?.kind === 'at-low' || cd.displayDelta?.kind === 'new-low') && CONFIG.BESTPREISE_INCLUDE_VORTIEF !== false) counts.bestpreiseDeals++;
       }
+      counts.uncheckedDeals = seenUncheckedKeys.size;
+      counts.unavailableDeals = seenUnavailableKeys.size;
+      counts.belowThresholdDeals = [...seenBelowKeys].filter(k => !seenUncheckedKeys.has(k) && !seenUnavailableKeys.has(k)).length;
 
       // --- Render ---
       for (const cd of cardDataList) {
@@ -341,6 +355,8 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
         cards: cards.length,
         checked: counts.bestpreiseDeals,
         unchecked: counts.uncheckedDeals,
+        belowThreshold: counts.belowThresholdDeals,
+        unavailable: counts.unavailableDeals,
         filtered: counts.filteredCount,
         dimmed: counts.dimmed,
         isNeueFeed,

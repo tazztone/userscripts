@@ -34,6 +34,16 @@ describe('Floating CTA label state machine (pure, no DOM)', () => {
       mainLabel: '💰 0 verifizieren',
       subLabel: 'Alle verifiziert'
     });
+    assert.deepEqual(ctaStateFor({ unchecked: 0, belowThreshold: 5, minDisc: 20 }), {
+      mode: 'done',
+      mainLabel: '💰 0 verifizieren',
+      subLabel: '5 unter ≥20%'
+    });
+    assert.deepEqual(ctaStateFor({ unchecked: 0, unavailable: 2 }), {
+      mode: 'done',
+      mainLabel: '💰 0 verifizieren',
+      subLabel: 'Alle geprüft · 2 n/v'
+    });
   });
 
   it('scanning takes precedence over the unchecked count', () => {

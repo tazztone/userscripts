@@ -510,6 +510,39 @@ describe('runProductScanner 429 cooldown & price filter', () => {
     assert.equal(res.newlyVerified.length, 1);
   });
 
+  it('reports cancelled: true on user cancellation and preserves original discount snapshot on loading badge', async () => {
+    const badge = {
+      textContent: '-45%',
+      innerHTML: '<div class="text">Differenz</div><p>-45%</p>',
+      dataset: {},
+      classList: { contains: () => false, add: () => {}, remove: () => {} }
+    };
+    const baseCard = makeScanCard('cancel-snap-1');
+    const card = {
+      ...baseCard,
+      querySelector: sel => (sel.includes('badge-dif') ? badge : baseCard.querySelector(sel))
+    };
+    globalThis.document = {
+      body: { getAttribute: () => null, appendChild: () => {}, classList: { contains: () => false } },
+      head: { appendChild: () => {} },
+      visibilityState: 'visible',
+      getElementById: () => null,
+      createElement: () => ({ id: '', style: {}, classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, appendChild: () => {}, attachShadow: () => ({ innerHTML: '', getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], appendChild: () => {} }) }),
+      querySelectorAll: sel => (sel.includes('Plugin_Product') ? [card] : []),
+      querySelector: () => null
+    };
+    const ctrl = new AbortController();
+    globalThis.fetch = async () => {
+      ctrl.abort();
+      return { ok: true, json: async () => freshSeries };
+    };
+    const res = await runProductScanner({ isFeed: false, signal: ctrl.signal });
+    assert.equal(res.cancelled, true);
+    assert.equal(badge.dataset.tpOriginalDiscount, '45');
+    assert.equal(badge.dataset.tpOriginalPid, 'cancel-snap-1');
+    assert.equal(badge.dataset.tpPainted, 'true');
+  });
+
   it('FILTER_PRICE_MODE hide excludes out-of-range cards from scanCandidateState', () => {
     const def = FILTER_CAUSE_DEFS.find(d => d.modeKey === 'FILTER_PRICE_MODE');
     assert.equal(def?.scanExempt, false);

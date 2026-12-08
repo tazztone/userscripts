@@ -54,6 +54,9 @@ let lastBatchCounts = null;
  */
 export function ctaStateFor({
   unchecked = 0,
+  belowThreshold = 0,
+  unavailable = 0,
+  minDisc = 0,
   isScanning = false,
   isRefreshing = false,
   isHydrating = false,
@@ -83,6 +86,12 @@ export function ctaStateFor({
   }
   if (unchecked > 0) {
     return { mode: 'idle', mainLabel: `💰 ${unchecked} verifizieren`, subLabel: 'Preishistorie abgleichen' };
+  }
+  if (belowThreshold > 0) {
+    return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: `${belowThreshold} unter ≥${minDisc}%` };
+  }
+  if (unavailable > 0) {
+    return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: `Alle geprüft · ${unavailable} n/v` };
   }
   return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: 'Alle verifiziert' };
 }
@@ -151,7 +160,23 @@ export function startBatchCheck() {
       showToast('Keine ungeprüften Produkte auf dieser Seite');
       return;
     }
-    refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+    const belowThreshold = lastCounts.belowThresholdDeals || 0;
+    const minDisc = realDealMinDiscount();
+    refreshFeed({
+      onStart: syncFloatingCTA,
+      onProgress: syncFloatingCTA,
+      onEnd: syncFloatingCTA,
+      ...(belowThreshold > 0 ? {
+        noChangeToast: `Keine neuen Deals · ${belowThreshold} ungeprüft unter ≥${minDisc}%`,
+        noChangeToastOpts: {
+          actionLabel: 'Alle prüfen (≥0%)',
+          onAction: () => {
+            updateConfig('REAL_DEAL_MIN_DISCOUNT', 0);
+            startBatchCheck();
+          }
+        }
+      } : {})
+    });
     return;
   }
   const minDisc = realDealMinDiscount();
@@ -164,7 +189,7 @@ export function startBatchCheck() {
       for (const item of newlyVerified || []) markFreshVerified(item.pid);
       // Recompute counts → CTA flips to its dimmed empty form when nothing is left.
       triggerProcessListings();
-      if (meta?.abortedByCooldown) return;
+      if (meta?.abortedByCooldown || meta?.cancelled) return;
       const batchPids = new Set((newlyVerified || []).map(i => i?.pid).filter(Boolean));
       const fresh = new Set(
         Array.from(document.querySelectorAll('.tp-deal-fresh'), el => getCardProductId(el))
@@ -242,9 +267,9 @@ function ensureCta() {
       if (Number.isFinite(parsed)) {
         const nextVal = Math.max(0, Math.min(90, parsed));
         if (nextVal !== current) {
+          threshInput.value = `≥${nextVal}%`;
           updateConfig('REAL_DEAL_MIN_DISCOUNT', nextVal);
           showToast(`Nur Differenzen ab ${nextVal}% werden verifiziert`);
-          syncFloatingCTA();
           return;
         }
       }
@@ -281,10 +306,16 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   if (!el) return;
   const state = scanState;
   const unchecked = lastCounts.uncheckedDeals || 0;
+  const minDisc = realDealMinDiscount();
+  const belowThreshold = lastIsDealFeed ? (lastCounts.belowThresholdDeals || 0) : 0;
+  const unavailable = lastCounts.unavailableDeals || 0;
   const refreshing = isFeedRefreshing();
   const refreshState = refreshing ? getFeedRefreshState() : null;
   const { mainLabel, subLabel, mode } = ctaStateFor({
     unchecked,
+    belowThreshold,
+    unavailable,
+    minDisc,
     isScanning: state.isBatchChecking,
     isRefreshing: refreshing,
     isHydrating: cacheHydratingNow(),
@@ -341,7 +372,16 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   setTextIfChanged(collapseBtn, collapsedForSession ? '»' : '«');
   collapseBtn.title = collapsedForSession ? 'Erweitern' : 'Minimieren';
 
-  const minDisc = realDealMinDiscount();
+  const checkBtn = el.querySelector('#tp-floating-check-btn');
+  if (checkBtn) {
+    if (mode === 'done' && belowThreshold > 0) {
+      checkBtn.title = `Alle Angebote ab ≥${minDisc}% verifiziert · ${belowThreshold} ungeprüft unter ≥${minDisc}% (Schwelle senken oder klicken für Feed-Aktualisierung)`;
+    } else if (mode === 'done' && unavailable > 0) {
+      checkBtn.title = `Alle verfügbaren Angebote verifiziert · ${unavailable} ohne Preishistorie (Klicken für Feed-Aktualisierung)`;
+    } else {
+      checkBtn.title = 'Preishistorie abgleichen & echte Tiefstpreise verifizieren (ungeprüft ≠ Tiefstpreis)';
+    }
+  }
   const threshInput = el.querySelector('#tp-floating-threshold-input');
   if (threshInput) {
     // Threshold is a /neue-toppreise deal-feed concept: custom feed and

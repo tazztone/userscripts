@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.624
+// @version      2.18.625
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -9904,6 +9904,7 @@ const SHADOW_MODAL_STYLES = `
     if (card.dataset) {
       delete card.dataset.tpOfferCount;
       delete card.dataset.tpDiff;
+      delete card.dataset.tpDiffPid;
       delete card.dataset.tpProductId;
       delete card.dataset.tpAppliedHeat;
     }
@@ -10346,13 +10347,34 @@ const SHADOW_MODAL_STYLES = `
     return null;
   }
 
-  function extractCardDiff(card) {
-    if (card.dataset?.tpDiff !== undefined && card.dataset.tpDiff !== '') {
-      if (card.dataset.tpDiff === 'none') return null;
-      const cached = parseFloat(card.dataset.tpDiff);
-      return isNaN(cached) ? null : (cached === 0 ? 0 : cached);
+  function queryNativeDiffBadge(card) {
+    if (!card) return null;
+    if (typeof card.querySelectorAll === 'function') {
+      const all = card.querySelectorAll('.badge-dif:not(.tp-injected-badge), [class*="badge-dif"]:not(.tp-injected-badge), .badge:not(.tp-injected-badge)');
+      if (all.length > 0) {
+        for (const el of all) {
+          const cls = el.className || '';
+          if (typeof cls === 'string' && cls.includes('badge-dif')) return el;
+          if (el.classList?.contains?.('badge-dif')) return el;
+        }
+        return all[0];
+      }
     }
-    const badgeEl = card.querySelector('.badge-dif:not(.tp-injected-badge), .badge:not(.tp-injected-badge), [class*="badge-dif"]:not(.tp-injected-badge)');
+    return card.querySelector?.('.badge-dif:not(.tp-injected-badge), .badge:not(.tp-injected-badge), [class*="badge-dif"]:not(.tp-injected-badge)') || null;
+  }
+
+  function extractCardDiff(card) {
+    const pid = getCardProductId(card) ?? '';
+    if (card.dataset?.tpDiff !== undefined && card.dataset.tpDiff !== '') {
+      if (!card.dataset.tpDiffPid || card.dataset.tpDiffPid === pid) {
+        if (card.dataset.tpDiff === 'none') return null;
+        const cached = parseFloat(card.dataset.tpDiff);
+        return isNaN(cached) ? null : (cached === 0 ? 0 : cached);
+      }
+      delete card.dataset.tpDiff;
+      delete card.dataset.tpDiffPid;
+    }
+    const badgeEl = queryNativeDiffBadge(card);
     // Never parse script-painted ribbon text as the site Differenz: after a
     // cache clear the badge still shows our verdict, not the host number.
     // Fall back to the pid-keyed snapshot (tpOriginalDiscount stores the site
@@ -10374,7 +10396,7 @@ const SHADOW_MODAL_STYLES = `
       if (badgeEl.dataset.tpPainted === 'true') {
         const snap = badgeEl.dataset.tpOriginalDiscount;
         const snapPid = badgeEl.dataset.tpOriginalPid ?? '';
-        if (snap !== undefined && snap !== '' && snapPid === (getCardProductId(card) ?? '')) {
+        if (snap !== undefined && snap !== '' && snapPid === pid) {
           const discount = parseFloat(snap);
           if (!isNaN(discount)) return discount === 0 ? 0 : -discount;
         }
@@ -10386,7 +10408,10 @@ const SHADOW_MODAL_STYLES = `
     // fall back to full card.textContent (specs like "40% Vol." or "99% sRGB"
     // would become phantom discounts).
     if (!badgeEl) {
-      if (card.dataset) card.dataset.tpDiff = 'none';
+      if (card.dataset) {
+        card.dataset.tpDiff = 'none';
+        if (pid) card.dataset.tpDiffPid = pid;
+      }
       return null;
     }
     const text = badgeEl.textContent || '';
@@ -10396,12 +10421,14 @@ const SHADOW_MODAL_STYLES = `
       if (!isNaN(val)) {
         if (card.dataset) {
           card.dataset.tpDiff = val;
+          if (pid) card.dataset.tpDiffPid = pid;
         }
         return val;
       }
     }
     if (card.dataset) {
       card.dataset.tpDiff = 'none';
+      if (pid) card.dataset.tpDiffPid = pid;
     }
     return null;
   }
@@ -10812,7 +10839,7 @@ const SHADOW_MODAL_STYLES = `
 
   function scanCandidateState(cd, { isFeed = false, minDiscount = 30 } = {}) {
     if (!cd?.pid) return null;
-    if (isFeed && (cd.discountVal === null || cd.discountVal < minDiscount)) return null;
+    if (isFeed && minDiscount > 0 && (cd.discountVal === null || cd.discountVal < minDiscount)) return null;
     if (isCardFilteredOut(cd.card, cd.filters, { forScan: true })) return null;
     return scanEligibility(cd.card, cd);
   }
@@ -16161,11 +16188,6 @@ const SHADOW_MODAL_STYLES = `
     target.innerHTML = source.innerHTML;
   }
 
-  const NATIVE_DIFF_BADGE_SEL = SELECTORS.cards.diffBadge
-    .split(',')
-    .map(s => `${s.trim()}:not(.tp-injected-badge)`)
-    .join(', ');
-
   function reconcileFeedCards(incomingDoc, targetDoc = (typeof document !== 'undefined' ? document : null), preScannedIncoming = null) {
     if (!incomingDoc || !targetDoc) {
       return { added: 0, updated: 0 };
@@ -16222,8 +16244,8 @@ const SHADOW_MODAL_STYLES = `
             // TP-owned children (alarm bell, sparkline) are re-created by the
             // triggerProcessListings pass that follows the merge.
             replaceWithSanitized(liveContainer, inContainer, targetDoc);
-            const inBadge = inCard.querySelector?.(NATIVE_DIFF_BADGE_SEL);
-            const liveBadge = existing.querySelector?.(NATIVE_DIFF_BADGE_SEL);
+            const inBadge = queryNativeDiffBadge(inCard);
+            const liveBadge = queryNativeDiffBadge(existing);
             const isInjected = el => el?.classList?.contains('tp-injected-badge') === true;
             if (inBadge && liveBadge && !isInjected(liveBadge)) {
               replaceWithSanitized(liveBadge, inBadge, targetDoc);
@@ -16277,7 +16299,7 @@ const SHADOW_MODAL_STYLES = `
     return { added, updated };
   }
 
-  async function refreshFeed({ onStart, onEnd, onProgress, customFetch, timeoutMs = 15000 } = {}) {
+  async function refreshFeed({ onStart, onEnd, onProgress, customFetch, timeoutMs = 15000, noChangeToast = null, noChangeToastOpts = null } = {}) {
     if (isRefreshing) {
       showToast('Feed wird bereits aktualisiert');
       return;
@@ -16351,7 +16373,7 @@ const SHADOW_MODAL_STYLES = `
           : (updated === 1 ? '1 Deal aktualisiert' : `${updated} Deals aktualisiert`);
         showToast(msg);
       } else {
-        showToast('Keine neuen Deals gefunden');
+        showToast(noChangeToast || 'Keine neuen Deals gefunden', noChangeToast ? noChangeToastOpts : null);
       }
     } catch (err) {
       if (err?.cancelled) {
@@ -17552,6 +17574,7 @@ const SHADOW_MODAL_STYLES = `
     const visibleEntries = [];
     const scanTargets = [];
     const seenScanKeys = new Set();
+    const seenUnavailableKeys = new Set();
 
     for (let idx = 0; idx < list.length; idx++) {
       const item = list[idx];
@@ -17638,13 +17661,16 @@ const SHADOW_MODAL_STYLES = `
 
       const excludedForScan = filtersActive && FILTER_CAUSE_DEFS.some(def => !def.scanExempt && filters[def.flag] && isHide(CONFIG[def.modeKey]));
       if (!excludedForScan && cardPrice > 0 && cardPriceBasis) {
+        const scanKey = `${pid}:${cardPriceBasis}`;
         if (stats && stats.unavailable && basisMatchesFor(stats, cardPriceBasis)) {
-          counts.unavailableDeals++;
+          if (!seenUnavailableKeys.has(scanKey)) {
+            seenUnavailableKeys.add(scanKey);
+            counts.unavailableDeals++;
+          }
         } else if (!usable) {
-          counts.uncheckedDeals++;
-          const scanKey = `${pid}:${cardPriceBasis}`;
           if (!seenScanKeys.has(scanKey)) {
             seenScanKeys.add(scanKey);
+            counts.uncheckedDeals++;
             scanTargets.push({
               pid,
               price: cardPrice,
@@ -18303,6 +18329,7 @@ const SHADOW_MODAL_STYLES = `
             completed++;
             Object.assign(scanState, { progress: { completed, total } });
             if (onProgress) onProgress(completed, total);
+            triggerPatchCard(liveCard);
             continue;
           }
         } else if (isWindowedPool && !liveCard) {
@@ -18327,16 +18354,27 @@ const SHADOW_MODAL_STYLES = `
         scanState.currentlyScanningPid = item.pid;
         if (liveCard?.isConnected) {
           try {
-            const badgeEl = liveCard.querySelector('.badge-dif, [class*="badge-dif"]');
-            if (badgeEl) {
-              badgeEl.classList.add('tp-deal-loading');
-              setHtmlIfChanged(
-                badgeEl,
-                badgeEl.classList.contains('tp-deal-pill')
-                  ? '<span>⏳</span><p>Prüfe...</p>'
-                  : '<div class="text">Prüfe...</div><p>⏳</p>'
-              );
-            }
+            runWithDomMutationLock(() => {
+              const badgeEl = liveCard.querySelector('.badge-dif, [class*="badge-dif"]');
+              if (badgeEl) {
+                if (badgeEl.dataset && (badgeEl.dataset.tpOriginalPid !== (item.pid ?? '') || !('tpOriginalDiscount' in badgeEl.dataset) || badgeEl.dataset.tpOriginalDiscount === '')) {
+                  const d = extractCardDiscount(liveCard);
+                  badgeEl.dataset.tpOriginalDiscount = (d !== null && !isNaN(d)) ? String(d) : 'none';
+                  badgeEl.dataset.tpOriginalPid = item.pid ?? '';
+                }
+                badgeEl.classList.add('tp-deal-loading');
+                setHtmlIfChanged(
+                  badgeEl,
+                  badgeEl.classList.contains('tp-deal-pill')
+                    ? '<span>⏳</span><p>Prüfe...</p>'
+                    : '<div class="text">Prüfe...</div><p>⏳</p>'
+                );
+                if (badgeEl.dataset) {
+                  badgeEl.dataset.tpPainted = 'true';
+                  badgeEl.dataset.tpPaintedText = badgeEl.textContent ?? '';
+                }
+              }
+            });
           } catch {}
         }
 
@@ -18431,13 +18469,14 @@ const SHADOW_MODAL_STYLES = `
       flushSightingsWrites();
     }
 
-    const meta = { abortedByCooldown };
+    const cancelled = !abortedByCooldown && isCancelled(signal, shouldCancelFn);
+    const meta = { abortedByCooldown, cancelled };
     if (onComplete) {
       onComplete(completed, total, newlyVerified, meta);
     } else {
       triggerProcessListings();
     }
-    return { completed, total, newlyVerified, abortedByCooldown };
+    return { completed, total, newlyVerified, abortedByCooldown, cancelled };
   }
 
   async function runScan({ minDiscount = 30, onProgress = null, onComplete = null } = {}) {
@@ -18616,13 +18655,19 @@ const SHADOW_MODAL_STYLES = `
     const reqPrice = cardPriceData.price;
     const reqCents = priceToCents(reqPrice);
     const isListView = badgeDifEl.classList.contains('tp-deal-pill');
-    badgeDifEl.classList.add('tp-deal-loading');
-    setHtmlIfChanged(
-      badgeDifEl,
-      isListView
-        ? `<span>⏳</span><p>Prüfe...</p>`
-        : `<div class="text">Prüfe...</div><p>⏳</p>`
-    );
+    runWithDomMutationLock(() => {
+      badgeDifEl.classList.add('tp-deal-loading');
+      setHtmlIfChanged(
+        badgeDifEl,
+        isListView
+          ? `<span>⏳</span><p>Prüfe...</p>`
+          : `<div class="text">Prüfe...</div><p>⏳</p>`
+      );
+      if (badgeDifEl.dataset) {
+        badgeDifEl.dataset.tpPainted = 'true';
+        badgeDifEl.dataset.tpPaintedText = badgeDifEl.textContent ?? '';
+      }
+    });
     scanState.singleScanningPids.add(reqPid);
     let fetchedStats = null;
     try {
@@ -18640,14 +18685,20 @@ const SHADOW_MODAL_STYLES = `
       markFreshVerified(reqPid);
       triggerProcessListings();
     } else {
-      badgeDifEl.classList.remove('tp-deal-alltime-low', 'tp-deal-not-low', 'tp-is-severe-markup');
-      setHtmlIfChanged(
-        badgeDifEl,
-        isListView
-          ? `<span>⚠️</span><p>n/v</p>`
-          : `<div class="text">Fehler</div><p style="font-size: 13px;">⚠️ n/v</p>`
-      );
-      badgeDifEl.title = '⚠️ Preishistorie zurzeit nicht verfügbar (Klicken für erneuten Versuch)';
+      runWithDomMutationLock(() => {
+        badgeDifEl.classList.remove('tp-deal-alltime-low', 'tp-deal-not-low', 'tp-is-severe-markup');
+        setHtmlIfChanged(
+          badgeDifEl,
+          isListView
+            ? `<span>⚠️</span><p>n/v</p>`
+            : `<div class="text">Fehler</div><p style="font-size: 13px;">⚠️ n/v</p>`
+        );
+        badgeDifEl.title = '⚠️ Preishistorie zurzeit nicht verfügbar (Klicken für erneuten Versuch)';
+        if (badgeDifEl.dataset) {
+          badgeDifEl.dataset.tpPainted = 'true';
+          badgeDifEl.dataset.tpPaintedText = badgeDifEl.textContent ?? '';
+        }
+      });
       setTimeout(() => {
         if (badgeDifEl?.isConnected && !hasUsablePriceStats(getCardStats(reqPid, reqBasis))) {
           triggerProcessListings();
@@ -19031,20 +19082,26 @@ const SHADOW_MODAL_STYLES = `
         histPriceEl.remove();
       }
     } else {
-      // Unchecked State
+      // Unchecked State (or cached unavailable / noShippingSeries)
       if (filters.isUnchecked === true) card.classList.add('tp-unchecked-hidden');
       badgeDifEl.classList.add('tp-deal-badge-interactive');
       badgeDifEl.classList.remove('tp-deal-alltime-low', 'tp-deal-new-record', 'tp-deal-not-low', 'tp-is-severe-markup', 'tp-deal-loading');
+      const isUnavailable = stats?.unavailable === true;
+      const unavailTip = isUnavailable
+        ? (stats.noShippingSeries
+            ? '⚠️ Keine Versandpreis-Historie verfügbar (nur Produktpreis-Verlauf).\n[Klicken: erneut prüfen]'
+            : '⚠️ Preishistorie zurzeit nicht verfügbar (geprüft).\n[Klicken: erneut prüfen]')
+        : null;
 
       if (rawDiscount !== null && !isNaN(rawDiscount)) {
-        setTitleIfChanged(badgeDifEl, `🔍 Ungeprüft: ${sitePctText} ist die Differenz, kein Tiefstpreis.\n[Klicken: echten Tiefstpreis prüfen]`);
+        setTitleIfChanged(badgeDifEl, unavailTip || `🔍 Ungeprüft: ${sitePctText} ist die Differenz, kein Tiefstpreis.\n[Klicken: echten Tiefstpreis prüfen]`);
         if (isListView) {
           setHtmlIfChanged(badgeDifEl, `<span>🔍</span><p>${sitePctText}</p>`);
         } else {
           setHtmlIfChanged(badgeDifEl, `<div class="text">Differenz</div><p>${sitePctText}</p><span class="tp-badge-loupe-icon">🔍</span>`);
         }
       } else {
-        setTitleIfChanged(badgeDifEl, `🔍 Klicken: Preishistorie & Allzeit-Tiefstpreis prüfen.`);
+        setTitleIfChanged(badgeDifEl, unavailTip || `🔍 Klicken: Preishistorie & Allzeit-Tiefstpreis prüfen.`);
         if (isListView) {
           setHtmlIfChanged(badgeDifEl, `<span>🔍</span><p>Prüfen</p>`);
         } else {
@@ -28991,6 +29048,9 @@ const SHADOW_MODAL_STYLES = `
    */
   function ctaStateFor({
     unchecked = 0,
+    belowThreshold = 0,
+    unavailable = 0,
+    minDisc = 0,
     isScanning = false,
     isRefreshing = false,
     isHydrating = false,
@@ -29020,6 +29080,12 @@ const SHADOW_MODAL_STYLES = `
     }
     if (unchecked > 0) {
       return { mode: 'idle', mainLabel: `💰 ${unchecked} verifizieren`, subLabel: 'Preishistorie abgleichen' };
+    }
+    if (belowThreshold > 0) {
+      return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: `${belowThreshold} unter ≥${minDisc}%` };
+    }
+    if (unavailable > 0) {
+      return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: `Alle geprüft · ${unavailable} n/v` };
     }
     return { mode: 'done', mainLabel: '💰 0 verifizieren', subLabel: 'Alle verifiziert' };
   }
@@ -29088,7 +29154,23 @@ const SHADOW_MODAL_STYLES = `
         showToast('Keine ungeprüften Produkte auf dieser Seite');
         return;
       }
-      refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+      const belowThreshold = lastCounts.belowThresholdDeals || 0;
+      const minDisc = realDealMinDiscount();
+      refreshFeed({
+        onStart: syncFloatingCTA,
+        onProgress: syncFloatingCTA,
+        onEnd: syncFloatingCTA,
+        ...(belowThreshold > 0 ? {
+          noChangeToast: `Keine neuen Deals · ${belowThreshold} ungeprüft unter ≥${minDisc}%`,
+          noChangeToastOpts: {
+            actionLabel: 'Alle prüfen (≥0%)',
+            onAction: () => {
+              updateConfig('REAL_DEAL_MIN_DISCOUNT', 0);
+              startBatchCheck();
+            }
+          }
+        } : {})
+      });
       return;
     }
     const minDisc = realDealMinDiscount();
@@ -29101,7 +29183,7 @@ const SHADOW_MODAL_STYLES = `
         for (const item of newlyVerified || []) markFreshVerified(item.pid);
         // Recompute counts → CTA flips to its dimmed empty form when nothing is left.
         triggerProcessListings();
-        if (meta?.abortedByCooldown) return;
+        if (meta?.abortedByCooldown || meta?.cancelled) return;
         const batchPids = new Set((newlyVerified || []).map(i => i?.pid).filter(Boolean));
         const fresh = new Set(
           Array.from(document.querySelectorAll('.tp-deal-fresh'), el => getCardProductId(el))
@@ -29179,9 +29261,9 @@ const SHADOW_MODAL_STYLES = `
         if (Number.isFinite(parsed)) {
           const nextVal = Math.max(0, Math.min(90, parsed));
           if (nextVal !== current) {
+            threshInput.value = `≥${nextVal}%`;
             updateConfig('REAL_DEAL_MIN_DISCOUNT', nextVal);
             showToast(`Nur Differenzen ab ${nextVal}% werden verifiziert`);
-            syncFloatingCTA();
             return;
           }
         }
@@ -29218,10 +29300,16 @@ const SHADOW_MODAL_STYLES = `
     if (!el) return;
     const state = scanState;
     const unchecked = lastCounts.uncheckedDeals || 0;
+    const minDisc = realDealMinDiscount();
+    const belowThreshold = lastIsDealFeed ? (lastCounts.belowThresholdDeals || 0) : 0;
+    const unavailable = lastCounts.unavailableDeals || 0;
     const refreshing = isFeedRefreshing();
     const refreshState = refreshing ? getFeedRefreshState() : null;
     const { mainLabel, subLabel, mode } = ctaStateFor({
       unchecked,
+      belowThreshold,
+      unavailable,
+      minDisc,
       isScanning: state.isBatchChecking,
       isRefreshing: refreshing,
       isHydrating: cacheHydratingNow(),
@@ -29278,7 +29366,16 @@ const SHADOW_MODAL_STYLES = `
     setTextIfChanged(collapseBtn, collapsedForSession ? '»' : '«');
     collapseBtn.title = collapsedForSession ? 'Erweitern' : 'Minimieren';
 
-    const minDisc = realDealMinDiscount();
+    const checkBtn = el.querySelector('#tp-floating-check-btn');
+    if (checkBtn) {
+      if (mode === 'done' && belowThreshold > 0) {
+        checkBtn.title = `Alle Angebote ab ≥${minDisc}% verifiziert · ${belowThreshold} ungeprüft unter ≥${minDisc}% (Schwelle senken oder klicken für Feed-Aktualisierung)`;
+      } else if (mode === 'done' && unavailable > 0) {
+        checkBtn.title = `Alle verfügbaren Angebote verifiziert · ${unavailable} ohne Preishistorie (Klicken für Feed-Aktualisierung)`;
+      } else {
+        checkBtn.title = 'Preishistorie abgleichen & echte Tiefstpreise verifizieren (ungeprüft ≠ Tiefstpreis)';
+      }
+    }
     const threshInput = el.querySelector('#tp-floating-threshold-input');
     if (threshInput) {
       // Threshold is a /neue-toppreise deal-feed concept: custom feed and
@@ -29878,7 +29975,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.624';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.625';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -30002,8 +30099,11 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
       const cardDataList = cards.map(extractCardData);
 
       // --- Filter ---
-      const counts = { neg: 0, min: 0, dealDisc: 0, price: 0, savings: 0, uncheckedDeals: 0, unavailableDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: activeStores.length > 0, filteredCount: 0, dimmed: 0 };
+      const counts = { neg: 0, min: 0, dealDisc: 0, price: 0, savings: 0, uncheckedDeals: 0, belowThresholdDeals: 0, unavailableDeals: 0, bestpreiseDeals: 0, vortief: 0, uncheckedHidden: 0, dealer: 0, dealerActive: activeStores.length > 0, filteredCount: 0, dimmed: 0 };
       const pageHasOffers = cardDataList.some(cd => cd.offerCount > 0);
+      const seenUncheckedKeys = new Set();
+      const seenUnavailableKeys = new Set();
+      const seenBelowKeys = new Set();
 
       for (const cd of cardDataList) {
         cd.filters = applyCardFilters(cd, termsList, CONFIG.MIN_OFFERS, pageHasOffers);
@@ -30012,13 +30112,24 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
         // Scan bucket from the shared resolver: fresh unavailable markers
         // wait out the negative TTL (counted aside, CTA ignores them).
         const elig = scanCandidateState(cd, { isFeed: isNeueFeed, minDiscount: minDealDiscount });
-        if (elig?.canScan) counts.uncheckedDeals++;
-        else if (elig?.state === 'unavailable') counts.unavailableDeals++;
+        const scanKey = cd.pid ? `${cd.pid}:${cd.cardPriceBasis}` : null;
+        if (elig?.canScan && scanKey) {
+          seenUncheckedKeys.add(scanKey);
+        } else if (elig?.state === 'unavailable' && scanKey) {
+          seenUnavailableKeys.add(scanKey);
+        } else if (isNeueFeed && minDealDiscount > 0 && scanKey && (cd.discountVal === null || cd.discountVal < minDealDiscount)) {
+          const anyElig = scanCandidateState(cd, { isFeed: false, minDiscount: 0 });
+          if (anyElig?.canScan) seenBelowKeys.add(scanKey);
+          else if (anyElig?.state === 'unavailable') seenUnavailableKeys.add(scanKey);
+        }
         // Verified markups are removed nowhere, so counted nowhere.
         // (No recompute here: extractCardData already scored with identical inputs.)
         if (cd.dealScore) counts.bestpreiseDeals++;
         else if ((cd.displayDelta?.kind === 'at-low' || cd.displayDelta?.kind === 'new-low') && CONFIG.BESTPREISE_INCLUDE_VORTIEF !== false) counts.bestpreiseDeals++;
       }
+      counts.uncheckedDeals = seenUncheckedKeys.size;
+      counts.unavailableDeals = seenUnavailableKeys.size;
+      counts.belowThresholdDeals = [...seenBelowKeys].filter(k => !seenUncheckedKeys.has(k) && !seenUnavailableKeys.has(k)).length;
 
       // --- Render ---
       for (const cd of cardDataList) {
@@ -30089,6 +30200,8 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
         cards: cards.length,
         checked: counts.bestpreiseDeals,
         unchecked: counts.uncheckedDeals,
+        belowThreshold: counts.belowThresholdDeals,
+        unavailable: counts.unavailableDeals,
         filtered: counts.filteredCount,
         dimmed: counts.dimmed,
         isNeueFeed,

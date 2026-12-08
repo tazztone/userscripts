@@ -197,7 +197,7 @@ export function isCardFilteredOut(card, filters = null, opts = null) {
 
 export function scanCandidateState(cd, { isFeed = false, minDiscount = 30 } = {}) {
   if (!cd?.pid) return null;
-  if (isFeed && (cd.discountVal === null || cd.discountVal < minDiscount)) return null;
+  if (isFeed && minDiscount > 0 && (cd.discountVal === null || cd.discountVal < minDiscount)) return null;
   if (isCardFilteredOut(cd.card, cd.filters, { forScan: true })) return null;
   return scanEligibility(cd.card, cd);
 }
