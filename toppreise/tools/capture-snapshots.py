@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.parse
 from datetime import datetime, timezone
@@ -122,10 +123,12 @@ def rewrite_css_urls(css_text, css_url, urlmap):
     return re.sub(r"url\(\s*(['\"]?)(.*?)\1\s*\)", sub, css_text)
 
 def capture(browser, name, url, out_dir):
-    os.makedirs(os.path.join(out_dir, "assets"), exist_ok=True)
+    assets_dir = os.path.join(out_dir, "assets")
+    shutil.rmtree(assets_dir, ignore_errors=True)
+    os.makedirs(assets_dir, exist_ok=True)
     bodies = {}
 
-    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
 
     def on_response(resp):
         try:
@@ -141,6 +144,8 @@ def capture(browser, name, url, out_dir):
     except Exception:
         pass
     page.wait_for_selector(READY[name], timeout=60000)
+    page.evaluate("() => document.documentElement.setAttribute('data-theme', 'dark')")
+    page.wait_for_timeout(500)
     last_h, steps = 0, 0
     while steps < 20:
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
