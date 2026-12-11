@@ -136,19 +136,6 @@ class StripHandler(SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        # Route retina/logo requests directly to vendored logo asset
-        if "tp_@2x.png" in self.path or "tp.png" in self.path:
-            logo_path = os.path.join(SNAP_DIR, "feed", "assets", "fd2db4d7de08.png")
-            if os.path.exists(logo_path):
-                with open(logo_path, "rb") as f:
-                    data = f.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-                return
-
         # Strip srcset and data-srcset attributes so Chromium loads local 1x assets
         if self.path.endswith("index.html"):
             path = self.translate_path(self.path)
@@ -210,14 +197,17 @@ def open_snapshot(browser, base, name, roles, config=None, viewport=None):
                              "run capture-snapshots.py headed first")
     with open(os.path.join(SNAP_DIR, name, "manifest.json"), encoding="utf-8") as f:
         manifest = f.read()
-    ctx = browser.new_context(viewport=viewport or VIEWPORT, device_scale_factor=DSF)
+    ctx = browser.new_context(viewport=viewport or VIEWPORT, device_scale_factor=DSF, color_scheme="dark")
     page = ctx.new_page()
     page.add_init_script(f"Date.now = () => {FROZEN_NOW}")
     stub_pricechart(page)
     page.goto(f"{base}/{name}/index.html")
+    page.evaluate("() => document.documentElement.setAttribute('data-theme', 'dark')")
     with open(BUNDLE_PATH, encoding="utf-8") as f:
         page.add_script_tag(content=f.read())
     page.wait_for_selector("#tp-root >> #tp-settings-fab", timeout=30000)
+    assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark", "host dark theme not active"
+    assert page.evaluate("() => document.getElementById('tp-root')?.getAttribute('data-theme')") == "dark", "#tp-root dark theme not synced"
     pids = __import__("json").loads(manifest)["pids"]
     seed_roles(page, [(pids[i], role) for i, role in enumerate(roles)], config or {})
     page.wait_for_timeout(800)
@@ -643,7 +633,7 @@ def setup_feed_cards(page, pids):
     # Hide time filter and other non-hero card rows so our 3 hero cards are cleanly isolated
     page.evaluate(r"""(heroPids) => {
         const style = document.createElement('style');
-        style.textContent = '.Plugin_TimePeriod, .f_Plugin_Filter_TimePeriod, .Plugin_MainTopHead, .breadcrumb, #breadcrumb, .filterBoxContainer, .f_Plugin_Sort, .Plugin_Sort { display: none !important; }';
+        style.textContent = '.Plugin_TimePeriod, .f_Plugin_Filter_TimePeriod, .Plugin_MainTopHead, .breadcrumb, #breadcrumb, .filterBoxContainer, .f_Plugin_Sort, .Plugin_Sort, .fillUpSeparator { display: none !important; }';
         document.head.appendChild(style);
         document.querySelectorAll('.mixedBrowsingListProduct, .Plugin_Product').forEach(el => {
             const hasHero = heroPids.some(pid => el.querySelector(`a[href*="-p${pid}"]`) || el.matches(`a[href*="-p${pid}"]`));
