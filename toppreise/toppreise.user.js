@@ -4789,6 +4789,35 @@ const SHADOW_MODAL_STYLES = `
     color: var(--tp-dim);
     font-size: 11px;
   }
+  .tp-heatmap-preview-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .tp-heatmap-preview-item {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 4px;
+    border-radius: var(--tp-r-sm);
+    background: var(--tp-bg-sub);
+    border: 1px solid var(--tp-line-soft);
+    transition: box-shadow 0.15s ease;
+  }
+  .tp-heatmap-preview-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .tp-profile-indicator-group { margin-top: -4px; margin-bottom: 4px; }
   .tp-profile-pill {
     display: inline-flex;
@@ -7753,6 +7782,8 @@ const SHADOW_MODAL_STYLES = `
     USE_SHIPPING_PRICE: { type: 'bool', default: true },
     HEATMAP_ENABLED: { type: 'heatmap_mode', default: true },
     HEATMAP_INTENSITY: { type: 'float', default: 1.0, min: 0.2, max: 1 },
+    HEATMAP_SCALE_MIN: { type: 'int', default: 0, min: 0, max: 95 },
+    HEATMAP_SCALE_MAX: { type: 'int', default: 50, min: 5, max: 100 },
     REAL_DEAL_MIN_DISCOUNT: { type: 'int', default: 30, min: 0, max: 90 },
     REAL_DEAL_CACHE_HOURS: { type: 'int', default: 48, min: 1, max: 336 },
     NEGATIVE_CACHE_HOURS: { type: 'float', default: 2, min: 0.25, max: 24 },
@@ -7839,6 +7870,8 @@ const SHADOW_MODAL_STYLES = `
     'MARGIN_PERCENT',
     'HEATMAP_ENABLED',
     'HEATMAP_INTENSITY',
+    'HEATMAP_SCALE_MIN',
+    'HEATMAP_SCALE_MAX',
     'BESTPREISE_MODE_ACTIVE',
     'BESTPREISE_HIDE_UNCHECKED',
     'BESTPREISE_INCLUDE_VORTIEF',
@@ -7851,7 +7884,7 @@ const SHADOW_MODAL_STYLES = `
   const RESET_GROUPS = Object.freeze({
     display: {
       label: 'Ansicht',
-      keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_ENABLED', 'HIDE_ADS', 'HIDE_PRICE_BADGES', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
+      keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_SCALE_MIN', 'HEATMAP_SCALE_MAX', 'HEATMAP_ENABLED', 'HIDE_ADS', 'HIDE_PRICE_BADGES', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
     },
     review: {
       label: 'Web-Suche',
@@ -8039,6 +8072,27 @@ const SHADOW_MODAL_STYLES = `
   // 760 as the Lifetime sentinel; anything above 730 days stores 0 (Lifetime).
   const horizonUiToStored = raw => { const n = Number.isFinite(raw) ? raw : 365; return n > 730 ? 0 : n; };
   const horizonStoredToUi = stored => stored === 0 ? 760 : stored;
+
+  const HEATMAP_SCALE_MIN_SPAN = 5;
+  function normalizeHeatmapScale(rawMin = DEFAULTS.HEATMAP_SCALE_MIN, rawMax = DEFAULTS.HEATMAP_SCALE_MAX) {
+    const minNum = Number(rawMin);
+    const maxNum = Number(rawMax);
+    let min = Number.isFinite(minNum) ? Math.max(0, Math.min(95, Math.round(minNum))) : DEFAULTS.HEATMAP_SCALE_MIN;
+    let max = Number.isFinite(maxNum) ? Math.max(HEATMAP_SCALE_MIN_SPAN, Math.min(100, Math.round(maxNum))) : DEFAULTS.HEATMAP_SCALE_MAX;
+    if (max < min + HEATMAP_SCALE_MIN_SPAN) {
+      if (min + HEATMAP_SCALE_MIN_SPAN <= 100) {
+        max = min + HEATMAP_SCALE_MIN_SPAN;
+      } else {
+        max = 100;
+        min = 100 - HEATMAP_SCALE_MIN_SPAN;
+      }
+    }
+    return { min, max };
+  }
+  function heatmapTooltipText(rawMin = DEFAULTS.HEATMAP_SCALE_MIN, rawMax = DEFAULTS.HEATMAP_SCALE_MAX) {
+    const { min, max } = normalizeHeatmapScale(rawMin, rawMax);
+    return `Deal-Intensität (Heatmap, Skala ${min}%–${max}%): Farb- & Intensitätsverlauf proportional zum Rabatt (Alle Deals · Nur verifizierte Deals · Aus).`;
+  }
 
   // ─── MODULE: src/state/config-migrate.js ────────────────────────────────────
   /**
@@ -8585,6 +8639,25 @@ const SHADOW_MODAL_STYLES = `
             const pct = Math.round((val ?? 1.0) * 100);
             if (range) range.value = pct;
             if (valEl) valEl.value = pct;
+            if (!opts?.silent) updateHeatmapPreview(shadow);
+            break;
+          }
+          case 'HEATMAP_SCALE_MIN': {
+            const range = shadow.getElementById('tp-heatmap-scale-min-range');
+            const valEl = shadow.getElementById('tp-heatmap-scale-min-val');
+            const num = Math.round(val ?? DEFAULTS.HEATMAP_SCALE_MIN);
+            if (range) range.value = num;
+            if (valEl) valEl.value = num;
+            if (!opts?.silent) updateHeatmapPreview(shadow);
+            break;
+          }
+          case 'HEATMAP_SCALE_MAX': {
+            const range = shadow.getElementById('tp-heatmap-scale-max-range');
+            const valEl = shadow.getElementById('tp-heatmap-scale-max-val');
+            const num = Math.round(val ?? DEFAULTS.HEATMAP_SCALE_MAX);
+            if (range) range.value = num;
+            if (valEl) valEl.value = num;
+            if (!opts?.silent) updateHeatmapPreview(shadow);
             break;
           }
           case 'MARGIN_PERCENT': {
@@ -8946,7 +9019,15 @@ const SHADOW_MODAL_STYLES = `
                 heatBtn.setAttribute('aria-pressed', String(isActive));
                 heatBtn.setAttribute('data-heatmap-state', isVerified ? 'verified' : (isActive ? 'all' : 'off'));
                 heatBtn.textContent = isVerified ? '🔥 Heatmap (Geprüft)' : '🔥 Heatmap';
-                heatBtn.title = 'Deal-Intensität (Heatmap): Farbverlauf proportional zum Rabatt (Alle Deals · Nur verifizierte Deals · Aus).';
+                heatBtn.title = heatmapTooltipText(CONFIG.HEATMAP_SCALE_MIN, CONFIG.HEATMAP_SCALE_MAX);
+              }
+              break;
+            }
+            case 'HEATMAP_SCALE_MIN':
+            case 'HEATMAP_SCALE_MAX': {
+              const heatBtn = bar.querySelector('#tp-bar-heat-btn');
+              if (heatBtn) {
+                heatBtn.title = heatmapTooltipText(CONFIG.HEATMAP_SCALE_MIN, CONFIG.HEATMAP_SCALE_MAX);
               }
               break;
             }
@@ -10549,15 +10630,23 @@ const SHADOW_MODAL_STYLES = `
     };
   }
 
-  // 0% (or any markup) -> 0, -100% -> 1. NaN -> null.
-  function heatT(diffPercent) {
-    const diff = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
-    if (isNaN(diff)) return null;
-    return Math.max(0, Math.min(1, -Math.min(0, Math.max(-100, diff)) / 100));
+  function resolveScale(scale) {
+    const rawMin = scale && typeof scale === 'object' ? scale.min : CONFIG.HEATMAP_SCALE_MIN;
+    const rawMax = scale && typeof scale === 'object' ? scale.max : CONFIG.HEATMAP_SCALE_MAX;
+    return normalizeHeatmapScale(rawMin, rawMax);
   }
 
-  const heatColor = (diff, intensity, stops = HEAT_STOPS) => {
-    const t = heatT(diff);
+  // <= scale.min% (or any markup) -> 0, >= scale.max% -> 1. NaN -> null.
+  function heatT(diffPercent, scale = null) {
+    const diff = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
+    if (isNaN(diff)) return null;
+    const pct = -Math.min(0, Math.max(-100, diff));
+    const { min, max } = resolveScale(scale);
+    return Math.max(0, Math.min(1, (pct - min) / (max - min)));
+  }
+
+  const heatColor = (diff, intensity, stops = HEAT_STOPS, scale = null) => {
+    const t = heatT(diff, scale);
     if (t === null) return null;
     return { t, ...sampleHeatStops(stops, t), safeInt: clampIntensity01(intensity) };
   };
@@ -10565,33 +10654,35 @@ const SHADOW_MODAL_STYLES = `
   // Regular (verified blend) signal: strictly inset multi-layer glow (crisp inner
   // rim + expanding soft wash), no background fill, no CSS border. Inset clips at
   // the card's own edge by construction so strong deals never bleed onto neighbors.
-  // All channels scale strictly linearly from t = 0 (ordinary) to t = 1 (100% pop).
+  // All channels scale strictly linearly across [scale.min, scale.max] from
+  // t = 0 (ordinary / zero glow) to t = 1 (full pop).
   // Non-discounts (dropPct <= 0) return null (transparent / no heat).
-  function getInsetHeatStyle(dropPct, intensity = 1.0) {
+  function getInsetHeatStyle(dropPct, intensity = 1.0, scale = null) {
     const d = typeof dropPct === 'number' ? dropPct : parseFloat(dropPct);
     if (isNaN(d) || d <= 0) return null;
-    const c = heatColor(-Math.abs(d), intensity, HEAT_STOPS);
+    const c = heatColor(-Math.abs(d), intensity, HEAT_STOPS, scale);
     if (!c) return null;
     const { acc, borderRgb, safeInt, t } = c;
     const rimWidth = (0.8 + 1.7 * t).toFixed(1);
-    const rimAlpha = (0.04 + 0.81 * t) * safeInt;
+    const rimAlpha = 0.85 * t * safeInt;
     const washBlur = Math.round(6 + 32 * t);
     const washSpread = Math.round(14 * t);
-    const washAlpha = (0.02 + 0.58 * t) * safeInt;
+    const washAlpha = 0.60 * t * safeInt;
     return {
       glow: `inset 0 0 0 ${rimWidth}px rgba(${borderRgb.join(',')},${rimAlpha.toFixed(2)}), inset 0 0 ${washBlur}px ${washSpread}px rgba(${acc.join(',')},${washAlpha.toFixed(2)})`,
       color: `rgb(${acc.join(',')})`
     };
   }
 
-  // Badge intensity scales strictly linearly with deal strength %: starts as a
-  // muted neutral-slate tint with restrained border/shadow at -1% (ordinary look)
-  // and ramps into vivid saturated ruby fill, bright border, crisp white text,
-  // and a radiant colored halo at -100%. Non-discounts (diffPercent >= 0) return null.
-  function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 1.0) {
+  // Badge intensity scales strictly linearly across [scale.min, scale.max]:
+  // starts as a muted neutral-slate tint with restrained border/shadow at <= min%
+  // (ordinary look) and ramps into vivid saturated ruby fill, bright border,
+  // crisp white text, and a radiant colored halo at >= max%.
+  // Non-discounts (diffPercent >= 0) return null.
+  function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 1.0, scale = null) {
     const d = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
     if (isNaN(d) || d >= 0) return null;
-    const c = heatColor(d, intensity, BADGE_HEAT_STOPS);
+    const c = heatColor(d, intensity, BADGE_HEAT_STOPS, scale);
     if (!c) return null;
     const { acc, borderRgb, safeInt, t } = c;
     const bgAlpha = (0.80 + 0.18 * t) * (provisional ? 0.58 : 1) * safeInt;
@@ -19155,9 +19246,10 @@ const SHADOW_MODAL_STYLES = `
       : (CONFIG.HEATMAP_ENABLED === 'verified' ? (verified && heatInfo?.kind === 'blend') : false);
 
     if (isHeatEnabled && effectiveDiff !== null && !isNaN(effectiveDiff)) {
-      const heatKey = `${effectiveDiff}_${heatIntensity.toFixed(2)}`;
+      const heatScale = normalizeHeatmapScale(CONFIG.HEATMAP_SCALE_MIN, CONFIG.HEATMAP_SCALE_MAX);
+      const heatKey = `${effectiveDiff}_${heatIntensity.toFixed(2)}_${heatScale.min}_${heatScale.max}`;
       if (card.dataset.tpAppliedHeat !== heatKey) {
-        const heat = getInsetHeatStyle(heatInfo.pct, heatIntensity);
+        const heat = getInsetHeatStyle(heatInfo.pct, heatIntensity, heatScale);
         if (heat) {
           card.dataset.tpAppliedHeat = heatKey;
           card.classList.toggle('tp-heat-blend', true);
@@ -19173,7 +19265,7 @@ const SHADOW_MODAL_STYLES = `
       // while the card body still glows.
       const heatBadgeEl = card.querySelector('.badge-dif, [class*="badge-dif"]');
       const badgeHeat = (heatBadgeEl && hasUsablePriceStats(stats))
-        ? getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY)
+        ? getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY, heatScale)
         : null;
       if (heatBadgeEl && badgeHeat) {
         heatBadgeEl.style.setProperty('background', badgeHeat.background, 'important');
@@ -22826,6 +22918,26 @@ const SHADOW_MODAL_STYLES = `
               <input type="number" id="tp-heatmap-intensity-val" min="20" max="100" step="5" value="100">
             </div>
           </div>
+          <div class="tp-settings-group">
+            <label title="Rabatt-Prozent ab dem die Heatmap-Intensität ansteigt (Deals bis zu diesem Wert bleiben unauffällig)">Heatmap-Skala Start / Min (%)</label>
+            <div class="tp-range-container tp-rose">
+              <input type="range" id="tp-heatmap-scale-min-range" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
+              <input type="number" id="tp-heatmap-scale-min-val" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
+            </div>
+            <label title="Rabatt-Prozent bei dem Karten-Glow und Badge die volle 100%-Intensität erreichen (z.B. 50%)" style="margin-top:8px;">Heatmap-Skala Maximum (%)</label>
+            <div class="tp-range-container tp-rose">
+              <input type="range" id="tp-heatmap-scale-max-range" min="5" max="100" step="5" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
+              <input type="number" id="tp-heatmap-scale-max-val" min="5" max="100" step="1" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
+            </div>
+            <div class="tp-heatmap-preview-strip" id="tp-heatmap-scale-preview" aria-label="Live-Vorschau der Heatmap-Skala">
+              <div class="tp-heatmap-preview-item" data-pct="5"><span class="tp-heatmap-preview-badge">-5%</span></div>
+              <div class="tp-heatmap-preview-item" data-pct="15"><span class="tp-heatmap-preview-badge">-15%</span></div>
+              <div class="tp-heatmap-preview-item" data-pct="30"><span class="tp-heatmap-preview-badge">-30%</span></div>
+              <div class="tp-heatmap-preview-item" data-pct="50"><span class="tp-heatmap-preview-badge">-50%</span></div>
+              <div class="tp-heatmap-preview-item" data-pct="75"><span class="tp-heatmap-preview-badge">-75%</span></div>
+            </div>
+            <span class="tp-switch-desc tp-field-hint">Deals ≤ Min bleiben unauffällig; Deals ≥ Max erreichen volle Leuchtkraft (Vorgabe: ${DEFAULTS.HEATMAP_SCALE_MIN}%–${DEFAULTS.HEATMAP_SCALE_MAX}%).</span>
+          </div>
           <div class="tp-settings-group tp-switch-container">
             <div class="tp-switch-label">
               <label title="Entfernt leere Werbeflächen und Banner oben und im Layout">Werbeplätze / Banner ausblenden</label>
@@ -23185,6 +23297,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   // Element-lookup table: one record, shared by sync/bind/actions.
   function collectModalElements(shadow) {
     const dialog = shadow.getElementById('tp-settings-dialog');
@@ -23212,6 +23325,11 @@ const SHADOW_MODAL_STYLES = `
     const alarmAutoSubmitToggle = shadow.getElementById('tp-alarm-autosubmit-toggle');
     const heatmapIntensityRange = shadow.getElementById('tp-heatmap-intensity-range');
     const heatmapIntensityVal = shadow.getElementById('tp-heatmap-intensity-val');
+    const heatmapScaleMinRange = shadow.getElementById('tp-heatmap-scale-min-range');
+    const heatmapScaleMinVal = shadow.getElementById('tp-heatmap-scale-min-val');
+    const heatmapScaleMaxRange = shadow.getElementById('tp-heatmap-scale-max-range');
+    const heatmapScaleMaxVal = shadow.getElementById('tp-heatmap-scale-max-val');
+    const heatmapScalePreview = shadow.getElementById('tp-heatmap-scale-preview');
     const bestpreiseModeToggle = shadow.getElementById('tp-bestpreise-mode-toggle');
     const bestpreiseWeightRange = shadow.getElementById('tp-bestpreise-weight-range');
     const bestpreiseWeightVal = shadow.getElementById('tp-bestpreise-weight-val');
@@ -23274,7 +23392,7 @@ const SHADOW_MODAL_STYLES = `
     const aboutVersion = shadow.getElementById('tp-about-version');
     const aboutHandler = shadow.getElementById('tp-about-handler');
     const aboutOpenDiagBtn = shadow.getElementById('tp-about-open-diag-btn');
-    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, hidePriceBadgesToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
+    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, hidePriceBadgesToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, heatmapScaleMinRange, heatmapScaleMinVal, heatmapScaleMaxRange, heatmapScaleMaxVal, heatmapScalePreview, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
   }
 
   // Built lazily (was setupUI-local): kompakt reads DEFAULT_LAYOUT, which
@@ -23387,8 +23505,40 @@ const SHADOW_MODAL_STYLES = `
       if (els.discordLayoutInput) delete els.discordLayoutInput.dataset.tpCursorReady;
       renderLayoutPreview(els);
       updateKeywordPreview(els);
+      updateHeatmapPreview(els);
       if (els.aboutVersion) els.aboutVersion.textContent = `v${(typeof GM_info !== 'undefined' && GM_info?.script?.version) || 'dev'}`;
       if (els.aboutHandler) els.aboutHandler.textContent = (typeof GM_info !== 'undefined' && GM_info?.scriptHandler) || 'Browser';
+  }
+
+  function updateHeatmapPreview(shadowOrEls) {
+    if (!shadowOrEls) return;
+    const shadow = typeof shadowOrEls.getElementById === 'function' ? shadowOrEls : shadowOrEls.shadow;
+    const preview = shadowOrEls.heatmapScalePreview ?? shadow?.getElementById('tp-heatmap-scale-preview');
+    if (!preview || typeof preview.querySelectorAll !== 'function') return;
+    const intValEl = shadowOrEls.heatmapIntensityVal ?? shadow?.getElementById('tp-heatmap-intensity-val');
+    const minValEl = shadowOrEls.heatmapScaleMinVal ?? shadow?.getElementById('tp-heatmap-scale-min-val');
+    const maxValEl = shadowOrEls.heatmapScaleMaxVal ?? shadow?.getElementById('tp-heatmap-scale-max-val');
+    const rawInt = intValEl ? parseFloat(intValEl.value) : NaN;
+    const intensity = clampIntensity01(Number.isFinite(rawInt) ? rawInt / 100 : CONFIG.HEATMAP_INTENSITY);
+    const rawMin = minValEl ? parseFloat(minValEl.value) : CONFIG.HEATMAP_SCALE_MIN;
+    const rawMax = maxValEl ? parseFloat(maxValEl.value) : CONFIG.HEATMAP_SCALE_MAX;
+    const scale = normalizeHeatmapScale(
+      Number.isFinite(rawMin) ? rawMin : CONFIG.HEATMAP_SCALE_MIN,
+      Number.isFinite(rawMax) ? rawMax : CONFIG.HEATMAP_SCALE_MAX
+    );
+    for (const item of preview.querySelectorAll('.tp-heatmap-preview-item[data-pct]')) {
+      const pct = parseFloat(item.dataset.pct);
+      const cardHeat = getInsetHeatStyle(pct, intensity, scale);
+      const badgeHeat = getBadgeHeatStyle(-pct, false, intensity, scale);
+      item.style.boxShadow = cardHeat ? cardHeat.glow : 'none';
+      const badge = item.querySelector('.tp-heatmap-preview-badge');
+      if (badge && badgeHeat) {
+        badge.style.background = badgeHeat.background;
+        badge.style.borderColor = badgeHeat.border;
+        badge.style.color = badgeHeat.color;
+        badge.style.boxShadow = badgeHeat.shadow;
+      }
+    }
   }
 
   function updateKeywordPreview(els) {
@@ -23460,7 +23610,31 @@ const SHADOW_MODAL_STYLES = `
       });
     }
     bindDual(els.alarmTargetRange, els.alarmTargetVal);
-    bindDual(els.heatmapIntensityRange, els.heatmapIntensityVal);
+    bindDual(els.heatmapIntensityRange, els.heatmapIntensityVal, () => updateHeatmapPreview(els));
+    bindDual(els.heatmapScaleMinRange, els.heatmapScaleMinVal, (val, meta) => {
+      if (!Number.isFinite(val)) return;
+      const min = Math.max(0, Math.min(100 - HEATMAP_SCALE_MIN_SPAN, Math.round(val)));
+      const curMax = parseInt(els.heatmapScaleMaxVal?.value, 10);
+      if (Number.isFinite(curMax) && curMax < min + HEATMAP_SCALE_MIN_SPAN) {
+        const nextMax = Math.min(100, min + HEATMAP_SCALE_MIN_SPAN);
+        if (els.heatmapScaleMaxRange) els.heatmapScaleMaxRange.value = nextMax;
+        if (els.heatmapScaleMaxVal) els.heatmapScaleMaxVal.value = nextMax;
+      }
+      if (meta?.source === 'range' && els.heatmapScaleMinVal) els.heatmapScaleMinVal.value = min;
+      updateHeatmapPreview(els);
+    });
+    bindDual(els.heatmapScaleMaxRange, els.heatmapScaleMaxVal, (val, meta) => {
+      if (!Number.isFinite(val)) return;
+      const max = Math.max(HEATMAP_SCALE_MIN_SPAN, Math.min(100, Math.round(val)));
+      const curMin = parseInt(els.heatmapScaleMinVal?.value, 10);
+      if (Number.isFinite(curMin) && curMin > max - HEATMAP_SCALE_MIN_SPAN) {
+        const nextMin = Math.max(0, max - HEATMAP_SCALE_MIN_SPAN);
+        if (els.heatmapScaleMinRange) els.heatmapScaleMinRange.value = nextMin;
+        if (els.heatmapScaleMinVal) els.heatmapScaleMinVal.value = nextMin;
+      }
+      if (meta?.source === 'range' && els.heatmapScaleMaxVal) els.heatmapScaleMaxVal.value = max;
+      updateHeatmapPreview(els);
+    });
     bindDual(els.realDealMinRange, els.realDealMinVal);
     bindDual(els.cacheMemoryRange, els.cacheMemoryVal);
     bindDual(els.cacheDiskRange, els.cacheDiskVal, () => {
@@ -23853,6 +24027,16 @@ const SHADOW_MODAL_STYLES = `
       updates.ALARM_AUTO_SUBMIT = els.alarmAutoSubmitToggle.checked;
       const rawHeat = parseInt(els.heatmapIntensityVal.value, 10);
       updates.HEATMAP_INTENSITY = clampIntensity01((isNaN(rawHeat) ? 100 : rawHeat) / 100);
+      if (els.heatmapScaleMinVal || els.heatmapScaleMaxVal) {
+        const rawHeatMin = els.heatmapScaleMinVal ? parseInt(els.heatmapScaleMinVal.value, 10) : CONFIG.HEATMAP_SCALE_MIN;
+        const rawHeatMax = els.heatmapScaleMaxVal ? parseInt(els.heatmapScaleMaxVal.value, 10) : CONFIG.HEATMAP_SCALE_MAX;
+        const normScale = normalizeHeatmapScale(
+          isNaN(rawHeatMin) ? DEFAULTS.HEATMAP_SCALE_MIN : rawHeatMin,
+          isNaN(rawHeatMax) ? DEFAULTS.HEATMAP_SCALE_MAX : rawHeatMax
+        );
+        updates.HEATMAP_SCALE_MIN = normScale.min;
+        updates.HEATMAP_SCALE_MAX = normScale.max;
+      }
 
       if (els.bestpreiseModeToggle) updates.BESTPREISE_MODE_ACTIVE = els.bestpreiseModeToggle.checked;
       if (els.bestpreiseWeightVal) {
@@ -25548,7 +25732,7 @@ const SHADOW_MODAL_STYLES = `
          </div>
          <span class="tp-divider" aria-hidden="true"></span>
         <div class="tp-group tp-group-view" role="group" aria-label="Ansicht – entfernt nichts">
-          <button class="tp-bar-btn ${CONFIG.HEATMAP_ENABLED !== false ? 'tp-active' : ''} ${CONFIG.HEATMAP_ENABLED === 'verified' ? 'tp-heat-verified' : ''}" id="tp-bar-heat-btn" data-heatmap-state="${CONFIG.HEATMAP_ENABLED === 'verified' ? 'verified' : (CONFIG.HEATMAP_ENABLED !== false ? 'all' : 'off')}" aria-pressed="${CONFIG.HEATMAP_ENABLED !== false}" title="Deal-Intensität (Heatmap): Farbverlauf proportional zum Rabatt (Alle Deals · Nur verifizierte Deals · Aus)." style="display: flex;">${CONFIG.HEATMAP_ENABLED === 'verified' ? '🔥 Heatmap (Geprüft)' : '🔥 Heatmap'}</button>
+          <button class="tp-bar-btn ${CONFIG.HEATMAP_ENABLED !== false ? 'tp-active' : ''} ${CONFIG.HEATMAP_ENABLED === 'verified' ? 'tp-heat-verified' : ''}" id="tp-bar-heat-btn" data-heatmap-state="${CONFIG.HEATMAP_ENABLED === 'verified' ? 'verified' : (CONFIG.HEATMAP_ENABLED !== false ? 'all' : 'off')}" aria-pressed="${CONFIG.HEATMAP_ENABLED !== false}" title="${heatmapTooltipText(CONFIG.HEATMAP_SCALE_MIN, CONFIG.HEATMAP_SCALE_MAX)}" style="display: flex;">${CONFIG.HEATMAP_ENABLED === 'verified' ? '🔥 Heatmap (Geprüft)' : '🔥 Heatmap'}</button>
          </div>
          <span class="tp-divider" aria-hidden="true"></span>
         <div class="tp-group tp-group-deals" role="group" aria-label="Sortieren">

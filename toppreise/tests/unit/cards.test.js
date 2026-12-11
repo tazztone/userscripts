@@ -161,6 +161,12 @@ describe('Page & Card Layer - Container Defense & Heatmap', () => {
   // Blind heatmap: no fallback-specific visual remains — every heatable card
   // gets the inset wash + crisp inner rim (getInsetHeatStyle); kind only labels the badge source.
   describe('getInsetHeatStyle regular-deal signal (linear inset rim + expanding wash, no fill, no CSS border)', () => {
+    const parseInset = glow => {
+      const m = glow.match(/inset 0 0 0 ([\d.]+)px rgba\(\d+,\d+,\d+,([\d.]+)\), inset 0 0 (\d+)px (\d+)px rgba\(\d+,\d+,\d+,([\d.]+)\)/);
+      assert.ok(m, `unexpected inset glow format: ${glow}`);
+      return { rimW: +m[1], rimA: +m[2], blur: +m[3], spread: +m[4], washA: +m[5] };
+    };
+
     it('returns a multi-layer inset glow (inner rim + soft wash) for a deep drop', () => {
       const styles = getInsetHeatStyle(50);
       assert.ok(!('border' in styles));
@@ -175,36 +181,49 @@ describe('Page & Card Layer - Container Defense & Heatmap', () => {
       assert.equal(getInsetHeatStyle(NaN), null);
     });
 
-    it('scales rim width, rim opacity, wash blur, wash spread, and wash opacity linearly from 1% to 100%', () => {
-      const parseInset = glow => {
-        const m = glow.match(/inset 0 0 0 ([\d.]+)px rgba\(\d+,\d+,\d+,([\d.]+)\), inset 0 0 (\d+)px (\d+)px rgba\(\d+,\d+,\d+,([\d.]+)\)/);
-        assert.ok(m, `unexpected inset glow format: ${glow}`);
-        return { rimW: +m[1], rimA: +m[2], blur: +m[3], spread: +m[4], washA: +m[5] };
-      };
+    it('scales rim width, rim opacity, wash blur, wash spread, and wash opacity linearly across default 0%–50% scale', () => {
       const low = parseInset(getInsetHeatStyle(1).glow);
-      const mid = parseInset(getInsetHeatStyle(50).glow);
-      const max = parseInset(getInsetHeatStyle(100).glow);
+      const mid = parseInset(getInsetHeatStyle(25).glow);
+      const max = parseInset(getInsetHeatStyle(50).glow);
+      const over = parseInset(getInsetHeatStyle(80).glow);
 
       assert.ok(low.rimW < mid.rimW && mid.rimW < max.rimW);
       assert.ok(low.rimA < mid.rimA && mid.rimA < max.rimA);
       assert.ok(low.blur < mid.blur && mid.blur < max.blur);
       assert.ok(low.spread < mid.spread && mid.spread < max.spread);
       assert.ok(low.washA < mid.washA && mid.washA < max.washA);
-      // 1% deal looks nearly ordinary; 100% deal pops strongly
-      assert.ok(low.washA <= 0.05 && low.rimA <= 0.08);
-      assert.ok(max.washA >= 0.55 && max.rimA >= 0.80);
+      // 1% deal looks ordinary; 50% (default max) reaches full pop and >=50% clamps to max
+      assert.ok(low.washA <= 0.02 && low.rimA <= 0.03);
+      assert.ok(max.washA >= 0.58 && max.rimA >= 0.84);
+      assert.deepEqual(over, max);
+    });
+
+    it('respects custom Min and Max scaling bounds (e.g. 10%–40% and 0%–100%)', () => {
+      const atMin = parseInset(getInsetHeatStyle(10, 1.0, { min: 10, max: 40 }).glow);
+      const belowMin = parseInset(getInsetHeatStyle(5, 1.0, { min: 10, max: 40 }).glow);
+      const midCustom = parseInset(getInsetHeatStyle(25, 1.0, { min: 10, max: 40 }).glow);
+      const atMaxCustom = parseInset(getInsetHeatStyle(40, 1.0, { min: 10, max: 40 }).glow);
+      const full100 = parseInset(getInsetHeatStyle(100, 1.0, { min: 0, max: 100 }).glow);
+
+      // Deals <= Min drop to zero glow opacity
+      assert.equal(atMin.rimA, 0);
+      assert.equal(atMin.washA, 0);
+      assert.deepEqual(belowMin, atMin);
+      // Midpoint of 10–40 is 25% (t=0.5), Max at 40% equals full pop
+      assert.ok(midCustom.rimA > 0.35 && midCustom.rimA < 0.50);
+      assert.deepEqual(atMaxCustom, full100);
     });
 
     it('scales inset opacities proportionally with intensity multiplier', () => {
-      const full = getInsetHeatStyle(60, 1.0).glow;
-      const half = getInsetHeatStyle(60, 0.5).glow;
+      const full = getInsetHeatStyle(40, 1.0).glow;
+      const half = getInsetHeatStyle(40, 0.5).glow;
       assert.notEqual(full, half);
     });
   });
 
   describe('getBadgeHeatStyle (linear muted-neutral to vivid ruby fill + glow)', () => {
     it('returns background, border, text color, and shadow matching deal strength', () => {
-      const badge = getBadgeHeatStyle(-58);
+      const badge = getBadgeHeatStyle(-35);
       assert.ok(badge.background.startsWith('rgba('));
       assert.ok(!badge.background.includes('gradient'));
       assert.ok(badge.border.startsWith('rgba('));
@@ -218,46 +237,63 @@ describe('Page & Card Layer - Container Defense & Heatmap', () => {
       assert.equal(getBadgeHeatStyle(NaN), null);
     });
 
-    it('ramps linearly from muted neutral slate at -1% to blazing ruby with colored glow at -100%', () => {
+    it('ramps linearly from muted neutral slate at -1% to blazing ruby with colored glow at default max (-50%)', () => {
       const shallow = getBadgeHeatStyle(-1);
-      const mid = getBadgeHeatStyle(-50);
-      const deep = getBadgeHeatStyle(-100);
+      const mid = getBadgeHeatStyle(-25);
+      const deep = getBadgeHeatStyle(-50);
 
       // -1% starts near muted neutral slate [64, 72, 84] with no colored halo
-      assert.ok(shallow.background.startsWith('rgba(68,'));
+      assert.ok(shallow.background.startsWith('rgba(73,'));
       assert.ok(!shallow.shadow.includes(', 0 0 '));
       assert.notEqual(shallow.color, '#ffffff');
 
-      // -50% is vibrant coral/vermilion with a moderate colored halo
+      // -25% is midpoint (t=0.5) with a moderate colored halo
       assert.ok(mid.shadow.includes(', 0 0 '));
 
-      // -100% reaches blazing ruby [225, 22, 58], pure white text, and radiant colored halo
+      // -50% (default max) reaches blazing ruby [225, 22, 58], pure white text, and radiant colored halo
       assert.ok(deep.background.startsWith('rgba(225,22,58,'));
       assert.equal(deep.color, '#ffffff');
       assert.ok(deep.shadow.includes(', 0 0 16px rgba(251,113,133,'));
+      // Discounts beyond max clamp to the same full-pop style
+      assert.deepEqual(getBadgeHeatStyle(-90), deep);
+    });
+
+    it('respects custom Min/Max bounds on badges', () => {
+      const atMin = getBadgeHeatStyle(-15, false, 1.0, { min: 15, max: 60 });
+      const atMax = getBadgeHeatStyle(-60, false, 1.0, { min: 15, max: 60 });
+      const custom100Mid = getBadgeHeatStyle(-50, false, 1.0, { min: 0, max: 100 });
+
+      // At Min (t=0): pure muted neutral slate [64, 72, 84] with no colored glow
+      assert.ok(atMin.background.startsWith('rgba(64,72,84,'));
+      assert.ok(!atMin.shadow.includes(', 0 0 '));
+      // At Max (t=1): full blazing ruby
+      assert.ok(atMax.background.startsWith('rgba(225,22,58,'));
+      assert.equal(atMax.color, '#ffffff');
+      // On 0–100 scale, -50% is halfway rather than saturated
+      assert.notEqual(custom100Mid.background, atMax.background);
     });
 
     it('steps visibly with deal size across fill, border, and shadow', () => {
       const a = getBadgeHeatStyle(-8);
-      const b = getBadgeHeatStyle(-58);
+      const b = getBadgeHeatStyle(-40);
       assert.notEqual(a.background, b.background);
       assert.notEqual(a.border, b.border);
       assert.notEqual(a.shadow, b.shadow);
     });
 
     it('returns a paler swatch for provisional input', () => {
-      assert.notEqual(getBadgeHeatStyle(-58, true).background, getBadgeHeatStyle(-58, false).background);
+      assert.notEqual(getBadgeHeatStyle(-40, true).background, getBadgeHeatStyle(-40, false).background);
     });
 
     it('scales with intensity exactly like the card (default unchanged)', () => {
-      assert.deepEqual(getBadgeHeatStyle(-58), getBadgeHeatStyle(-58, false, 1.0));
-      assert.deepEqual(getBadgeHeatStyle(-58, true), getBadgeHeatStyle(-58, true, 1.0));
-      const full = getBadgeHeatStyle(-58, false, 1.0);
-      const faint = getBadgeHeatStyle(-58, false, 0.5);
+      assert.deepEqual(getBadgeHeatStyle(-40), getBadgeHeatStyle(-40, false, 1.0));
+      assert.deepEqual(getBadgeHeatStyle(-40, true), getBadgeHeatStyle(-40, true, 1.0));
+      const full = getBadgeHeatStyle(-40, false, 1.0);
+      const faint = getBadgeHeatStyle(-40, false, 0.5);
       assert.notEqual(full.background, faint.background);
       assert.notEqual(full.shadow, faint.shadow);
       // Provisional ratio survives intensity scaling.
-      assert.notEqual(getBadgeHeatStyle(-58, true, 0.5).background, getBadgeHeatStyle(-58, false, 0.5).background);
+      assert.notEqual(getBadgeHeatStyle(-40, true, 0.5).background, getBadgeHeatStyle(-40, false, 0.5).background);
     });
   });
 

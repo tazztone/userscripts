@@ -422,7 +422,7 @@ export function resetConfigToDefaults({ includeSecrets = false, skipRender = fal
 }
 // Re-exports: storage/schema/migrate symbols moved to siblings — every
 // existing `from './state/config.js'` / `'../state/config.js'` path keeps working.
-import { SETTING_SCHEMA, sanitizeChannels, RESET_GROUPS, effectiveAiProvider } from './config-store.js';
-export { SECRET_KEYS, _getValue, _setValue, DEFAULTS, DEFAULT_OPENROUTER_MODEL, PAGE_SCOPED_KEYS, RESET_GROUPS, SETTING_SCHEMA, sanitizeConfigValue, sanitizeChannels, effectiveAiProvider, weightText, horizonText, horizonUiToStored, horizonStoredToUi };
+import { SETTING_SCHEMA, sanitizeChannels, RESET_GROUPS, effectiveAiProvider, HEATMAP_SCALE_MIN_SPAN, normalizeHeatmapScale, heatmapTooltipText } from './config-store.js';
+export { SECRET_KEYS, _getValue, _setValue, DEFAULTS, DEFAULT_OPENROUTER_MODEL, PAGE_SCOPED_KEYS, RESET_GROUPS, SETTING_SCHEMA, sanitizeConfigValue, sanitizeChannels, effectiveAiProvider, HEATMAP_SCALE_MIN_SPAN, normalizeHeatmapScale, heatmapTooltipText, weightText, horizonText, horizonUiToStored, horizonStoredToUi };
 export { migrateLegacyDebug, migrateHideToDimDefaults, migrateFilterSplit, migrateDiscordChannels, migrateLegacyCacheLimits };
 

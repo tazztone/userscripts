@@ -3,7 +3,8 @@
  * field sync, dual control pairs. The els record replaces closure locals.
  */
 
-import { CONFIG, DEFAULTS, syncUiControl, weightText, horizonText, horizonUiToStored, horizonStoredToUi, clampMinPoints, minPointsToIndex, minPointsFromIndex, MIN_POINTS_STEPS } from '../state/config.js';
+import { CONFIG, DEFAULTS, syncUiControl, weightText, horizonText, horizonUiToStored, horizonStoredToUi, clampMinPoints, minPointsToIndex, minPointsFromIndex, MIN_POINTS_STEPS, clampIntensity01, HEATMAP_SCALE_MIN_SPAN, normalizeHeatmapScale } from '../state/config.js';
+import { getInsetHeatStyle, getBadgeHeatStyle } from '../page/cards.js';
 import { DEFAULT_LAYOUT, renderLayout, validateLayoutRecipe, getLayoutRecipeNotice, renderDiscordMarkdownPreview, layoutOverLimitSuffix } from '../features/discord-recipe.js';
 import { isDiscordWebhookUrl } from '../features/share-discord.js';
 import { countCachedPriceStats } from '../scanner/cache.js';
@@ -40,6 +41,11 @@ export function collectModalElements(shadow) {
   const alarmAutoSubmitToggle = shadow.getElementById('tp-alarm-autosubmit-toggle');
   const heatmapIntensityRange = shadow.getElementById('tp-heatmap-intensity-range');
   const heatmapIntensityVal = shadow.getElementById('tp-heatmap-intensity-val');
+  const heatmapScaleMinRange = shadow.getElementById('tp-heatmap-scale-min-range');
+  const heatmapScaleMinVal = shadow.getElementById('tp-heatmap-scale-min-val');
+  const heatmapScaleMaxRange = shadow.getElementById('tp-heatmap-scale-max-range');
+  const heatmapScaleMaxVal = shadow.getElementById('tp-heatmap-scale-max-val');
+  const heatmapScalePreview = shadow.getElementById('tp-heatmap-scale-preview');
   const bestpreiseModeToggle = shadow.getElementById('tp-bestpreise-mode-toggle');
   const bestpreiseWeightRange = shadow.getElementById('tp-bestpreise-weight-range');
   const bestpreiseWeightVal = shadow.getElementById('tp-bestpreise-weight-val');
@@ -102,7 +108,7 @@ export function collectModalElements(shadow) {
   const aboutVersion = shadow.getElementById('tp-about-version');
   const aboutHandler = shadow.getElementById('tp-about-handler');
   const aboutOpenDiagBtn = shadow.getElementById('tp-about-open-diag-btn');
-  return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, hidePriceBadgesToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
+  return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, hidePriceBadgesToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, heatmapScaleMinRange, heatmapScaleMinVal, heatmapScaleMaxRange, heatmapScaleMaxVal, heatmapScalePreview, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
 }
 
 // Built lazily (was setupUI-local): kompakt reads DEFAULT_LAYOUT, which
@@ -215,8 +221,40 @@ export function syncFieldsFromConfig(els) {
     if (els.discordLayoutInput) delete els.discordLayoutInput.dataset.tpCursorReady;
     renderLayoutPreview(els);
     updateKeywordPreview(els);
+    updateHeatmapPreview(els);
     if (els.aboutVersion) els.aboutVersion.textContent = `v${(typeof GM_info !== 'undefined' && GM_info?.script?.version) || 'dev'}`;
     if (els.aboutHandler) els.aboutHandler.textContent = (typeof GM_info !== 'undefined' && GM_info?.scriptHandler) || 'Browser';
+}
+
+export function updateHeatmapPreview(shadowOrEls) {
+  if (!shadowOrEls) return;
+  const shadow = typeof shadowOrEls.getElementById === 'function' ? shadowOrEls : shadowOrEls.shadow;
+  const preview = shadowOrEls.heatmapScalePreview ?? shadow?.getElementById('tp-heatmap-scale-preview');
+  if (!preview || typeof preview.querySelectorAll !== 'function') return;
+  const intValEl = shadowOrEls.heatmapIntensityVal ?? shadow?.getElementById('tp-heatmap-intensity-val');
+  const minValEl = shadowOrEls.heatmapScaleMinVal ?? shadow?.getElementById('tp-heatmap-scale-min-val');
+  const maxValEl = shadowOrEls.heatmapScaleMaxVal ?? shadow?.getElementById('tp-heatmap-scale-max-val');
+  const rawInt = intValEl ? parseFloat(intValEl.value) : NaN;
+  const intensity = clampIntensity01(Number.isFinite(rawInt) ? rawInt / 100 : CONFIG.HEATMAP_INTENSITY);
+  const rawMin = minValEl ? parseFloat(minValEl.value) : CONFIG.HEATMAP_SCALE_MIN;
+  const rawMax = maxValEl ? parseFloat(maxValEl.value) : CONFIG.HEATMAP_SCALE_MAX;
+  const scale = normalizeHeatmapScale(
+    Number.isFinite(rawMin) ? rawMin : CONFIG.HEATMAP_SCALE_MIN,
+    Number.isFinite(rawMax) ? rawMax : CONFIG.HEATMAP_SCALE_MAX
+  );
+  for (const item of preview.querySelectorAll('.tp-heatmap-preview-item[data-pct]')) {
+    const pct = parseFloat(item.dataset.pct);
+    const cardHeat = getInsetHeatStyle(pct, intensity, scale);
+    const badgeHeat = getBadgeHeatStyle(-pct, false, intensity, scale);
+    item.style.boxShadow = cardHeat ? cardHeat.glow : 'none';
+    const badge = item.querySelector('.tp-heatmap-preview-badge');
+    if (badge && badgeHeat) {
+      badge.style.background = badgeHeat.background;
+      badge.style.borderColor = badgeHeat.border;
+      badge.style.color = badgeHeat.color;
+      badge.style.boxShadow = badgeHeat.shadow;
+    }
+  }
 }
 
 export function updateKeywordPreview(els) {
@@ -288,7 +326,31 @@ export function bindControlPairs(els) {
     });
   }
   bindDual(els.alarmTargetRange, els.alarmTargetVal);
-  bindDual(els.heatmapIntensityRange, els.heatmapIntensityVal);
+  bindDual(els.heatmapIntensityRange, els.heatmapIntensityVal, () => updateHeatmapPreview(els));
+  bindDual(els.heatmapScaleMinRange, els.heatmapScaleMinVal, (val, meta) => {
+    if (!Number.isFinite(val)) return;
+    const min = Math.max(0, Math.min(100 - HEATMAP_SCALE_MIN_SPAN, Math.round(val)));
+    const curMax = parseInt(els.heatmapScaleMaxVal?.value, 10);
+    if (Number.isFinite(curMax) && curMax < min + HEATMAP_SCALE_MIN_SPAN) {
+      const nextMax = Math.min(100, min + HEATMAP_SCALE_MIN_SPAN);
+      if (els.heatmapScaleMaxRange) els.heatmapScaleMaxRange.value = nextMax;
+      if (els.heatmapScaleMaxVal) els.heatmapScaleMaxVal.value = nextMax;
+    }
+    if (meta?.source === 'range' && els.heatmapScaleMinVal) els.heatmapScaleMinVal.value = min;
+    updateHeatmapPreview(els);
+  });
+  bindDual(els.heatmapScaleMaxRange, els.heatmapScaleMaxVal, (val, meta) => {
+    if (!Number.isFinite(val)) return;
+    const max = Math.max(HEATMAP_SCALE_MIN_SPAN, Math.min(100, Math.round(val)));
+    const curMin = parseInt(els.heatmapScaleMinVal?.value, 10);
+    if (Number.isFinite(curMin) && curMin > max - HEATMAP_SCALE_MIN_SPAN) {
+      const nextMin = Math.max(0, max - HEATMAP_SCALE_MIN_SPAN);
+      if (els.heatmapScaleMinRange) els.heatmapScaleMinRange.value = nextMin;
+      if (els.heatmapScaleMinVal) els.heatmapScaleMinVal.value = nextMin;
+    }
+    if (meta?.source === 'range' && els.heatmapScaleMaxVal) els.heatmapScaleMaxVal.value = max;
+    updateHeatmapPreview(els);
+  });
   bindDual(els.realDealMinRange, els.realDealMinVal);
   bindDual(els.cacheMemoryRange, els.cacheMemoryVal);
   bindDual(els.cacheDiskRange, els.cacheDiskVal, () => {

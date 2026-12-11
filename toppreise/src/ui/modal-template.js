@@ -35,6 +35,26 @@ export function ensureModalSection(shadow) {
             <input type="number" id="tp-heatmap-intensity-val" min="20" max="100" step="5" value="100">
           </div>
         </div>
+        <div class="tp-settings-group">
+          <label title="Rabatt-Prozent ab dem die Heatmap-Intensität ansteigt (Deals bis zu diesem Wert bleiben unauffällig)">Heatmap-Skala Start / Min (%)</label>
+          <div class="tp-range-container tp-rose">
+            <input type="range" id="tp-heatmap-scale-min-range" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
+            <input type="number" id="tp-heatmap-scale-min-val" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
+          </div>
+          <label title="Rabatt-Prozent bei dem Karten-Glow und Badge die volle 100%-Intensität erreichen (z.B. 50%)" style="margin-top:8px;">Heatmap-Skala Maximum (%)</label>
+          <div class="tp-range-container tp-rose">
+            <input type="range" id="tp-heatmap-scale-max-range" min="5" max="100" step="5" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
+            <input type="number" id="tp-heatmap-scale-max-val" min="5" max="100" step="1" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
+          </div>
+          <div class="tp-heatmap-preview-strip" id="tp-heatmap-scale-preview" aria-label="Live-Vorschau der Heatmap-Skala">
+            <div class="tp-heatmap-preview-item" data-pct="5"><span class="tp-heatmap-preview-badge">-5%</span></div>
+            <div class="tp-heatmap-preview-item" data-pct="15"><span class="tp-heatmap-preview-badge">-15%</span></div>
+            <div class="tp-heatmap-preview-item" data-pct="30"><span class="tp-heatmap-preview-badge">-30%</span></div>
+            <div class="tp-heatmap-preview-item" data-pct="50"><span class="tp-heatmap-preview-badge">-50%</span></div>
+            <div class="tp-heatmap-preview-item" data-pct="75"><span class="tp-heatmap-preview-badge">-75%</span></div>
+          </div>
+          <span class="tp-switch-desc tp-field-hint">Deals ≤ Min bleiben unauffällig; Deals ≥ Max erreichen volle Leuchtkraft (Vorgabe: ${DEFAULTS.HEATMAP_SCALE_MIN}%–${DEFAULTS.HEATMAP_SCALE_MAX}%).</span>
+        </div>
         <div class="tp-settings-group tp-switch-container">
           <div class="tp-switch-label">
             <label title="Entfernt leere Werbeflächen und Banner oben und im Layout">Werbeplätze / Banner ausblenden</label>

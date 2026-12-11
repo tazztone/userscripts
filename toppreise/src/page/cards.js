@@ -5,7 +5,7 @@
  */
 
 import { SELECTORS } from './selectors.js';
-import { CONFIG, clampIntensity01 } from '../state/config.js';
+import { CONFIG, clampIntensity01, normalizeHeatmapScale } from '../state/config.js';
 import { extractCanonicalPrice, pctRise, priceToCents, recordRefForPrice, computeSavingsChf } from '../domain/price.js';
 import { computeDealScore, getDisplayDelta, vortiefDropPct } from '../domain/deal-score.js';
 import { getCachedPriceStats, hasUsablePriceStats, cacheTtlMsFor } from '../scanner/cache.js';
@@ -225,15 +225,23 @@ function sampleHeatStops(stops, t) {
   };
 }
 
-// 0% (or any markup) -> 0, -100% -> 1. NaN -> null.
-function heatT(diffPercent) {
-  const diff = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
-  if (isNaN(diff)) return null;
-  return Math.max(0, Math.min(1, -Math.min(0, Math.max(-100, diff)) / 100));
+function resolveScale(scale) {
+  const rawMin = scale && typeof scale === 'object' ? scale.min : CONFIG.HEATMAP_SCALE_MIN;
+  const rawMax = scale && typeof scale === 'object' ? scale.max : CONFIG.HEATMAP_SCALE_MAX;
+  return normalizeHeatmapScale(rawMin, rawMax);
 }
 
-const heatColor = (diff, intensity, stops = HEAT_STOPS) => {
-  const t = heatT(diff);
+// <= scale.min% (or any markup) -> 0, >= scale.max% -> 1. NaN -> null.
+function heatT(diffPercent, scale = null) {
+  const diff = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
+  if (isNaN(diff)) return null;
+  const pct = -Math.min(0, Math.max(-100, diff));
+  const { min, max } = resolveScale(scale);
+  return Math.max(0, Math.min(1, (pct - min) / (max - min)));
+}
+
+const heatColor = (diff, intensity, stops = HEAT_STOPS, scale = null) => {
+  const t = heatT(diff, scale);
   if (t === null) return null;
   return { t, ...sampleHeatStops(stops, t), safeInt: clampIntensity01(intensity) };
 };
@@ -241,33 +249,35 @@ const heatColor = (diff, intensity, stops = HEAT_STOPS) => {
 // Regular (verified blend) signal: strictly inset multi-layer glow (crisp inner
 // rim + expanding soft wash), no background fill, no CSS border. Inset clips at
 // the card's own edge by construction so strong deals never bleed onto neighbors.
-// All channels scale strictly linearly from t = 0 (ordinary) to t = 1 (100% pop).
+// All channels scale strictly linearly across [scale.min, scale.max] from
+// t = 0 (ordinary / zero glow) to t = 1 (full pop).
 // Non-discounts (dropPct <= 0) return null (transparent / no heat).
-export function getInsetHeatStyle(dropPct, intensity = 1.0) {
+export function getInsetHeatStyle(dropPct, intensity = 1.0, scale = null) {
   const d = typeof dropPct === 'number' ? dropPct : parseFloat(dropPct);
   if (isNaN(d) || d <= 0) return null;
-  const c = heatColor(-Math.abs(d), intensity, HEAT_STOPS);
+  const c = heatColor(-Math.abs(d), intensity, HEAT_STOPS, scale);
   if (!c) return null;
   const { acc, borderRgb, safeInt, t } = c;
   const rimWidth = (0.8 + 1.7 * t).toFixed(1);
-  const rimAlpha = (0.04 + 0.81 * t) * safeInt;
+  const rimAlpha = 0.85 * t * safeInt;
   const washBlur = Math.round(6 + 32 * t);
   const washSpread = Math.round(14 * t);
-  const washAlpha = (0.02 + 0.58 * t) * safeInt;
+  const washAlpha = 0.60 * t * safeInt;
   return {
     glow: `inset 0 0 0 ${rimWidth}px rgba(${borderRgb.join(',')},${rimAlpha.toFixed(2)}), inset 0 0 ${washBlur}px ${washSpread}px rgba(${acc.join(',')},${washAlpha.toFixed(2)})`,
     color: `rgb(${acc.join(',')})`
   };
 }
 
-// Badge intensity scales strictly linearly with deal strength %: starts as a
-// muted neutral-slate tint with restrained border/shadow at -1% (ordinary look)
-// and ramps into vivid saturated ruby fill, bright border, crisp white text,
-// and a radiant colored halo at -100%. Non-discounts (diffPercent >= 0) return null.
-export function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 1.0) {
+// Badge intensity scales strictly linearly across [scale.min, scale.max]:
+// starts as a muted neutral-slate tint with restrained border/shadow at <= min%
+// (ordinary look) and ramps into vivid saturated ruby fill, bright border,
+// crisp white text, and a radiant colored halo at >= max%.
+// Non-discounts (diffPercent >= 0) return null.
+export function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 1.0, scale = null) {
   const d = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
   if (isNaN(d) || d >= 0) return null;
-  const c = heatColor(d, intensity, BADGE_HEAT_STOPS);
+  const c = heatColor(d, intensity, BADGE_HEAT_STOPS, scale);
   if (!c) return null;
   const { acc, borderRgb, safeInt, t } = c;
   const bgAlpha = (0.80 + 0.18 * t) * (provisional ? 0.58 : 1) * safeInt;

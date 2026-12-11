@@ -4,7 +4,7 @@
  */
 
 import { showToast } from './toast.js';
-import { CONFIG, DEFAULTS, SECRET_KEYS, PAGE_SCOPED_KEYS, RESET_GROUPS, updateConfigs, resetConfigToDefaults, updateBodyClasses, clampIntensity01, clampMinPoints, sanitizeReviewKeyword, sanitizeConfigValue, _getValue, _setValue } from '../state/config.js';
+import { CONFIG, DEFAULTS, SECRET_KEYS, PAGE_SCOPED_KEYS, RESET_GROUPS, updateConfigs, resetConfigToDefaults, updateBodyClasses, clampIntensity01, clampMinPoints, normalizeHeatmapScale, sanitizeReviewKeyword, sanitizeConfigValue, _getValue, _setValue } from '../state/config.js';
 import { clearPriceStatsCache, recomputeCachedMedians, STATS_CACHE_PREFIX } from '../scanner/cache.js';
 import { clearSightings } from '../state/sightings.js';
 import { IDB_STORES, isIdbAvailable, idbClear } from '../state/idb.js';
@@ -358,6 +358,16 @@ export function wireModalActions(els) {
     updates.ALARM_AUTO_SUBMIT = els.alarmAutoSubmitToggle.checked;
     const rawHeat = parseInt(els.heatmapIntensityVal.value, 10);
     updates.HEATMAP_INTENSITY = clampIntensity01((isNaN(rawHeat) ? 100 : rawHeat) / 100);
+    if (els.heatmapScaleMinVal || els.heatmapScaleMaxVal) {
+      const rawHeatMin = els.heatmapScaleMinVal ? parseInt(els.heatmapScaleMinVal.value, 10) : CONFIG.HEATMAP_SCALE_MIN;
+      const rawHeatMax = els.heatmapScaleMaxVal ? parseInt(els.heatmapScaleMaxVal.value, 10) : CONFIG.HEATMAP_SCALE_MAX;
+      const normScale = normalizeHeatmapScale(
+        isNaN(rawHeatMin) ? DEFAULTS.HEATMAP_SCALE_MIN : rawHeatMin,
+        isNaN(rawHeatMax) ? DEFAULTS.HEATMAP_SCALE_MAX : rawHeatMax
+      );
+      updates.HEATMAP_SCALE_MIN = normScale.min;
+      updates.HEATMAP_SCALE_MAX = normScale.max;
+    }
 
     if (els.bestpreiseModeToggle) updates.BESTPREISE_MODE_ACTIVE = els.bestpreiseModeToggle.checked;
     if (els.bestpreiseWeightVal) {

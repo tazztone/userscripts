@@ -589,6 +589,25 @@ describe('FILTER_CYCLE deal discount mapping', () => {
       assert.equal(sanitizeReviewKeyword('x'.repeat(600)).length, 500);
     });
 
+    it('sanitizes and normalizes HEATMAP_SCALE_MIN and HEATMAP_SCALE_MAX within bounds and span', async () => {
+      const { normalizeHeatmapScale, heatmapTooltipText, PAGE_SCOPED_KEYS } = await import('../../src/state/config.js');
+      assert.equal(DEFAULTS.HEATMAP_SCALE_MIN, 0);
+      assert.equal(DEFAULTS.HEATMAP_SCALE_MAX, 50);
+      assert.equal(sanitizeConfigValue('HEATMAP_SCALE_MIN', -10), 0);
+      assert.equal(sanitizeConfigValue('HEATMAP_SCALE_MIN', 99), 95);
+      assert.equal(sanitizeConfigValue('HEATMAP_SCALE_MAX', 1), 5);
+      assert.equal(sanitizeConfigValue('HEATMAP_SCALE_MAX', 140), 100);
+      assert.deepEqual(normalizeHeatmapScale(10, 50), { min: 10, max: 50 });
+      assert.deepEqual(normalizeHeatmapScale(40, 40), { min: 40, max: 45 });
+      assert.deepEqual(normalizeHeatmapScale(98, 99), { min: 95, max: 100 });
+      assert.deepEqual(normalizeHeatmapScale(NaN, NaN), { min: 0, max: 50 });
+      assert.ok(heatmapTooltipText(10, 60).includes('10%–60%'));
+      assert.ok(PAGE_SCOPED_KEYS.has('HEATMAP_SCALE_MIN'));
+      assert.ok(PAGE_SCOPED_KEYS.has('HEATMAP_SCALE_MAX'));
+      assert.ok(RESET_GROUPS.display.keys.includes('HEATMAP_SCALE_MIN'));
+      assert.ok(RESET_GROUPS.display.keys.includes('HEATMAP_SCALE_MAX'));
+    });
+
     it('resolves effectiveAiProvider with Tavily backward compatibility', () => {
       assert.equal(effectiveAiProvider({ AI_SEARCH_PROVIDER: 'google', TAVILY_ENABLED: false }), 'google');
       assert.equal(effectiveAiProvider({ AI_SEARCH_PROVIDER: 'google', TAVILY_ENABLED: true }), 'tavily');

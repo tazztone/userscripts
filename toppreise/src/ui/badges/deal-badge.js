@@ -6,7 +6,7 @@
  * heatInfo, effectiveDiff} — neither half recomputes (ADR-0005 single-source rule).
  */
 
-import { CONFIG } from '../../state/config.js';
+import { CONFIG, normalizeHeatmapScale } from '../../state/config.js';
 import { getBadgeHeatStyle, getInsetHeatStyle, getCardDealerRows, extractCardDiscount, getCardProductId, getCardStats } from '../../page/cards.js';
 import { dealerLoserFor, FILTER_CAUSE_DEFS, formatDimReasons } from '../../page/card-filters.js';
 import { getCardSortableUnit } from '../../page/sort.js';
@@ -145,9 +145,10 @@ export function renderHeat(ctx) {
     : (CONFIG.HEATMAP_ENABLED === 'verified' ? (verified && heatInfo?.kind === 'blend') : false);
 
   if (isHeatEnabled && effectiveDiff !== null && !isNaN(effectiveDiff)) {
-    const heatKey = `${effectiveDiff}_${heatIntensity.toFixed(2)}`;
+    const heatScale = normalizeHeatmapScale(CONFIG.HEATMAP_SCALE_MIN, CONFIG.HEATMAP_SCALE_MAX);
+    const heatKey = `${effectiveDiff}_${heatIntensity.toFixed(2)}_${heatScale.min}_${heatScale.max}`;
     if (card.dataset.tpAppliedHeat !== heatKey) {
-      const heat = getInsetHeatStyle(heatInfo.pct, heatIntensity);
+      const heat = getInsetHeatStyle(heatInfo.pct, heatIntensity, heatScale);
       if (heat) {
         card.dataset.tpAppliedHeat = heatKey;
         card.classList.toggle('tp-heat-blend', true);
@@ -163,7 +164,7 @@ export function renderHeat(ctx) {
     // while the card body still glows.
     const heatBadgeEl = card.querySelector('.badge-dif, [class*="badge-dif"]');
     const badgeHeat = (heatBadgeEl && hasUsablePriceStats(stats))
-      ? getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY)
+      ? getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY, heatScale)
       : null;
     if (heatBadgeEl && badgeHeat) {
       heatBadgeEl.style.setProperty('background', badgeHeat.background, 'important');

@@ -6,9 +6,9 @@
 import { uiShadowRoot } from '../ui/shell.js';
 import { syncMiniToggle, paintCycleButton } from '../ui/mini-toggle.js';
 import { updateComparePreview } from '../ui/modal-ai-section.js';
-import { updateKeywordPreview } from '../ui/modal-bindings.js';
-import { weightText, horizonText, horizonStoredToUi, DEFAULTS } from './config-store.js';
-import { paintMinPoints, notifyAlarmConfig, paintCycleButtons } from './config.js';
+import { updateKeywordPreview, updateHeatmapPreview } from '../ui/modal-bindings.js';
+import { weightText, horizonText, horizonStoredToUi, heatmapTooltipText, DEFAULTS } from './config-store.js';
+import { CONFIG, paintMinPoints, notifyAlarmConfig, paintCycleButtons } from './config.js';
 import { getPageProfileType, getPageProfileLabel } from '../page/adapter.js';
 
 export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
@@ -31,6 +31,25 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
           const pct = Math.round((val ?? 1.0) * 100);
           if (range) range.value = pct;
           if (valEl) valEl.value = pct;
+          if (!opts?.silent) updateHeatmapPreview(shadow);
+          break;
+        }
+        case 'HEATMAP_SCALE_MIN': {
+          const range = shadow.getElementById('tp-heatmap-scale-min-range');
+          const valEl = shadow.getElementById('tp-heatmap-scale-min-val');
+          const num = Math.round(val ?? DEFAULTS.HEATMAP_SCALE_MIN);
+          if (range) range.value = num;
+          if (valEl) valEl.value = num;
+          if (!opts?.silent) updateHeatmapPreview(shadow);
+          break;
+        }
+        case 'HEATMAP_SCALE_MAX': {
+          const range = shadow.getElementById('tp-heatmap-scale-max-range');
+          const valEl = shadow.getElementById('tp-heatmap-scale-max-val');
+          const num = Math.round(val ?? DEFAULTS.HEATMAP_SCALE_MAX);
+          if (range) range.value = num;
+          if (valEl) valEl.value = num;
+          if (!opts?.silent) updateHeatmapPreview(shadow);
           break;
         }
         case 'MARGIN_PERCENT': {
@@ -392,7 +411,15 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
               heatBtn.setAttribute('aria-pressed', String(isActive));
               heatBtn.setAttribute('data-heatmap-state', isVerified ? 'verified' : (isActive ? 'all' : 'off'));
               heatBtn.textContent = isVerified ? '🔥 Heatmap (Geprüft)' : '🔥 Heatmap';
-              heatBtn.title = 'Deal-Intensität (Heatmap): Farbverlauf proportional zum Rabatt (Alle Deals · Nur verifizierte Deals · Aus).';
+              heatBtn.title = heatmapTooltipText(CONFIG.HEATMAP_SCALE_MIN, CONFIG.HEATMAP_SCALE_MAX);
+            }
+            break;
+          }
+          case 'HEATMAP_SCALE_MIN':
+          case 'HEATMAP_SCALE_MAX': {
+            const heatBtn = bar.querySelector('#tp-bar-heat-btn');
+            if (heatBtn) {
+              heatBtn.title = heatmapTooltipText(CONFIG.HEATMAP_SCALE_MIN, CONFIG.HEATMAP_SCALE_MAX);
             }
             break;
           }

@@ -43,6 +43,8 @@ export const SETTING_SCHEMA = {
   USE_SHIPPING_PRICE: { type: 'bool', default: true },
   HEATMAP_ENABLED: { type: 'heatmap_mode', default: true },
   HEATMAP_INTENSITY: { type: 'float', default: 1.0, min: 0.2, max: 1 },
+  HEATMAP_SCALE_MIN: { type: 'int', default: 0, min: 0, max: 95 },
+  HEATMAP_SCALE_MAX: { type: 'int', default: 50, min: 5, max: 100 },
   REAL_DEAL_MIN_DISCOUNT: { type: 'int', default: 30, min: 0, max: 90 },
   REAL_DEAL_CACHE_HOURS: { type: 'int', default: 48, min: 1, max: 336 },
   NEGATIVE_CACHE_HOURS: { type: 'float', default: 2, min: 0.25, max: 24 },
@@ -129,6 +131,8 @@ export const PAGE_SCOPED_KEYS = Object.freeze(new Set([
   'MARGIN_PERCENT',
   'HEATMAP_ENABLED',
   'HEATMAP_INTENSITY',
+  'HEATMAP_SCALE_MIN',
+  'HEATMAP_SCALE_MAX',
   'BESTPREISE_MODE_ACTIVE',
   'BESTPREISE_HIDE_UNCHECKED',
   'BESTPREISE_INCLUDE_VORTIEF',
@@ -141,7 +145,7 @@ export const PAGE_SCOPED_KEYS = Object.freeze(new Set([
 export const RESET_GROUPS = Object.freeze({
   display: {
     label: 'Ansicht',
-    keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_ENABLED', 'HIDE_ADS', 'HIDE_PRICE_BADGES', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
+    keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_SCALE_MIN', 'HEATMAP_SCALE_MAX', 'HEATMAP_ENABLED', 'HIDE_ADS', 'HIDE_PRICE_BADGES', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
   },
   review: {
     label: 'Web-Suche',
@@ -329,3 +333,24 @@ export function horizonText(days, style = 'short') {
 // 760 as the Lifetime sentinel; anything above 730 days stores 0 (Lifetime).
 export const horizonUiToStored = raw => { const n = Number.isFinite(raw) ? raw : 365; return n > 730 ? 0 : n; };
 export const horizonStoredToUi = stored => stored === 0 ? 760 : stored;
+
+export const HEATMAP_SCALE_MIN_SPAN = 5;
+export function normalizeHeatmapScale(rawMin = DEFAULTS.HEATMAP_SCALE_MIN, rawMax = DEFAULTS.HEATMAP_SCALE_MAX) {
+  const minNum = Number(rawMin);
+  const maxNum = Number(rawMax);
+  let min = Number.isFinite(minNum) ? Math.max(0, Math.min(95, Math.round(minNum))) : DEFAULTS.HEATMAP_SCALE_MIN;
+  let max = Number.isFinite(maxNum) ? Math.max(HEATMAP_SCALE_MIN_SPAN, Math.min(100, Math.round(maxNum))) : DEFAULTS.HEATMAP_SCALE_MAX;
+  if (max < min + HEATMAP_SCALE_MIN_SPAN) {
+    if (min + HEATMAP_SCALE_MIN_SPAN <= 100) {
+      max = min + HEATMAP_SCALE_MIN_SPAN;
+    } else {
+      max = 100;
+      min = 100 - HEATMAP_SCALE_MIN_SPAN;
+    }
+  }
+  return { min, max };
+}
+export function heatmapTooltipText(rawMin = DEFAULTS.HEATMAP_SCALE_MIN, rawMax = DEFAULTS.HEATMAP_SCALE_MAX) {
+  const { min, max } = normalizeHeatmapScale(rawMin, rawMax);
+  return `Deal-Intensität (Heatmap, Skala ${min}%–${max}%): Farb- & Intensitätsverlauf proportional zum Rabatt (Alle Deals · Nur verifizierte Deals · Aus).`;
+}

@@ -536,11 +536,13 @@ describe('Verdict badges F-03 & F-04', () => {
     }
   });
 
-  it('renderHeat scales verified badge fill, border, text color, and glow shadow with deal strength', async () => {
+  it('renderHeat scales verified badge fill, border, text color, and glow shadow with deal strength and custom Min/Max', async () => {
     const { renderHeat } = await import('../../src/ui/badges/deal-badge.js');
     const { CONFIG } = await import('../../src/state/config.js');
     const prevHeat = CONFIG.HEATMAP_ENABLED;
     const prevInt = CONFIG.HEATMAP_INTENSITY;
+    const prevMin = CONFIG.HEATMAP_SCALE_MIN;
+    const prevMax = CONFIG.HEATMAP_SCALE_MAX;
     const createStyle = () => {
       const props = {};
       return {
@@ -572,6 +574,8 @@ describe('Verdict badges F-03 & F-04', () => {
     try {
       CONFIG.HEATMAP_ENABLED = true;
       CONFIG.HEATMAP_INTENSITY = 1.0;
+      CONFIG.HEATMAP_SCALE_MIN = 0;
+      CONFIG.HEATMAP_SCALE_MAX = 50;
       const verifiedStats = { tiefstpreis: 100, medianPrice: 200 };
       const low = createMockCardWithBadge();
       const high = createMockCardWithBadge();
@@ -581,8 +585,8 @@ describe('Verdict badges F-03 & F-04', () => {
         heatInfo: { pct: 1, kind: 'blend' }, effectiveDiff: -1, dealData: { weightedDiff: 1 }
       });
       renderHeat({
-        card: high.card, pid: 'high-100', stats: verifiedStats,
-        heatInfo: { pct: 100, kind: 'blend' }, effectiveDiff: -100, dealData: { weightedDiff: 100 }
+        card: high.card, pid: 'high-50', stats: verifiedStats,
+        heatInfo: { pct: 50, kind: 'blend' }, effectiveDiff: -50, dealData: { weightedDiff: 50 }
       });
 
       assert.notEqual(low.badge.style.props['box-shadow'], high.badge.style.props['box-shadow']);
@@ -591,11 +595,21 @@ describe('Verdict badges F-03 & F-04', () => {
       assert.equal(high.badge.style.props.color, '#ffffff');
       assert.notEqual(low.badge.style.props.color, '#ffffff');
 
+      // Changing HEATMAP_SCALE_MAX to 100 invalidates heatKey and repaints the -50% card to midpoint
+      const prevGlowAt50Max = high.card.style.props['--tp-heat-glow'];
+      CONFIG.HEATMAP_SCALE_MAX = 100;
+      renderHeat({
+        card: high.card, pid: 'high-50', stats: verifiedStats,
+        heatInfo: { pct: 50, kind: 'blend' }, effectiveDiff: -50, dealData: { weightedDiff: 50 }
+      });
+      assert.notEqual(high.card.style.props['--tp-heat-glow'], prevGlowAt50Max);
+      assert.notEqual(high.badge.style.props.color, '#ffffff');
+
       // Disabling heatmap strips all four inline properties cleanly
       CONFIG.HEATMAP_ENABLED = false;
       renderHeat({
-        card: high.card, pid: 'high-100', stats: verifiedStats,
-        heatInfo: { pct: 100, kind: 'blend' }, effectiveDiff: -100, dealData: { weightedDiff: 100 }
+        card: high.card, pid: 'high-50', stats: verifiedStats,
+        heatInfo: { pct: 50, kind: 'blend' }, effectiveDiff: -50, dealData: { weightedDiff: 50 }
       });
       assert.equal(high.badge.style.props.background, undefined);
       assert.equal(high.badge.style.props['border-color'], undefined);
@@ -604,6 +618,8 @@ describe('Verdict badges F-03 & F-04', () => {
     } finally {
       CONFIG.HEATMAP_ENABLED = prevHeat;
       CONFIG.HEATMAP_INTENSITY = prevInt;
+      CONFIG.HEATMAP_SCALE_MIN = prevMin;
+      CONFIG.HEATMAP_SCALE_MAX = prevMax;
     }
   });
 });

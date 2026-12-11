@@ -241,6 +241,35 @@ export const SHADOW_MODAL_STYLES = `
     color: var(--tp-dim);
     font-size: 11px;
   }
+  .tp-heatmap-preview-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .tp-heatmap-preview-item {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 4px;
+    border-radius: var(--tp-r-sm);
+    background: var(--tp-bg-sub);
+    border: 1px solid var(--tp-line-soft);
+    transition: box-shadow 0.15s ease;
+  }
+  .tp-heatmap-preview-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .tp-profile-indicator-group { margin-top: -4px; margin-bottom: 4px; }
   .tp-profile-pill {
     display: inline-flex;
