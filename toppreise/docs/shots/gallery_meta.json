@@ -170,22 +170,22 @@
       [
         1,
         null,
-        "🖥️ Ansicht (Dimmung, Heatmap-Farben, Transparenz & Layout)"
+        "🖥️ Ansicht (Dimmung, Heatmap-Farben, Banner, Sparklines & Keepa)"
       ],
       [
         2,
         null,
-        "🌐 Web-Suche (1-Klick Google-Testberichte & optionaler KI-Modus)"
+        "💎 Deals & Sortieren (Tiefstpreis-Rangfolge & Berechnungsparameter)"
       ],
       [
         3,
         null,
-        "💎 Sortieren (Tiefstpreis-Rangfolge, Gewichtung Rekord vs. Median)"
+        "🧹 Filtern (Seitentyp-Profile & Preis-Toleranz)"
       ],
       [
         4,
         null,
-        "🧹 Filtern (Negativfilter, Min-Rabatt Stepper & Händlerzeilen-Filter)"
+        "🌐 Web-Suche (1-Klick Google, OpenRouter/Tavily KI & Batch)"
       ],
       [
         5,
@@ -202,12 +202,17 @@
       [
         1,
         null,
-        "💬 Discord Share (Webhook, Deal-Sharing & anpassbare Layout-Tokens)"
+        "💬 Discord Share (Webhooks, Embeds & Layout-Baukasten)"
       ],
       [
         2,
         null,
-        "💾 Daten & Cache (Händler-Autofetch, TTL-Speicher & Backup-Export)"
+        "💾 Daten & Cache (TTL-Speicher, Backup-Export & Gefahrenzone)"
+      ],
+      [
+        3,
+        null,
+        "ℹ️ Über & Hilfe (Version, Repo-Links & Diagnose-Log)"
       ]
     ]
   },

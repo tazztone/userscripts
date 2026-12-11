@@ -936,6 +936,11 @@ def setup_settings_core(page, pids):
     dlg_loc = page.locator(dlg)
     dlg_box = dlg_loc.bounding_box()
     clip = union([dlg_box], pad=56)
+    vp = page.viewport_size
+    need_h = math.ceil(clip["y"] + clip["height"])
+    if vp and need_h > vp["height"]:
+        page.set_viewport_size({"width": vp["width"], "height": need_h})
+        page.wait_for_timeout(100)
     raw_bytes = page.screenshot(clip=clip)
     origin = {"x": clip["x"], "y": clip["y"]}
 
@@ -989,6 +994,11 @@ def setup_settings_advanced(page, pids):
     dlg_loc = page.locator(dlg)
     dlg_box = dlg_loc.bounding_box()
     clip = union([dlg_box], pad=56)
+    vp = page.viewport_size
+    need_h = math.ceil(clip["y"] + clip["height"])
+    if vp and need_h > vp["height"]:
+        page.set_viewport_size({"width": vp["width"], "height": need_h})
+        page.wait_for_timeout(100)
     raw_bytes = page.screenshot(clip=clip)
     origin = {"x": clip["x"], "y": clip["y"]}
 
