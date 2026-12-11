@@ -51,6 +51,7 @@ def test_review_toggle_removes_buttons(page: Page):
 
 def test_review_custom_keyword_persists(page: Page, userscript_content):
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
     page.fill('#tp-root >> #tp-review-keyword-input', 'Erfahrungen')
     page.click('#tp-root >> #tp-btn-save')
     page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
@@ -70,6 +71,7 @@ def test_review_custom_keyword_persists(page: Page, userscript_content):
 
 def test_review_empty_keyword_falls_back_to_default(page: Page):
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
     page.fill('#tp-root >> #tp-review-keyword-input', '')
     page.click('#tp-root >> #tp-btn-save')
     page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
@@ -135,6 +137,7 @@ def test_review_price_token_expands_when_verified(page: Page):
     """{preis} expands to the verified card price (CHF) in the search query."""
     seed_verified_deal(page)  # pid 797571, mock card price CHF 1800.00
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
     page.fill('#tp-root >> #tp-review-keyword-input', 'Preiseinschätzung {preis}')
     page.click('#tp-root >> #tp-btn-save')
     page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
@@ -145,6 +148,7 @@ def test_review_price_token_expands_when_verified(page: Page):
 def test_review_price_token_dropped_when_unverified(page: Page):
     """Without verified history the token is dropped — no literal, no price."""
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
     page.fill('#tp-root >> #tp-review-keyword-input', 'Preiseinschätzung {preis}')
     page.click('#tp-root >> #tp-btn-save')
     page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
@@ -157,6 +161,7 @@ def test_review_price_token_dropped_when_unverified(page: Page):
 def test_review_keyword_reset_to_default(page: Page):
     """The ↺ Standard button resets the keyword input and preview back to default."""
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
     input_el = page.locator('#tp-root >> #tp-review-keyword-input')
     preview_el = page.locator('#tp-root >> #tp-review-keyword-preview')
 
@@ -172,6 +177,7 @@ def test_review_keyword_reset_to_default(page: Page):
 def test_review_keyword_live_preview(page: Page):
     """Live preview reacts immediately to input, showing/hiding no-price variant."""
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
     preview_price = page.locator('#tp-root >> #tp-review-keyword-preview')
     preview_noprice = page.locator('#tp-root >> #tp-review-keyword-preview-noprice')
     noprice_row = page.locator('#tp-root >> #tp-review-keyword-preview-noprice-row')

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.634
+// @version      2.18.635
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -4811,9 +4811,9 @@ const SHADOW_MODAL_STYLES = `
   dialog:not([open]) { display: none; }
   dialog#tp-settings-dialog {
     box-sizing: border-box;
-    width: 92%;
-    max-width: 520px;
-    max-height: 85vh;
+    width: 94%;
+    max-width: 580px;
+    max-height: 86vh;
     background: var(--tp-glass-hi);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
@@ -4821,7 +4821,7 @@ const SHADOW_MODAL_STYLES = `
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
     border-radius: 16px;
     color: var(--tp-txt);
-    padding: 24px;
+    padding: 18px 20px 16px;
     margin: auto;
     display: flex;
     flex-direction: column;
@@ -4829,40 +4829,96 @@ const SHADOW_MODAL_STYLES = `
   }
   dialog#tp-settings-dialog:not([open]) { display: none; }
   dialog#tp-settings-dialog::backdrop { background: var(--tp-backdrop); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  .tp-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-shrink: 0; }
-  dialog#tp-settings-dialog h3 { margin: 0; font-size: 18px; font-weight: 700; background: linear-gradient(to right, var(--tp-acc-txt), var(--tp-acc-deep)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; flex-shrink: 0; }
+  .tp-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-shrink: 0; }
+  .tp-modal-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  dialog#tp-settings-dialog h3 { margin: 0; font-size: 17px; font-weight: 700; background: linear-gradient(to right, var(--tp-acc-txt), var(--tp-acc-deep)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; min-width: 0; }
+  .tp-modal-close-x {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--tp-mut);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--tp-r-sm);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .tp-modal-close-x:hover { background: var(--tp-tint-hover); color: var(--tp-txt); }
+  .tp-modal-close-x:focus-visible { outline: 2px solid var(--tp-focus); outline-offset: 2px; }
   .tp-btn-compact { padding: 4px 10px; min-height: 28px; font-size: var(--tp-fs-sm); white-space: nowrap; }
+  .tp-modal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--tp-divider);
+    flex-shrink: 0;
+  }
+  .tp-nav-pill {
+    background: var(--tp-bg-sub);
+    border: 1px solid var(--tp-line-soft);
+    color: var(--tp-mut);
+    border-radius: 999px;
+    padding: 3px 7px;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-family: inherit;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .tp-nav-pill:hover { background: var(--tp-tint-hover); color: var(--tp-txt); }
+  .tp-nav-pill.tp-nav-active { background: var(--tp-acc-soft); border-color: var(--tp-acc-line); color: var(--tp-acc-txt); }
+  .tp-nav-pill:focus-visible { outline: 2px solid var(--tp-focus); outline-offset: 1px; }
   #tp-settings-sections {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-right: 4px;
   }
-  .tp-settings-group { margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
-  .tp-settings-group label { font-size: 13px; font-weight: 600; color: var(--tp-mut); }
-  #tp-section-unified-suite { display: flex; flex-direction: column; gap: 12px; }
+  .tp-settings-group { margin-bottom: 10px; display: flex; flex-direction: column; gap: 5px; }
+  .tp-settings-group:last-child { margin-bottom: 0; }
+  .tp-settings-group > label, .tp-switch-label > label { font-size: 12.5px; font-weight: 600; color: var(--tp-txt); line-height: 1.3; }
+  #tp-section-unified-suite { display: flex; flex-direction: column; gap: 10px; }
   #tp-section-unified-suite label[title], #tp-section-unified-suite button[title] { cursor: help; }
   .tp-glossary-term {
     text-decoration: underline dotted var(--tp-mut) !important;
     text-underline-offset: 3px !important;
     cursor: help !important;
   }
-  .tp-section-card { background: var(--tp-card); border: 1px solid var(--tp-line-soft); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .tp-section-card { background: var(--tp-card); border: 1px solid var(--tp-line-soft); border-radius: 12px; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
   .tp-section-card.tp-flash { border-color: var(--tp-blue-soft); box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.45); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
-  .tp-section-card .tp-settings-group { margin-bottom: 8px; }
-  .tp-section-header { background:none; border:none; padding:6px 8px; min-height:32px; margin:-2px -6px; width:calc(100% + 12px); display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; font-size:13px; font-weight:700; letter-spacing:0.5px; text-transform:uppercase; color:var(--tp-txt); font-family:inherit; border-radius:8px; transition:background 0.15s ease; }
+  .tp-section-card .tp-settings-group { margin-bottom: 4px; }
+  .tp-section-card .tp-settings-group:last-child { margin-bottom: 0; }
+  .tp-section-head-bar { display: flex; align-items: center; gap: 6px; margin: -2px -6px; }
+  .tp-section-header { background:none; border:none; padding:6px 8px; min-height:32px; flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; font-size:12.5px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:var(--tp-txt); font-family:inherit; border-radius:8px; transition:background 0.15s ease; }
   .tp-section-header:hover { background: var(--tp-tint); }
   .tp-section-header:focus-visible { outline:2px solid var(--tp-focus); outline-offset:2px; border-radius:6px; }
   .tp-section-header .tp-chevron { color: var(--tp-mut); font-size: 14px; }
   .tp-section-header .tp-chevron::after { content:"▾"; display:inline-block; transition:transform .15s ease; }
   section.tp-collapsed .tp-section-header .tp-chevron::after { transform:rotate(-90deg); }
   section.tp-collapsed .tp-section-body { display:none; }
-  .tp-section-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--tp-divider); }
-  details.tp-subsection { background: var(--tp-bg-sub); border: 1px solid var(--tp-line-soft); border-radius: 10px; padding: 0 12px; margin: 2px 0; }
+  .tp-section-body { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--tp-divider); }
+  .tp-subcard { background: var(--tp-bg-sub); border: 1px solid var(--tp-divider); border-radius: 9px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .tp-subcard-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.45px; color: var(--tp-mut); }
+  .tp-toggle-list { display: flex; flex-direction: column; background: var(--tp-bg-sub); border: 1px solid var(--tp-divider); border-radius: 9px; padding: 2px 12px; }
+  .tp-toggle-list > .tp-switch-container { margin-bottom: 0 !important; padding: 8px 0; border-top: 1px solid var(--tp-divider); }
+  .tp-toggle-list > .tp-switch-container:first-child { border-top: none; }
+  .tp-field-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+  .tp-field-grid-2 > .tp-settings-group { margin-bottom: 0 !important; }
+  @media (max-width: 460px) { .tp-field-grid-2 { grid-template-columns: 1fr; } }
+  .tp-info-callout { font-size: 11.5px; line-height: 1.45; color: var(--tp-mut); background: var(--tp-bg-sub); border-left: 3px solid var(--tp-acc-line); border-radius: 0 7px 7px 0; padding: 7px 10px; }
+  details.tp-subsection { background: var(--tp-bg-sub); border: 1px solid var(--tp-line-soft); border-radius: 10px; padding: 0 12px; margin: 0; }
   details.tp-subsection[open] { background: var(--tp-card-open); }
   details.tp-subsection.tp-subsection-danger { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.03); }
   summary.tp-subsection-header { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; min-height: 28px; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--tp-txt); user-select: none; }
@@ -4871,7 +4927,7 @@ const SHADOW_MODAL_STYLES = `
   summary.tp-subsection-header:focus-visible { outline: 2px solid var(--tp-focus); outline-offset: 2px; border-radius: 6px; }
   summary.tp-subsection-header::after { content: "▸"; color: var(--tp-mut); font-size: 13px; flex-shrink: 0; }
   details.tp-subsection[open] > summary.tp-subsection-header::after { content: "▾"; }
-  details.tp-subsection[open] > .tp-subsection-body { padding: 8px 0 10px; border-top: 1px solid var(--tp-divider); display: flex; flex-direction: column; gap: 8px; }
+  details.tp-subsection[open] > .tp-subsection-body { padding: 10px 0 12px; border-top: 1px solid var(--tp-divider); display: flex; flex-direction: column; gap: 10px; }
   .tp-about-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: var(--tp-bg-sub); border: 1px solid var(--tp-line-soft); border-radius: 10px; }
   .tp-about-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .tp-about-name { font-size: 14px; font-weight: 700; color: var(--tp-txt); }
@@ -4899,7 +4955,16 @@ const SHADOW_MODAL_STYLES = `
   .tp-discord-extra-collapsed { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .tp-discord-remove-channel-btn { min-width: 32px; min-height: 32px; padding: 4px 8px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
   #tp-discord-extra-channels { display: flex; flex-direction: column; gap: 8px; }
-  #tp-discord-layout-preview { white-space: pre-wrap !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
+  #tp-discord-webhook-collapsed,
+  #tp-openrouter-api-key-collapsed,
+  #tp-tavily-api-key-collapsed { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .tp-discord-preset-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .tp-discord-preset-btns { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .tp-discord-preset-btns .tp-btn { padding: 4px 10px; min-height: 26px; font-size: var(--tp-fs-sm); }
+  #tp-discord-layout-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+  #tp-discord-layout-chips .tp-btn { padding: 3px 8px; min-height: 24px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #tp-discord-layout-preview { background: #2b2d31; color: #dbdee1; border-radius: 8px; padding: 10px 12px; font-family: inherit; font-size: 12.5px; line-height: 1.4; margin: 4px 0 2px; white-space: pre-wrap !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
+  .tp-discord-layout-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   #tp-discord-layout-preview .tp-md-lg { font-size: 16px !important; font-weight: 800 !important; }
   #tp-discord-layout-preview .tp-md-md { font-size: 14px !important; font-weight: 800 !important; }
   #tp-discord-layout-preview .tp-md-sm { font-size: 12px !important; font-weight: 700 !important; }
@@ -5037,7 +5102,7 @@ const SHADOW_MODAL_STYLES = `
     vertical-align: middle;
   }
   #tp-import-config-file { display: none; }
-  .tp-cache-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+  .tp-cache-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; margin-top: 0; }
   .tp-cache-row #tp-cache-stats-label { font-size: var(--tp-fs-md); opacity: 0.85; }
   .tp-cache-row #tp-cache-clear-btn { padding: 5px 12px; min-height: 28px; font-size: var(--tp-fs-md); }
   .tp-segmented-control {
@@ -5092,10 +5157,10 @@ const SHADOW_MODAL_STYLES = `
     font: inherit;
     font-size: var(--tp-fs-md);
   }
-  .tp-switch-container { display: flex; align-items: center; justify-content: space-between; }
-  .tp-switch-label { display: flex; flex-direction: column; gap: 2px; }
-  .tp-switch-desc { font-size: var(--tp-fs-sm); color: var(--tp-dim); }
-  .tp-switch { position: relative; display: inline-block; width: 44px; height: 24px; }
+  .tp-switch-container { display: flex; flex-direction: row !important; align-items: center; justify-content: space-between; gap: 14px; }
+  .tp-switch-label { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+  .tp-switch-desc { font-size: var(--tp-fs-sm); color: var(--tp-mut); line-height: 1.38; }
+  .tp-switch { position: relative; display: inline-block; width: 42px; height: 24px; flex-shrink: 0; }
   .tp-switch input { opacity: 0; width: 0; height: 0; }
   .tp-slider {
     position: absolute;
@@ -5121,13 +5186,14 @@ const SHADOW_MODAL_STYLES = `
   .tp-switch.tp-blue input:checked + .tp-slider { background-color: var(--tp-blue); }
   .tp-switch.tp-rose input:checked + .tp-slider { background-color: var(--tp-rose); }
   .tp-switch.tp-purple input:checked + .tp-slider { background-color: var(--tp-acc2); }
-  .tp-switch input:checked + .tp-slider:before { transform: translateX(20px); background-color: #fff; }
+  .tp-switch input:checked + .tp-slider:before { transform: translateX(18px); background-color: #fff; }
   .tp-modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 10px;
-    margin-top: 20px;
-    padding-top: 16px;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 12px;
     border-top: 1px solid var(--tp-divider);
     flex-shrink: 0;
   }
@@ -22355,11 +22421,24 @@ const SHADOW_MODAL_STYLES = `
         <dialog id="tp-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="tp-settings-title">
           <div class="tp-modal-header">
             <h3 id="tp-settings-title">Toppreise Suite Einstellungen</h3>
-            <button type="button" id="tp-btn-collapse-all" class="tp-btn tp-btn-secondary tp-btn-compact" aria-label="Alle Bereiche ein- oder ausklappen">Alle einklappen</button>
+            <div class="tp-modal-header-actions">
+              <button type="button" id="tp-btn-collapse-all" class="tp-btn tp-btn-secondary tp-btn-compact" aria-label="Alle Bereiche ein- oder ausklappen">Alle einklappen</button>
+              <button type="button" id="tp-btn-close-x" class="tp-modal-close-x" title="Schliessen" aria-label="Einstellungen schliessen">✕</button>
+            </div>
           </div>
+          <nav id="tp-modal-nav" class="tp-modal-nav" aria-label="Bereiche">
+            <button type="button" class="tp-nav-pill tp-nav-active" data-nav-target="tp-section-display">🖥️ Ansicht</button>
+            <button type="button" class="tp-nav-pill" data-nav-target="tp-section-deals">💎 Deals</button>
+            <button type="button" class="tp-nav-pill" data-nav-target="tp-section-filter">🧹 Filtern</button>
+            <button type="button" class="tp-nav-pill" data-nav-target="tp-section-review">🌐 Suche</button>
+            <button type="button" class="tp-nav-pill" data-nav-target="tp-section-alarm">🔔 Alarm</button>
+            <button type="button" class="tp-nav-pill" data-nav-target="tp-section-discord">💬 Discord</button>
+            <button type="button" class="tp-nav-pill" data-nav-target="tp-section-data">💾 Daten</button>
+            <button type="button" class="tp-nav-pill" data-nav-target="tp-section-about">ℹ️ Über</button>
+          </nav>
           <div id="tp-settings-sections"></div>
           <div class="tp-modal-actions">
-            <button type="button" class="tp-btn tp-btn-secondary" id="tp-btn-reset-defaults" title="Setzt alle Einstellungen auf die Standardwerte zurück">Einstellungen auf Standardwerte zurücksetzen</button>
+            <button type="button" class="tp-btn tp-btn-secondary" id="tp-btn-reset-defaults" title="Setzt alle Einstellungen auf die Standardwerte zurück">↺ Standardwerte</button>
             <button type="button" class="tp-btn tp-btn-secondary" id="tp-btn-close">Abbrechen</button>
             <button type="button" class="tp-btn tp-btn-primary" id="tp-btn-save">Speichern</button>
           </div>
@@ -22379,99 +22458,104 @@ const SHADOW_MODAL_STYLES = `
   function renderDiscordSection() {
     return `
         <section id="tp-section-discord" class="tp-section-card tp-section-discord">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-discord-body" data-collapse="tp-section-discord"><span class="tp-section-title">💬 Discord Share</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-discord-body">
-          <div class="tp-group-head-row">
-            <span>Kanäle &amp; Webhooks</span>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-discord-body" data-collapse="tp-section-discord"><span class="tp-section-title">💬 Discord Share</span><span class="tp-chevron" aria-hidden="true"></span></button>
             <button type="button" class="tp-btn-group-reset" data-reset-group="discord" title="Discord-Optionen auf Standard zurücksetzen" aria-label="Discord-Optionen auf Standard zurücksetzen">↺</button>
           </div>
-          <div class="tp-settings-group">
-            <label title="Webhooks deiner Discord-Kanäle (Kanal-Einstellungen → Integrationen → Webhook). Nur lokal gespeichert, nie exportiert.">📤 Discord Kanäle &amp; Webhooks (Deals-Share)</label>
-            <div id="tp-discord-channels-list" class="tp-discord-channels-list">
-              <div class="tp-discord-channel-card" data-channel-id="default">
-                <div class="tp-discord-channel-header">
-                  <input type="text" id="tp-discord-primary-name" class="tp-field-dark tp-discord-channel-name" value="Standard" placeholder="Kanalname (z.B. Standard)" title="Name des Discord-Kanals">
+          <div class="tp-section-body" id="tp-section-discord-body">
+            <div class="tp-settings-group">
+              <label title="Webhooks deiner Discord-Kanäle (Kanal-Einstellungen → Integrationen → Webhook). Nur lokal gespeichert, nie exportiert.">Kanäle &amp; Webhooks (Deals-Share)</label>
+              <div id="tp-discord-channels-list" class="tp-discord-channels-list">
+                <div class="tp-discord-channel-card" data-channel-id="default">
+                  <div class="tp-discord-channel-header">
+                    <input type="text" id="tp-discord-primary-name" class="tp-field-dark tp-discord-channel-name" value="Standard" placeholder="Kanalname (z.B. Standard)" title="Name des Discord-Kanals">
+                  </div>
+                  <div id="tp-discord-webhook-collapsed">
+                    <span id="tp-discord-webhook-status" class="tp-switch-desc"></span>
+                    <button type="button" id="tp-discord-webhook-reveal" class="tp-btn tp-btn-secondary tp-btn-compact" aria-expanded="false" aria-controls="tp-discord-webhook-editor">🔑 Webhook ersetzen / entfernen</button>
+                  </div>
+                  <div id="tp-discord-webhook-editor" style="display: none;">
+                    <input type="password" id="tp-discord-webhook-input" class="tp-field-dark" placeholder="https://discord.com/api/webhooks/…" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
+                    <span class="tp-switch-desc tp-field-hint">Ermöglicht den 📤-Button auf verifizierten Tiefstpreis-Karten. Leer = Webhook entfernen.</span>
+                  </div>
                 </div>
-                <div id="tp-discord-webhook-collapsed">
-                  <span id="tp-discord-webhook-status" class="tp-switch-desc"></span>
-                  <button type="button" id="tp-discord-webhook-reveal" class="tp-btn tp-btn-secondary" aria-expanded="false" aria-controls="tp-discord-webhook-editor">🔑 Webhook ersetzen / entfernen</button>
-                </div>
-                <div id="tp-discord-webhook-editor" style="display: none;">
-                  <input type="password" id="tp-discord-webhook-input" class="tp-field-dark" placeholder="https://discord.com/api/webhooks/…" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
-                  <span class="tp-switch-desc tp-field-hint">Ermöglicht den 📤-Button auf verifizierten Tiefstpreis-Karten. Leer = Webhook entfernen.</span>
+                <div id="tp-discord-extra-channels"></div>
+              </div>
+              <button type="button" id="tp-discord-add-channel-btn" class="tp-btn tp-btn-secondary" style="margin-top: 6px;">➕ Weiteren Kanal hinzufügen</button>
+            </div>
+            <details class="tp-subsection" data-sub="discord-embeds">
+              <summary class="tp-subsection-header">🖼️ Embed- &amp; Foren-Optionen</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-toggle-list">
+                  <div class="tp-settings-group tp-switch-container">
+                    <div class="tp-switch-label">
+                      <label title="Unterdrückt die automatische Händler-Link-Vorschau (Embed) unter Discord-Posts.">Händler-Link Embed</label>
+                      <span class="tp-switch-desc">AUS = keine Händler-Vorschau</span>
+                    </div>
+                    <label class="tp-switch tp-purple">
+                      <input type="checkbox" id="tp-discord-dealer-embed-toggle">
+                      <span class="tp-slider"></span>
+                    </label>
+                  </div>
+                  <div class="tp-settings-group tp-switch-container">
+                    <div class="tp-switch-label">
+                      <label title="Unterdrückt die automatische Produkt-Link-Vorschau (Embed) unter Discord-Posts. Das Preisverlauf-Bild wird weiterhin angehängt.">Toppreise-Link Embed</label>
+                      <span class="tp-switch-desc">AUS = keine Produkt-Vorschau (Bild bleibt)</span>
+                    </div>
+                    <label class="tp-switch tp-purple">
+                      <input type="checkbox" id="tp-discord-product-embed-toggle">
+                      <span class="tp-slider"></span>
+                    </label>
+                  </div>
+                  <div class="tp-settings-group tp-switch-container">
+                    <div class="tp-switch-label">
+                      <label title="Zeigt den Deal-Titel auch im Body von Forenposts (sonst nur als Thread-Titel).">Titel im Foren-Body</label>
+                      <span class="tp-switch-desc">AN = Titel auch im Foren-Body</span>
+                    </div>
+                    <label class="tp-switch tp-purple">
+                      <input type="checkbox" id="tp-discord-forum-title-toggle">
+                      <span class="tp-slider"></span>
+                    </label>
+                  </div>
                 </div>
               </div>
-              <div id="tp-discord-extra-channels"></div>
-            </div>
-            <button type="button" id="tp-discord-add-channel-btn" class="tp-btn tp-btn-secondary" style="margin-top: 6px;">➕ Weiteren Kanal hinzufügen</button>
+            </details>
+            <details class="tp-subsection" data-sub="discord-layout">
+              <summary class="tp-subsection-header">🧩 Nachrichten-Layout (Baukasten)</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-settings-group">
+                  <div class="tp-discord-preset-row">
+                    <div class="tp-discord-preset-btns">
+                      <span class="tp-switch-desc">Vorlagen:</span>
+                      <button type="button" id="tp-discord-layout-preset-kompakt" class="tp-btn tp-btn-secondary" title="Layout: kompakt einsetzen">Kompakt</button>
+                      <button type="button" id="tp-discord-layout-preset-ausfuehrlich" class="tp-btn tp-btn-secondary" title="Layout: ausführlich einsetzen">Ausführlich</button>
+                      <button type="button" id="tp-discord-layout-preset-minimal" class="tp-btn tp-btn-secondary" title="Layout: minimal einsetzen">Minimal</button>
+                    </div>
+                    <button type="button" id="tp-discord-layout-reset" class="tp-btn tp-btn-secondary tp-btn-compact" title="Layout auf Standard zurücksetzen">↺ Zurücksetzen</button>
+                  </div>
+                  <div id="tp-discord-layout-chips">
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{title}">Titel {title}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{price}">Preis {price}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{dealer}">Händler {dealer}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{offers}">Angebote {offers}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{prevlow}">Bisher {prevlow}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{median}">Ø-Preis {median}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{ai}">KI-Fazit {ai}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{rating}">Bewertung {rating}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{comment}">Kommentar {comment}</button>
+                    <button type="button" class="tp-btn tp-btn-secondary" data-token="{link}">Link {link}</button>
+                  </div>
+                  <textarea id="tp-discord-layout-input" class="tp-field-dark" rows="6" style="font-family:monospace" spellcheck="false"></textarea>
+                  <span class="tp-switch-desc">Je Zeile ein Baustein. Grösse via <code>#</code> / <code>##</code> / <code>-#</code> am Zeilenanfang. <code>·</code> / <code>+</code> blenden leere Nachbarn aus. Preischarts werden als Bild angehängt.</span>
+                  <pre id="tp-discord-layout-preview"></pre>
+                  <div class="tp-discord-layout-meta">
+                    <span id="tp-discord-layout-count" class="tp-switch-desc"></span>
+                    <span id="tp-discord-layout-error" class="tp-switch-desc"></span>
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
-          <details class="tp-subsection" data-sub="discord-embeds">
-            <summary class="tp-subsection-header">🖼️ Embed- &amp; Foren-Optionen</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Unterdrückt die automatische Händler-Link-Vorschau (Embed) unter Discord-Posts.">Händler-Link Embed</label>
-              <span class="tp-switch-desc">AUS = keine Händler-Vorschau</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-discord-dealer-embed-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Unterdrückt die automatische Produkt-Link-Vorschau (Embed) unter Discord-Posts. Das Preisverlauf-Bild wird weiterhin angehängt.">Toppreise-Link Embed</label>
-              <span class="tp-switch-desc">AUS = keine Produkt-Vorschau (Bild bleibt)</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-discord-product-embed-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Zeigt den Deal-Titel auch im Body von Forenposts (sonst nur als Thread-Titel).">Titel im Foren-Body</label>
-              <span class="tp-switch-desc">AN = Titel auch im Foren-Body</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-discord-forum-title-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-            </div>
-          </details>
-          <details class="tp-subsection" data-sub="discord-layout">
-            <summary class="tp-subsection-header">🧩 Nachrichten-Layout (Baukasten)</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-settings-group">
-            <label for="tp-discord-layout-input" title="Aufbau der Discord-Nachricht (eine Zeile je Baustein)">Nachrichten-Layout (Baukasten)</label>
-            <div>
-              <button type="button" id="tp-discord-layout-preset-kompakt" class="tp-btn tp-btn-secondary" title="Layout: kompakt einsetzen">Kompakt</button>
-              <button type="button" id="tp-discord-layout-preset-ausfuehrlich" class="tp-btn tp-btn-secondary" title="Layout: ausführlich einsetzen">Ausführlich</button>
-              <button type="button" id="tp-discord-layout-preset-minimal" class="tp-btn tp-btn-secondary" title="Layout: minimal einsetzen">Minimal</button>
-            </div>
-            <div id="tp-discord-layout-chips">
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{title}">Titel {title}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{price}">Preis {price}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{dealer}">Händler {dealer}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{offers}">Angebote {offers}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{prevlow}">Bisher {prevlow}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{median}">Ø-Preis {median}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{ai}">KI-Fazit {ai}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{rating}">Bewertung {rating}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{comment}">Kommentar {comment}</button>
-              <button type="button" class="tp-btn tp-btn-secondary" data-token="{link}">Link {link}</button>
-            </div>
-            <textarea id="tp-discord-layout-input" class="tp-field-dark" rows="7" style="font-family:monospace" spellcheck="false"></textarea>
-            <span class="tp-switch-desc tp-field-hint">Je Zeile ein Baustein. Tokens: {title} {price} {dealer} {offers} {prevlow} {median} {ai} {rating} {comment} {link}. Grösse via # / ## / -# am Zeilenanfang. · / + blenden leere Nachbarn aus. Preischarts werden als Bild angehängt.</span>
-            <pre id="tp-discord-layout-preview"></pre>
-            <span id="tp-discord-layout-count" class="tp-switch-desc"></span>
-            <span id="tp-discord-layout-error" class="tp-switch-desc"></span>
-            <button type="button" id="tp-discord-layout-reset" class="tp-btn tp-btn-secondary" title="Layout auf Standard zurücksetzen">Layout zurücksetzen</button>
-          </div>
-            </div>
-          </details>
-  </div>
         </section>
     `;
   }
@@ -22479,93 +22563,101 @@ const SHADOW_MODAL_STYLES = `
   function renderDataSection() {
     return `
         <section id="tp-section-data" class="tp-section-card tp-section-data">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-data-body" data-collapse="tp-section-data"><span class="tp-section-title">💾 Daten &amp; Cache</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-data-body">
-          <details class="tp-subsection" data-sub="data-cache">
-            <summary class="tp-subsection-header">🗄️ Cache, Abruf &amp; Limits</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-group-head-row">
-            <span>Cache &amp; Speicher-Limits</span>
-            <button type="button" class="tp-btn-group-reset" data-reset-group="cache" title="Cache-Einstellungen auf Standard zurücksetzen" aria-label="Cache-Einstellungen auf Standard zurücksetzen">↺</button>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-data-body" data-collapse="tp-section-data"><span class="tp-section-title">💾 Daten &amp; Cache</span><span class="tp-chevron" aria-hidden="true"></span></button>
           </div>
-          <div class="tp-settings-group tp-cache-row">
-            <div id="tp-cache-stats-label">Lokaler Cache: 0 Einträge</div>
-            <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary" title="Löscht alle zwischengespeicherten Preishistorien (RAM &amp; IndexedDB)">🗑️ Cache leeren</button>
+          <div class="tp-section-body" id="tp-section-data-body">
+            <details class="tp-subsection" data-sub="data-cache">
+              <summary class="tp-subsection-header">🗄️ Cache, Abruf &amp; Limits</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-group-head-row">
+                  <span>Cache &amp; Speicher-Limits</span>
+                  <button type="button" class="tp-btn-group-reset" data-reset-group="cache" title="Cache-Einstellungen auf Standard zurücksetzen" aria-label="Cache-Einstellungen auf Standard zurücksetzen">↺</button>
+                </div>
+                <div class="tp-subcard">
+                  <div class="tp-settings-group tp-cache-row">
+                    <div id="tp-cache-stats-label">Lokaler Cache: 0 Einträge</div>
+                    <button type="button" id="tp-cache-clear-btn" class="tp-btn tp-btn-secondary tp-btn-compact" title="Löscht alle zwischengespeicherten Preishistorien (RAM &amp; IndexedDB)">🗑️ Cache leeren</button>
+                  </div>
+                  <div class="tp-settings-group tp-cache-row">
+                    <div id="tp-sightings-stats-label">Deal-Sichtungen: 0 Einträge</div>
+                    <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary tp-btn-compact" title="Löscht die Sichtungshistorie (Neu / Gefallen / Gesehen) für Mein Feed">👁️ Sichtungen leeren</button>
+                  </div>
+                </div>
+                <div class="tp-toggle-list">
+                  <div class="tp-settings-group tp-switch-container">
+                    <div class="tp-switch-label">
+                      <label title="Lädt den günstigsten Händler für Deals ab Schwelle automatisch (statt per 🏬-Klick).">Händler automatisch laden</label>
+                      <span class="tp-switch-desc">Zusätzliche Produktseiten-Abfragen (max. 3 parallel)</span>
+                    </div>
+                    <label class="tp-switch tp-purple">
+                      <input type="checkbox" id="tp-dealer-autofetch-toggle">
+                      <span class="tp-slider"></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="tp-field-grid-2">
+                  <div class="tp-settings-group">
+                    <label title="So lange bleiben Preisdaten lokal gespeichert">Cache-Dauer (Preishistorie)</label>
+                    <select id="tp-cache-ttl-select" class="tp-select tp-field-dark">
+                      <option value="24">24 Stunden (1 Tag)</option>
+                      <option value="48">48 Stunden (2 Tage) [Standard]</option>
+                      <option value="72">72 Stunden (3 Tage)</option>
+                      <option value="168">7 Tage (1 Woche)</option>
+                      <option value="336">14 Tage (2 Wochen)</option>
+                    </select>
+                  </div>
+                  <div class="tp-settings-group">
+                    <label title="So lange werden leere Ergebnisse zwischengespeichert">Negativ-Cache (ohne Kurve)</label>
+                    <select id="tp-cache-neg-ttl-select" class="tp-select tp-field-dark">
+                      <option value="1">1 Stunde</option>
+                      <option value="2">2 Stunden [Standard]</option>
+                      <option value="6">6 Stunden</option>
+                      <option value="12">12 Stunden</option>
+                      <option value="24">24 Stunden</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="tp-field-grid-2">
+                  <div class="tp-settings-group">
+                    <label title="Maximale Anzahl an Preishistorien im Arbeitsspeicher (LRU)">RAM-Limit (Einträge)</label>
+                    <div class="tp-range-container">
+                      <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="2000">
+                      <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="2000">
+                    </div>
+                    <span class="tp-switch-desc">LRU im Arbeitsspeicher (Standard: 2000)</span>
+                  </div>
+                  <div class="tp-settings-group">
+                    <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (IndexedDB / localStorage)">Speicher-Limit (IndexedDB)</label>
+                    <div class="tp-range-container">
+                      <input type="range" id="tp-cache-disk-range" min="100" max="5000" step="50" value="2000">
+                      <input type="number" id="tp-cache-disk-val" min="100" max="5000" step="50" value="2000">
+                    </div>
+                    <span class="tp-switch-desc">Bereinigt bei Überschreitung auf 80%</span>
+                  </div>
+                </div>
+              </div>
+            </details>
+            <details class="tp-subsection" data-sub="data-backup">
+              <summary class="tp-subsection-header">📦 Sicherung (Export / Import)</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-settings-group tp-btn-row">
+                  <button type="button" id="tp-export-config-btn" title="Einstellungen als JSON-Datei sichern." class="tp-btn tp-btn-secondary">📥 Export (JSON)</button>
+                  <button type="button" id="tp-import-config-btn" title="Einstellungen aus einer JSON-Datei wiederherstellen." class="tp-btn tp-btn-secondary">📤 Import (JSON)</button>
+                  <input type="file" id="tp-import-config-file" accept=".json">
+                </div>
+              </div>
+            </details>
+            <details class="tp-subsection tp-subsection-danger" data-sub="data-danger">
+              <summary class="tp-subsection-header">⚠️ Gefahrenzone</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-settings-group tp-danger-zone">
+                  <span class="tp-switch-desc">Löscht Preis-/Händler-Cache, Sichtungen &amp; Feed-Snapshots und setzt alle Einstellungen inkl. Webhooks zurück.</span>
+                  <button type="button" id="tp-data-reset-btn" class="tp-btn tp-btn-danger" title="Löscht Preis-/Händler-Cache, Sichtungen &amp; Feed-Snapshots und setzt ALLE Einstellungen (inkl. Discord-Webhook) auf Standard zurück.">🧨 Alle Daten löschen</button>
+                </div>
+              </div>
+            </details>
           </div>
-          <div class="tp-settings-group tp-cache-row">
-            <div id="tp-sightings-stats-label">Deal-Sichtungen: 0 Einträge</div>
-            <button type="button" id="tp-sightings-clear-btn" class="tp-btn tp-btn-secondary" title="Löscht die Sichtungshistorie (Neu / Gefallen / Gesehen) für Mein Feed">👁️ Sichtungen leeren</button>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Lädt den günstigsten Händler für Deals ab Schwelle automatisch (statt per 🏬-Klick).">Händler automatisch laden</label>
-              <span class="tp-switch-desc">Erfordert zusätzliche Produktseiten-Abfragen (max. 3 parallel)</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-dealer-autofetch-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group">
-            <label title="So lange bleiben Preisdaten lokal gespeichert">Cache-Dauer für Preishistorie (Gültige Daten)</label>
-            <select id="tp-cache-ttl-select" class="tp-select tp-field-dark">
-              <option value="24">24 Stunden (1 Tag)</option>
-              <option value="48">48 Stunden (2 Tage) [Standard]</option>
-              <option value="72">72 Stunden (3 Tage)</option>
-              <option value="168">7 Tage (1 Woche)</option>
-              <option value="336">14 Tage (2 Wochen)</option>
-            </select>
-            <span class="tp-switch-desc tp-field-hint">Bestimmt, wie lange abgefragte Preisstatistiken lokal gespeichert bleiben</span>
-          </div>
-          <div class="tp-settings-group">
-            <label title="So lange werden leere Ergebnisse zwischengespeichert">Negativ-Cache Dauer (Nicht verfügbare Daten)</label>
-            <select id="tp-cache-neg-ttl-select" class="tp-select tp-field-dark">
-              <option value="1">1 Stunde</option>
-              <option value="2">2 Stunden [Standard]</option>
-              <option value="6">6 Stunden</option>
-              <option value="12">12 Stunden</option>
-              <option value="24">24 Stunden</option>
-            </select>
-            <span class="tp-switch-desc tp-field-hint">Verhindert wiederholte Server-Anfragen bei Produkten ohne Preiskurve</span>
-          </div>
-          <div class="tp-settings-group">
-            <label title="Maximale Anzahl an Preishistorien im Arbeitsspeicher (LRU)">RAM-Cache Limit (Einträge)</label>
-            <div class="tp-range-container">
-              <input type="range" id="tp-cache-memory-range" min="100" max="5000" step="50" value="2000">
-              <input type="number" id="tp-cache-memory-val" min="100" max="5000" step="50" value="2000">
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Hält bis zu N Einträge im Arbeitsspeicher (Standard: 2000). Ältere Einträge weichen per LRU.</span>
-          </div>
-          <div class="tp-settings-group">
-            <label title="Maximale Anzahl an Preishistorien im Browser-Speicher (IndexedDB / localStorage)">Festplatten-Cache Limit (Einträge)</label>
-            <div class="tp-range-container">
-              <input type="range" id="tp-cache-disk-range" min="100" max="5000" step="50" value="2000">
-              <input type="number" id="tp-cache-disk-val" min="100" max="5000" step="50" value="2000">
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Maximaler lokaler Browser-Speicher (IndexedDB, Standard: 2000). Bei Überschreitung wird auf 80% bereinigt.</span>
-          </div>
-            </div>
-          </details>
-          <details class="tp-subsection" data-sub="data-backup">
-            <summary class="tp-subsection-header">📦 Sicherung (Export / Import)</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-settings-group tp-btn-row">
-            <button type="button" id="tp-export-config-btn" title="Einstellungen als JSON-Datei sichern." class="tp-btn tp-btn-secondary">📥 Export (JSON)</button>
-            <button type="button" id="tp-import-config-btn" title="Einstellungen aus einer JSON-Datei wiederherstellen." class="tp-btn tp-btn-secondary">📤 Import (JSON)</button>
-            <input type="file" id="tp-import-config-file" accept=".json">
-          </div>
-            </div>
-          </details>
-          <details class="tp-subsection tp-subsection-danger" data-sub="data-danger">
-            <summary class="tp-subsection-header">⚠️ Gefahrenzone</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-settings-group tp-danger-zone">
-            <span class="tp-switch-desc">Gefahrenzone: löscht Cache und setzt alle Einstellungen zurück.</span>
-            <button type="button" id="tp-data-reset-btn" class="tp-btn tp-btn-danger" title="Löscht Preis-/Händler-Cache, Sichtungen &amp; Feed-Snapshots und setzt ALLE Einstellungen (inkl. Discord-Webhook) auf Standard zurück.">🧨 Alle Daten löschen</button>
-          </div>
-            </div>
-          </details>
-  </div>
         </section>
     `;
   }
@@ -22573,30 +22665,32 @@ const SHADOW_MODAL_STYLES = `
   function renderAboutSection() {
     return `
         <section id="tp-section-about" class="tp-section-card tp-section-about">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-about-body" data-collapse="tp-section-about"><span class="tp-section-title">ℹ️ Über &amp; Hilfe</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-about-body">
-          <div class="tp-about-meta">
-            <div class="tp-about-title-row">
-              <span class="tp-about-name">Toppreise.ch Suite</span>
-              <span id="tp-about-version" class="tp-about-version-pill">vdev</span>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-about-body" data-collapse="tp-section-about"><span class="tp-section-title">ℹ️ Über &amp; Hilfe</span><span class="tp-chevron" aria-hidden="true"></span></button>
+          </div>
+          <div class="tp-section-body" id="tp-section-about-body">
+            <div class="tp-about-meta">
+              <div class="tp-about-title-row">
+                <span class="tp-about-name">Toppreise.ch Suite</span>
+                <span id="tp-about-version" class="tp-about-version-pill">vdev</span>
+              </div>
+              <div class="tp-about-facts">
+                <span>Handler: <strong id="tp-about-handler">Browser</strong></span>
+                <span>Autor: <strong>tazztone</strong></span>
+                <span>Lizenz: <strong>MIT</strong></span>
+              </div>
             </div>
-            <div class="tp-about-facts">
-              <span>Handler: <strong id="tp-about-handler">Browser</strong></span>
-              <span>Autor: <strong>tazztone</strong></span>
-              <span>Lizenz: <strong>MIT</strong></span>
+            <div class="tp-about-links">
+              <a href="https://github.com/tazztone/userscripts" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>📦 GitHub Repository</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
+              <a href="https://tazztone.github.io/userscripts/" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>📖 Doku &amp; Video-Demos</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
+              <a href="https://github.com/tazztone/userscripts/issues" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>🐛 Bug melden / Issues</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
+              <a href="https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>🔄 Userscript / Update</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
+            </div>
+            <div class="tp-about-diag-row">
+              <button type="button" id="tp-about-open-diag-btn" class="tp-btn tp-btn-secondary">🛠️ Dev-Diagnose-Log öffnen</button>
+              <span class="tp-switch-desc">Tipp: Shift+Klick oder gedrückt halten auf ⚙️ öffnet das Log direkt.</span>
             </div>
           </div>
-          <div class="tp-about-links">
-            <a href="https://github.com/tazztone/userscripts" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>📦 GitHub Repository</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
-            <a href="https://tazztone.github.io/userscripts/" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>📖 Doku &amp; Video-Demos</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
-            <a href="https://github.com/tazztone/userscripts/issues" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>🐛 Bug melden / Issues</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
-            <a href="https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js" target="_blank" rel="noopener noreferrer" class="tp-about-link"><span>🔄 Userscript / Update</span><span class="tp-about-link-arrow" aria-hidden="true">↗</span></a>
-          </div>
-          <div class="tp-about-diag-row">
-            <button type="button" id="tp-about-open-diag-btn" class="tp-btn tp-btn-secondary">🛠️ Dev-Diagnose-Log öffnen</button>
-            <span class="tp-switch-desc">Tipp: Shift+Klick oder gedrückt halten auf ⚙️ öffnet das Log direkt.</span>
-          </div>
-  </div>
         </section>
     `;
   }
@@ -22677,16 +22771,6 @@ const SHADOW_MODAL_STYLES = `
 
   function renderAiProviderTopMarkup() {
     return `
-          <div class="tp-settings-subhead">KI-Anbieter (Direkt-Fazit, Discord &amp; Batch)</div>
-          <div class="tp-settings-group">
-            <label for="tp-ai-provider-select" title="Wählt den Standard-Anbieter für Direkt-Fazits (OpenRouter/Tavily), Discord {ai} und gecachte Zusammenfassungen; 🌐 auf Karten öffnet den Web-/KI-Launcher.">Aktiver KI-Anbieter</label>
-            <select id="tp-ai-provider-select" class="tp-select tp-field-dark">
-              <option value="google">Google Web-Suche (Standard, kein Key)</option>
-              <option value="openrouter">OpenRouter (openrouter:web_search + Quellen)</option>
-              <option value="tavily">Tavily (Legacy-Direktfazit)</option>
-            </select>
-          </div>
-
           <details id="tp-ai-openrouter-block" class="tp-subsection tp-ai-provider-block" data-sub="review-openrouter">
             <summary class="tp-subsection-header">🤖 OpenRouter Web-Suche</summary>
             <div class="tp-subsection-body">
@@ -22694,23 +22778,25 @@ const SHADOW_MODAL_STYLES = `
               <label title="OpenRouter API-Key (openrouter.ai). Ermöglicht openrouter:web_search mit Quellenlinks auf Karte, Discord {ai} und Batch-KI.">OpenRouter API-Schlüssel</label>
               <div id="tp-openrouter-api-key-collapsed">
                 <span id="tp-openrouter-api-key-status" class="tp-switch-desc"></span>
-                <button type="button" id="tp-openrouter-api-key-reveal" class="tp-btn tp-btn-secondary" aria-expanded="false" aria-controls="tp-openrouter-api-key-editor">🔑 Key ersetzen / entfernen</button>
+                <button type="button" id="tp-openrouter-api-key-reveal" class="tp-btn tp-btn-secondary tp-btn-compact" aria-expanded="false" aria-controls="tp-openrouter-api-key-editor">🔑 Key ersetzen / entfernen</button>
               </div>
               <div id="tp-openrouter-api-key-editor" style="display: none;">
                 <input type="password" id="tp-openrouter-api-key-input" class="tp-field-dark" placeholder="sk-or-v1-…" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
                 <span class="tp-switch-desc tp-field-hint">Key von <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai</a>. Bleibt lokal &amp; GM-privat im Browser.</span>
               </div>
             </div>
-            <div class="tp-settings-group">
-              <label for="tp-openrouter-model-input" title="Persistentes Standard-Modell für OpenRouter Web-Suche &amp; Batch-Vergleich.">OpenRouter Standard-Modell</label>
-              <input type="text" id="tp-openrouter-model-input" class="tp-field-dark" placeholder="openrouter/free" spellcheck="false">
+            <div class="tp-field-grid-2">
+              <div class="tp-settings-group">
+                <label for="tp-openrouter-model-input" title="Persistentes Standard-Modell für OpenRouter Web-Suche &amp; Batch-Vergleich.">Standard-Modell</label>
+                <input type="text" id="tp-openrouter-model-input" class="tp-field-dark" placeholder="openrouter/free" spellcheck="false">
+              </div>
+              <div class="tp-settings-group">
+                <label for="tp-openrouter-paid-model-input" title="Optionales schnelleres/bezahltes Modell für die Schnellauswahl im Launcher-Popover.">Schnelles / Paid Modell</label>
+                <input type="text" id="tp-openrouter-paid-model-input" class="tp-field-dark" placeholder="z.B. google/gemini-2.5-flash" spellcheck="false">
+              </div>
             </div>
-            <div class="tp-settings-group">
-              <label for="tp-openrouter-paid-model-input" title="Optionales schnelleres/bezahltes Modell für die Schnellauswahl im Launcher-Popover.">Schnelles / Paid Modell (optional)</label>
-              <input type="text" id="tp-openrouter-paid-model-input" class="tp-field-dark" placeholder="z.B. google/gemini-2.5-flash" spellcheck="false">
-            </div>
-            <div class="tp-settings-group tp-ai-split-row">
-              <div class="tp-ai-split-col">
+            <div class="tp-field-grid-2">
+              <div class="tp-settings-group">
                 <label for="tp-openrouter-engine-select" title="Web-Search Engine für openrouter:web_search.">Such-Engine</label>
                 <select id="tp-openrouter-engine-select" class="tp-select tp-field-dark">
                   <option value="auto">Auto (Standard)</option>
@@ -22721,7 +22807,7 @@ const SHADOW_MODAL_STYLES = `
                   <option value="firecrawl">Firecrawl</option>
                 </select>
               </div>
-              <div class="tp-ai-split-col">
+              <div class="tp-settings-group">
                 <label for="tp-openrouter-max-results" title="Maximale Web-Quellen pro OpenRouter-Anfrage.">Max. Quellen</label>
                 <select id="tp-openrouter-max-results" class="tp-select tp-field-dark">
                   <option value="3">3 Quellen</option>
@@ -22740,14 +22826,14 @@ const SHADOW_MODAL_STYLES = `
           <details class="tp-subsection" data-sub="review-batch">
             <summary class="tp-subsection-header">⚡ Batch-Aktionen</summary>
             <div class="tp-subsection-body">
-          <div class="tp-group-head-row">
-            <span>Batch-Konfiguration</span>
-            <button type="button" class="tp-btn-group-reset" data-reset-group="batch" title="Batch-Aktionen auf Standard zurücksetzen" aria-label="Batch-Aktionen auf Standard zurücksetzen">↺</button>
-          </div>
-          <div class="tp-settings-group">
-            <label for="tp-batch-confirm-threshold-input" title="Ab dieser Anzahl Karten fragt Batch vor Tabs, Händler-Laden oder API-Calls nach (1–100).">Bestätigung ab N Karten</label>
-            <input type="number" id="tp-batch-confirm-threshold-input" class="tp-field-dark" min="1" max="100" step="1" value="10">
-          </div>
+              <div class="tp-group-head-row">
+                <span>Batch-Konfiguration</span>
+                <button type="button" class="tp-btn-group-reset" data-reset-group="batch" title="Batch-Aktionen auf Standard zurücksetzen" aria-label="Batch-Aktionen auf Standard zurücksetzen">↺</button>
+              </div>
+              <div class="tp-settings-group">
+                <label for="tp-batch-confirm-threshold-input" title="Ab dieser Anzahl Karten fragt Batch vor Tabs, Händler-Laden oder API-Calls nach (1–100).">Bestätigung ab N Karten</label>
+                <input type="number" id="tp-batch-confirm-threshold-input" class="tp-field-dark" min="1" max="100" step="1" value="10">
+              </div>
             </div>
           </details>`;
   }
@@ -22755,127 +22841,144 @@ const SHADOW_MODAL_STYLES = `
   function renderReviewSection() {
     return `
         <section id="tp-section-review" class="tp-section-card tp-section-review">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-review-body" data-collapse="tp-section-review"><span class="tp-section-title">🌐 Web-Suche</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-review-body">
-          <div class="tp-group-head-row">
-            <span>Web- &amp; KI-Suche</span>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-review-body" data-collapse="tp-section-review"><span class="tp-section-title">🌐 Web-Suche</span><span class="tp-chevron" aria-hidden="true"></span></button>
             <button type="button" class="tp-btn-group-reset" data-reset-group="review" title="Web-Suche auf Standard zurücksetzen" aria-label="Web-Suche auf Standard zurücksetzen">↺</button>
           </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Hängt ans Ende jedes Produktnamens ein 🌐-Icon für die Web-Suche.">Web-Suche (🌐) anzeigen</label>
-              <span class="tp-switch-desc">Zeigt auf jeder Produktkarte ein Icon für die externe Web- und KI-Suche</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-review-search-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group">
-            <label for="tp-review-keyword-input" title="Dieser Prompt wird für Karte 🌐 und Batch Einzelsuche verwendet.">Einzel-Suche Prompt (🌐 Karte &amp; Batch-Einzelsuche)</label>
-            <div class="tp-prompt-row">
-              <textarea id="tp-review-keyword-input" class="tp-field-dark tp-prompt-textarea" rows="3" maxlength="500" placeholder="Suchbegriff eingeben…" spellcheck="false" autocomplete="off">${DEFAULTS.REVIEW_SEARCH_KEYWORD}</textarea>
-              <button type="button" id="tp-review-keyword-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Suchbegriff zurücksetzen">↺ Standard</button>
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Platzhalter: <code>[Produkt]</code> (wird sonst vorangestellt) und <code>{preis}</code> (ohne Preisdaten automatisch entfernt).</span>
-            <div class="tp-search-preview-box">
-              <div class="tp-search-preview-title">Live-Vorschau (Beispiel: Sony WH-1000XM5)</div>
-              <div class="tp-search-preview-row">
-                <span class="tp-search-preview-badge">Mit Deal-Preis:</span>
-                <span id="tp-review-keyword-preview" class="tp-search-preview-text"></span>
+          <div class="tp-section-body" id="tp-section-review-body">
+            <div class="tp-toggle-list">
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label title="Hängt ans Ende jedes Produktnamens ein 🌐-Icon für die Web-Suche.">Web-Suche (🌐) anzeigen</label>
+                  <span class="tp-switch-desc">Zeigt ein 🌐-Icon auf jeder Produktkarte für Web- &amp; KI-Suche</span>
+                </div>
+                <label class="tp-switch tp-purple">
+                  <input type="checkbox" id="tp-review-search-toggle">
+                  <span class="tp-slider"></span>
+                </label>
               </div>
-              <div class="tp-search-preview-row" id="tp-review-keyword-preview-noprice-row">
-                <span class="tp-search-preview-badge">Ohne Preis:</span>
-                <span id="tp-review-keyword-preview-noprice" class="tp-search-preview-text tp-muted"></span>
-              </div>
-              <div id="tp-review-keyword-preview-warn" class="tp-preview-warn" hidden></div>
-            </div>
-          </div>
-          <div class="tp-settings-group">
-            <label for="tp-batch-compare-prompt-input" title="Dieser Prompt wird für 🤖 KI-Vergleich im Batch-Menü verwendet.">KI-Vergleich Prompt (🤖 Batch)</label>
-            <div class="tp-prompt-row">
-              <textarea id="tp-batch-compare-prompt-input" class="tp-field-dark tp-prompt-textarea" rows="2" maxlength="500" placeholder="Vergleichs-Prompt eingeben…" spellcheck="false" autocomplete="off"></textarea>
-              <button type="button" id="tp-batch-compare-prompt-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Prompt zurücksetzen">↺ Standard</button>
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Platzhalter: <code>{anzahl}</code> und optional <code>{angebote}</code> (sonst automatisch angehängt). OpenRouter erhält alle Daten ungekürzt; URL-Ziele passen Specs adaptiv ans URL-Limit (~1850 Zeichen) an.</span>
-            <label for="tp-batch-compare-item-input" title="Format pro Angebot hinter dem Prompt (leere Felder &amp; Segmente entfallen automatisch).">Produktdaten pro Angebot (Payload)</label>
-            <div id="tp-batch-compare-item-chips" class="tp-token-chips">
-              ${COMPARE_ITEM_TOKENS.map(t => `<button type="button" class="tp-btn tp-btn-secondary tp-token-chip" data-token="{${t}}">{${t}}</button>`).join('')}
-            </div>
-            <div class="tp-prompt-row">
-              <textarea id="tp-batch-compare-item-input" class="tp-field-dark tp-prompt-textarea" rows="2" maxlength="500" placeholder="Format pro Angebot…" spellcheck="false" autocomplete="off"></textarea>
-              <button type="button" id="tp-batch-compare-item-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Produktformat zurücksetzen">↺ Standard</button>
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Segmente mit <code>|</code> trennen — fehlende Felder werden sauber ausgeblendet.</span>
-            <div id="tp-batch-compare-preview-box" class="tp-search-preview-box">
-              <div class="tp-search-preview-title">Live-Vorschau KI-Vergleich (Beispiel: 2 Angebote)</div>
-              <div id="tp-batch-compare-preview" class="tp-search-preview-text tp-preview-pre"></div>
-              <div id="tp-batch-compare-preview-warn" class="tp-preview-warn" hidden></div>
-            </div>
-          </div>
-          <details class="tp-subsection" data-sub="review-google">
-            <summary class="tp-subsection-header">🔍 Google-Suche</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Öffnet die Suche in Googles KI-Modus (Parameter &amp;udm=50).">Im Google KI-Modus öffnen</label>
-              <span class="tp-switch-desc">Google AI Overview Modus (&amp;udm=50) statt klassischer Trefferliste</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-review-ai-mode-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-            </div>
-          </details>
-
-  ${renderAiProviderTopMarkup()}
-          <details id="tp-ai-tavily-block" class="tp-subsection tp-ai-provider-block" data-sub="review-tavily">
-            <summary class="tp-subsection-header">🧠 Tavily KI-Suche (Legacy-Direktfazit &amp; Discord)</summary>
-            <div class="tp-subsection-body">
-            <div class="tp-settings-group tp-switch-container">
-              <div class="tp-switch-label">
-                <label title="Aktiviert Tavily KI-Zusammenfassungen für Direkt-Fazit auf der Karte und {ai} in Discord.">Tavily KI-Suche aktivieren</label>
-                <span class="tp-switch-desc">AUS = kein Tavily-Direktfazit im 🌐-Launcher &amp; in Discord</span>
-              </div>
-              <label class="tp-switch tp-purple">
-                <input type="checkbox" id="tp-tavily-enabled-toggle">
-                <span class="tp-slider"></span>
-              </label>
             </div>
             <div class="tp-settings-group">
-              <label title="Kostenloser Tavily API Key (tavily.com, 1'000 Anfragen/Monat). Ermöglicht KI-Kurzfazit direkt auf der Karte (🌐) und im Discord-Share ({ai}).">API-Schlüssel</label>
-              <div id="tp-tavily-api-key-collapsed">
-                <span id="tp-tavily-api-key-status" class="tp-switch-desc"></span>
-                <button type="button" id="tp-tavily-api-key-reveal" class="tp-btn tp-btn-secondary" aria-expanded="false" aria-controls="tp-tavily-api-key-editor">🔑 Key ersetzen / entfernen</button>
-              </div>
-              <div id="tp-tavily-api-key-editor" style="display: none;">
-                <input type="password" id="tp-tavily-api-key-input" class="tp-field-dark" placeholder="tvly-…" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
-                <span class="tp-switch-desc tp-field-hint">Kostenloser Key von <a href="https://tavily.com" target="_blank" rel="noopener">tavily.com</a> (1'000 Anfragen/Monat). Ermöglicht KI-Kurzfazit per 1-Klick auf der Karte und <code>{ai}</code> im Discord-Post. Bleibt lokal im Browser.</span>
-              </div>
+              <label for="tp-ai-provider-select" title="Wählt den Standard-Anbieter für Direkt-Fazits (OpenRouter/Tavily), Discord {ai} und gecachte Zusammenfassungen; 🌐 auf Karten öffnet den Web-/KI-Launcher.">Aktiver KI-Anbieter (Direkt-Fazit, Discord &amp; Batch)</label>
+              <select id="tp-ai-provider-select" class="tp-select tp-field-dark">
+                <option value="google">Google Web-Suche (Standard, kein Key)</option>
+                <option value="openrouter">OpenRouter (openrouter:web_search + Quellen)</option>
+                <option value="tavily">Tavily (Legacy-Direktfazit)</option>
+              </select>
             </div>
-            <div class="tp-settings-group tp-ai-split-row">
-              <div class="tp-ai-split-col">
-                <label title="Suchtiefe: Basic ist schnell (~1-2s). Advanced durchsucht mehr Webquellen (~2-4s).">Tavily Suchtiefe</label>
-                <select id="tp-tavily-search-depth" class="tp-select tp-field-dark">
-                  <option value="basic">Basic (schnell, Standard)</option>
-                  <option value="advanced">Advanced (gründlich)</option>
-                </select>
+            <details class="tp-subsection" data-sub="review-google">
+              <summary class="tp-subsection-header">🔍 Google-Suche</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-toggle-list">
+                  <div class="tp-settings-group tp-switch-container">
+                    <div class="tp-switch-label">
+                      <label title="Öffnet die Suche in Googles KI-Modus (Parameter &amp;udm=50).">Im Google KI-Modus öffnen</label>
+                      <span class="tp-switch-desc">Google AI Overview Modus (&amp;udm=50) statt klassischer Trefferliste</span>
+                    </div>
+                    <label class="tp-switch tp-purple">
+                      <input type="checkbox" id="tp-review-ai-mode-toggle">
+                      <span class="tp-slider"></span>
+                    </label>
+                  </div>
+                </div>
               </div>
-              <div class="tp-ai-split-col">
-                <label title="Anzahl der Webseiten, die Tavily für die Antwort analysiert.">Max. Quellen (Ergebnisse)</label>
-                <select id="tp-tavily-max-results" class="tp-select tp-field-dark">
-                  <option value="3">3 Quellen</option>
-                  <option value="5" selected>5 Quellen (Standard)</option>
-                  <option value="8">8 Quellen</option>
-                  <option value="10">10 Quellen</option>
-                </select>
+            </details>
+  ${renderAiProviderTopMarkup()}
+            <details id="tp-ai-tavily-block" class="tp-subsection tp-ai-provider-block" data-sub="review-tavily">
+              <summary class="tp-subsection-header">🧠 Tavily KI-Suche (Legacy-Direktfazit &amp; Discord)</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-toggle-list">
+                  <div class="tp-settings-group tp-switch-container">
+                    <div class="tp-switch-label">
+                      <label title="Aktiviert Tavily KI-Zusammenfassungen für Direkt-Fazit auf der Karte und {ai} in Discord.">Tavily KI-Suche aktivieren</label>
+                      <span class="tp-switch-desc">AUS = kein Tavily-Direktfazit im 🌐-Launcher &amp; in Discord</span>
+                    </div>
+                    <label class="tp-switch tp-purple">
+                      <input type="checkbox" id="tp-tavily-enabled-toggle">
+                      <span class="tp-slider"></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="tp-settings-group">
+                  <label title="Kostenloser Tavily API Key (tavily.com, 1'000 Anfragen/Monat). Ermöglicht KI-Kurzfazit direkt auf der Karte (🌐) und im Discord-Share ({ai}).">API-Schlüssel</label>
+                  <div id="tp-tavily-api-key-collapsed">
+                    <span id="tp-tavily-api-key-status" class="tp-switch-desc"></span>
+                    <button type="button" id="tp-tavily-api-key-reveal" class="tp-btn tp-btn-secondary tp-btn-compact" aria-expanded="false" aria-controls="tp-tavily-api-key-editor">🔑 Key ersetzen / entfernen</button>
+                  </div>
+                  <div id="tp-tavily-api-key-editor" style="display: none;">
+                    <input type="password" id="tp-tavily-api-key-input" class="tp-field-dark" placeholder="tvly-…" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
+                    <span class="tp-switch-desc tp-field-hint">Kostenloser Key von <a href="https://tavily.com" target="_blank" rel="noopener">tavily.com</a> (1'000 Anfragen/Monat). Bleibt lokal im Browser.</span>
+                  </div>
+                </div>
+                <div class="tp-field-grid-2">
+                  <div class="tp-settings-group">
+                    <label title="Suchtiefe: Basic ist schnell (~1-2s). Advanced durchsucht mehr Webquellen (~2-4s).">Tavily Suchtiefe</label>
+                    <select id="tp-tavily-search-depth" class="tp-select tp-field-dark">
+                      <option value="basic">Basic (schnell, Standard)</option>
+                      <option value="advanced">Advanced (gründlich)</option>
+                    </select>
+                  </div>
+                  <div class="tp-settings-group">
+                    <label title="Anzahl der Webseiten, die Tavily für die Antwort analysiert.">Max. Quellen</label>
+                    <select id="tp-tavily-max-results" class="tp-select tp-field-dark">
+                      <option value="3">3 Quellen</option>
+                      <option value="5" selected>5 Quellen (Standard)</option>
+                      <option value="8">8 Quellen</option>
+                      <option value="10">10 Quellen</option>
+                    </select>
+                  </div>
+                </div>
               </div>
-            </div>
-            </div>
-          </details>
+            </details>
+            <details class="tp-subsection" data-sub="review-prompts">
+              <summary class="tp-subsection-header">✏️ Prompts &amp; Vorlagen (Einzel-Suche &amp; KI-Vergleich)</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-settings-group">
+                  <label for="tp-review-keyword-input" title="Dieser Prompt wird für Karte 🌐 und Batch Einzelsuche verwendet.">Einzel-Suche Prompt (🌐 Karte &amp; Batch-Einzelsuche)</label>
+                  <div class="tp-prompt-row">
+                    <textarea id="tp-review-keyword-input" class="tp-field-dark tp-prompt-textarea" rows="3" maxlength="500" placeholder="Suchbegriff eingeben…" spellcheck="false" autocomplete="off">${DEFAULTS.REVIEW_SEARCH_KEYWORD}</textarea>
+                    <button type="button" id="tp-review-keyword-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Suchbegriff zurücksetzen">↺ Standard</button>
+                  </div>
+                  <span class="tp-switch-desc tp-field-hint">Platzhalter: <code>[Produkt]</code> (wird sonst vorangestellt) und <code>{preis}</code> (ohne Preisdaten automatisch entfernt).</span>
+                  <div class="tp-search-preview-box">
+                    <div class="tp-search-preview-title">Live-Vorschau (Beispiel: Sony WH-1000XM5)</div>
+                    <div class="tp-search-preview-row">
+                      <span class="tp-search-preview-badge">Mit Deal-Preis:</span>
+                      <span id="tp-review-keyword-preview" class="tp-search-preview-text"></span>
+                    </div>
+                    <div class="tp-search-preview-row" id="tp-review-keyword-preview-noprice-row">
+                      <span class="tp-search-preview-badge">Ohne Preis:</span>
+                      <span id="tp-review-keyword-preview-noprice" class="tp-search-preview-text tp-muted"></span>
+                    </div>
+                    <div id="tp-review-keyword-preview-warn" class="tp-preview-warn" hidden></div>
+                  </div>
+                </div>
+                <div class="tp-settings-group">
+                  <label for="tp-batch-compare-prompt-input" title="Dieser Prompt wird für 🤖 KI-Vergleich im Batch-Menü verwendet.">KI-Vergleich Prompt (🤖 Batch)</label>
+                  <div class="tp-prompt-row">
+                    <textarea id="tp-batch-compare-prompt-input" class="tp-field-dark tp-prompt-textarea" rows="2" maxlength="500" placeholder="Vergleichs-Prompt eingeben…" spellcheck="false" autocomplete="off"></textarea>
+                    <button type="button" id="tp-batch-compare-prompt-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Prompt zurücksetzen">↺ Standard</button>
+                  </div>
+                  <span class="tp-switch-desc tp-field-hint">Platzhalter: <code>{anzahl}</code> und optional <code>{angebote}</code> (sonst automatisch angehängt).</span>
+                  <label for="tp-batch-compare-item-input" title="Format pro Angebot hinter dem Prompt (leere Felder &amp; Segmente entfallen automatisch)." style="margin-top:6px;">Produktdaten pro Angebot (Payload)</label>
+                  <div id="tp-batch-compare-item-chips" class="tp-token-chips">
+                    ${COMPARE_ITEM_TOKENS.map(t => `<button type="button" class="tp-btn tp-btn-secondary tp-token-chip" data-token="{${t}}">{${t}}</button>`).join('')}
+                  </div>
+                  <div class="tp-prompt-row">
+                    <textarea id="tp-batch-compare-item-input" class="tp-field-dark tp-prompt-textarea" rows="2" maxlength="500" placeholder="Format pro Angebot…" spellcheck="false" autocomplete="off"></textarea>
+                    <button type="button" id="tp-batch-compare-item-reset" class="tp-btn tp-btn-secondary tp-prompt-reset-btn" title="Auf Standard-Produktformat zurücksetzen">↺ Standard</button>
+                  </div>
+                  <span class="tp-switch-desc tp-field-hint">Segmente mit <code>|</code> trennen — fehlende Felder werden sauber ausgeblendet.</span>
+                  <div id="tp-batch-compare-preview-box" class="tp-search-preview-box">
+                    <div class="tp-search-preview-title">Live-Vorschau KI-Vergleich (Beispiel: 2 Angebote)</div>
+                    <div id="tp-batch-compare-preview" class="tp-search-preview-text tp-preview-pre"></div>
+                    <div id="tp-batch-compare-preview-warn" class="tp-preview-warn" hidden></div>
+                  </div>
+                </div>
+              </div>
+            </details>
   ${renderAiBatchSettingsMarkup()}
-  </div>
+          </div>
         </section>`;
   }
 
@@ -23070,251 +23173,257 @@ const SHADOW_MODAL_STYLES = `
       tempDiv.innerHTML = `
         <div id="tp-section-unified-suite">
         <section id="tp-section-display" class="tp-section-card tp-section-display">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-display-body" data-collapse="tp-section-display"><span class="tp-section-title">🖥️ Ansicht</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-display-body">
-          <div class="tp-group-head-row">
-            <span>Anzeige, Heatmap &amp; Diagramme</span>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-display-body" data-collapse="tp-section-display"><span class="tp-section-title">🖥️ Ansicht</span><span class="tp-chevron" aria-hidden="true"></span></button>
             <button type="button" class="tp-btn-group-reset" data-reset-group="display" title="Ansicht auf Standard zurücksetzen" aria-label="Ansicht auf Standard zurücksetzen">↺</button>
           </div>
-          <div class="tp-settings-group" id="tp-dim-opacity-group">
-            <label title="Deckkraft gedimmter Karten (Filter-Modus Dimmen)">Deckkraft / Dimmung (Gedimmt &amp; Gefiltert)</label>
-            <div class="tp-range-container">
-              <input type="range" id="tp-opacity-range" min="0.05" max="1" step="0.05" value="0.25">
-              <input type="number" id="tp-opacity-val" min="5" max="100" step="5" value="25">
+          <div class="tp-section-body" id="tp-section-display-body">
+            <div class="tp-settings-group" id="tp-dim-opacity-group">
+              <label title="Deckkraft gedimmter Karten (Filter-Modus Dimmen)">Deckkraft gedimmter Karten (%)</label>
+              <div class="tp-range-container">
+                <input type="range" id="tp-opacity-range" min="0.05" max="1" step="0.05" value="0.25">
+                <input type="number" id="tp-opacity-val" min="5" max="100" step="5" value="25">
+              </div>
+            </div>
+            <div class="tp-subcard">
+              <div class="tp-subcard-title">Heatmap &amp; Deal-Farben</div>
+              <div class="tp-settings-group">
+                <label title="Stärke der Karten- und Badge-Farbe (subtil bei kleinen Rabatten, intensiv bei Top-Deals; 0% und Aufschläge bleiben farblos)">Heatmap-Intensität (%)</label>
+                <div class="tp-range-container tp-rose">
+                  <input type="range" id="tp-heatmap-intensity-range" min="20" max="100" step="5" value="100">
+                  <input type="number" id="tp-heatmap-intensity-val" min="20" max="100" step="5" value="100">
+                </div>
+              </div>
+              <div class="tp-field-grid-2">
+                <div class="tp-settings-group">
+                  <label title="Rabatt-Prozent ab dem die Heatmap-Intensität ansteigt (Deals bis zu diesem Wert bleiben unauffällig)">Skala Start / Min (%)</label>
+                  <div class="tp-range-container tp-rose">
+                    <input type="range" id="tp-heatmap-scale-min-range" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
+                    <input type="number" id="tp-heatmap-scale-min-val" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
+                  </div>
+                </div>
+                <div class="tp-settings-group">
+                  <label title="Rabatt-Prozent bei dem Karten-Glow und Badge die volle 100%-Intensität erreichen (z.B. 50%)">Skala Maximum (%)</label>
+                  <div class="tp-range-container tp-rose">
+                    <input type="range" id="tp-heatmap-scale-max-range" min="5" max="100" step="5" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
+                    <input type="number" id="tp-heatmap-scale-max-val" min="5" max="100" step="1" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
+                  </div>
+                </div>
+              </div>
+              <div class="tp-heatmap-preview-strip" id="tp-heatmap-scale-preview" aria-label="Live-Vorschau der Heatmap-Skala">
+                <div class="tp-heatmap-preview-item" data-pct="5"><span class="tp-heatmap-preview-badge">-5%</span></div>
+                <div class="tp-heatmap-preview-item" data-pct="15"><span class="tp-heatmap-preview-badge">-15%</span></div>
+                <div class="tp-heatmap-preview-item" data-pct="30"><span class="tp-heatmap-preview-badge">-30%</span></div>
+                <div class="tp-heatmap-preview-item" data-pct="50"><span class="tp-heatmap-preview-badge">-50%</span></div>
+                <div class="tp-heatmap-preview-item" data-pct="75"><span class="tp-heatmap-preview-badge">-75%</span></div>
+              </div>
+              <span class="tp-switch-desc">Deals ≤ Min bleiben unauffällig; Deals ≥ Max erreichen volle Leuchtkraft (Vorgabe: ${DEFAULTS.HEATMAP_SCALE_MIN}%–${DEFAULTS.HEATMAP_SCALE_MAX}%).</span>
+            </div>
+            <div class="tp-toggle-list">
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label title="Entfernt leere Werbeflächen und Banner oben und im Layout">Werbeplätze / Banner ausblenden</label>
+                  <span class="tp-switch-desc">Entfernt Werbeflächen und leeren Platz über der Kopfzeile</span>
+                </div>
+                <label class="tp-switch tp-purple">
+                  <input type="checkbox" id="tp-hide-ads-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label title="Blendet native Toppreise-Aufkleber wie Top Deal, Beliebt oder Tiefstpreis auf Produktkarten aus">Toppreise-Badges ausblenden</label>
+                  <span class="tp-switch-desc">Blendet native Aufkleber (Top Deal, Beliebt) auf Produktkarten aus</span>
+                </div>
+                <label class="tp-switch tp-purple">
+                  <input type="checkbox" id="tp-hide-price-badges-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label>Mini-Preiskurven (Sparklines) anzeigen</label>
+                  <span class="tp-switch-desc">Erfordert zusätzliche Server-Abfragen pro Produkt</span>
+                </div>
+                <label class="tp-switch tp-purple">
+                  <input type="checkbox" id="tp-sparklines-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label>Amazon Keepa-Verlauf im Preisverlauf</label>
+                  <span class="tp-switch-desc">Zeigt Keepa-Kurve (Buy Box, Amazon, Neu) bei Amazon.de-Deals</span>
+                </div>
+                <label class="tp-switch tp-purple">
+                  <input type="checkbox" id="tp-keepa-chart-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
             </div>
           </div>
-          <div class="tp-settings-group">
-            <label title="Stärke der Karten- und Badge-Farbe (subtil bei kleinen Rabatten, intensiv bei Top-Deals; 0% und Aufschläge bleiben farblos)">Deal-Intensität / Heatmap (%)</label>
-            <div class="tp-range-container tp-rose">
-              <input type="range" id="tp-heatmap-intensity-range" min="20" max="100" step="5" value="100">
-              <input type="number" id="tp-heatmap-intensity-val" min="20" max="100" step="5" value="100">
-            </div>
-          </div>
-          <div class="tp-settings-group">
-            <label title="Rabatt-Prozent ab dem die Heatmap-Intensität ansteigt (Deals bis zu diesem Wert bleiben unauffällig)">Heatmap-Skala Start / Min (%)</label>
-            <div class="tp-range-container tp-rose">
-              <input type="range" id="tp-heatmap-scale-min-range" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
-              <input type="number" id="tp-heatmap-scale-min-val" min="0" max="95" step="1" value="${DEFAULTS.HEATMAP_SCALE_MIN}">
-            </div>
-            <label title="Rabatt-Prozent bei dem Karten-Glow und Badge die volle 100%-Intensität erreichen (z.B. 50%)" style="margin-top:8px;">Heatmap-Skala Maximum (%)</label>
-            <div class="tp-range-container tp-rose">
-              <input type="range" id="tp-heatmap-scale-max-range" min="5" max="100" step="5" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
-              <input type="number" id="tp-heatmap-scale-max-val" min="5" max="100" step="1" value="${DEFAULTS.HEATMAP_SCALE_MAX}">
-            </div>
-            <div class="tp-heatmap-preview-strip" id="tp-heatmap-scale-preview" aria-label="Live-Vorschau der Heatmap-Skala">
-              <div class="tp-heatmap-preview-item" data-pct="5"><span class="tp-heatmap-preview-badge">-5%</span></div>
-              <div class="tp-heatmap-preview-item" data-pct="15"><span class="tp-heatmap-preview-badge">-15%</span></div>
-              <div class="tp-heatmap-preview-item" data-pct="30"><span class="tp-heatmap-preview-badge">-30%</span></div>
-              <div class="tp-heatmap-preview-item" data-pct="50"><span class="tp-heatmap-preview-badge">-50%</span></div>
-              <div class="tp-heatmap-preview-item" data-pct="75"><span class="tp-heatmap-preview-badge">-75%</span></div>
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Deals ≤ Min bleiben unauffällig; Deals ≥ Max erreichen volle Leuchtkraft (Vorgabe: ${DEFAULTS.HEATMAP_SCALE_MIN}%–${DEFAULTS.HEATMAP_SCALE_MAX}%).</span>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Entfernt leere Werbeflächen und Banner oben und im Layout">Werbeplätze / Banner ausblenden</label>
-              <span class="tp-switch-desc">Entfernt leeren Platz über der Kopfzeile und Werbebanner</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-hide-ads-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Blendet native Toppreise-Aufkleber wie Top Deal, Beliebt oder Tiefstpreis auf Produktkarten aus">Toppreise-Badges ausblenden</label>
-              <span class="tp-switch-desc">Blendet native Aufkleber (Top Deal, Beliebt) auf Produktkarten aus</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-hide-price-badges-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label>Mini-Preiskurven (Sparklines) anzeigen</label>
-              <span class="tp-switch-desc">Erfordert zusätzliche Server-Abfragen pro Produkt</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-sparklines-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label>Amazon Keepa-Verlauf im Preisverlauf</label>
-              <span class="tp-switch-desc">Zeigt bei Amazon.de-Deals den detaillierten Keepa-Verlauf (Buy Box, Amazon, Neu) im Preisverlauf-Diagramm an</span>
-            </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-keepa-chart-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-  </div>
         </section>
         <section id="tp-section-deals" class="tp-section-card tp-section-deals">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-deals-body" data-collapse="tp-section-deals"><span class="tp-section-title">💎 Deals &amp; Sortieren</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-deals-body">
-          <details class="tp-subsection" data-sub="deals-sort" open>
-            <summary class="tp-subsection-header">📊 Sortierung &amp; Deals</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-group-head-row">
-            <span>Sortierung &amp; Deals</span>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-deals-body" data-collapse="tp-section-deals"><span class="tp-section-title">💎 Deals &amp; Sortieren</span><span class="tp-chevron" aria-hidden="true"></span></button>
             <button type="button" class="tp-btn-group-reset" data-reset-group="deals" title="Sortieren auf Standard zurücksetzen" aria-label="Sortieren auf Standard zurücksetzen">↺</button>
           </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label><span class="tp-glossary-term" title="Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz). Entfernt keine Angebote.">Tiefstpreis-Sortierung</span></label>
+          <div class="tp-section-body" id="tp-section-deals-body">
+            <div class="tp-toggle-list">
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label><span class="tp-glossary-term" title="Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz). Entfernt keine Angebote.">Tiefstpreis-Sortierung</span></label>
+                  <span class="tp-switch-desc">Sortiert Angebote nach Gewichteter Differenz, ohne Karten zu entfernen</span>
+                </div>
+                <label class="tp-switch tp-purple">
+                  <input type="checkbox" id="tp-bestpreise-mode-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
             </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-bestpreise-mode-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group">
-            <label title="Angebotsanzahl- oder Rabatt-Sortierung (Toppreise-Liste)">Sortierung nach Angeboten / Rabatt</label>
-            <div class="tp-segmented-control">
-              <input type="radio" id="tp-sort-none" name="tp-sort-offers" value="none">
-              <label for="tp-sort-none">Standard</label>
-              <input type="radio" id="tp-sort-desc" name="tp-sort-offers" value="desc">
-              <label for="tp-sort-desc">Meiste ⬇</label>
-              <input type="radio" id="tp-sort-asc" name="tp-sort-offers" value="asc">
-              <label for="tp-sort-asc">Wenigste ⬆</label>
-              <input type="radio" id="tp-sort-discount" name="tp-sort-offers" value="discount-desc">
-              <label for="tp-sort-discount">% Rabatt ⬇</label>
+            <div class="tp-settings-group">
+              <label title="Angebotsanzahl- oder Rabatt-Sortierung (Toppreise-Liste)">Sortierung nach Angeboten / Rabatt</label>
+              <div class="tp-segmented-control">
+                <input type="radio" id="tp-sort-none" name="tp-sort-offers" value="none">
+                <label for="tp-sort-none">Standard</label>
+                <input type="radio" id="tp-sort-desc" name="tp-sort-offers" value="desc">
+                <label for="tp-sort-desc">Meiste ⬇</label>
+                <input type="radio" id="tp-sort-asc" name="tp-sort-offers" value="asc">
+                <label for="tp-sort-asc">Wenigste ⬆</label>
+                <input type="radio" id="tp-sort-discount" name="tp-sort-offers" value="discount-desc">
+                <label for="tp-sort-discount">% Rabatt ⬇</label>
+              </div>
             </div>
+            <details class="tp-subsection" data-sub="deals-weights">
+              <summary class="tp-subsection-header">⚖️ Berechnungsparameter &amp; Prüfung</summary>
+              <div class="tp-subsection-body">
+                <div class="tp-group-head-row">
+                  <span>Berechnungsparameter &amp; Analyse</span>
+                  <button type="button" class="tp-btn-group-reset" data-reset-group="weights" title="Berechnungsparameter auf Standard zurücksetzen" aria-label="Berechnungsparameter auf Standard zurücksetzen">↺</button>
+                </div>
+                <div class="tp-info-callout">Ausreisser-Filter (Glitch-Erkennung): siehe <strong>⚖️-Popover</strong> in der Filterleiste.</div>
+                <div class="tp-settings-group" id="tp-bestpreise-weight-group">
+                  <label><span class="tp-glossary-term" title="Kombiniert Rekord-Tiefstpreis und Durchschnittsrabatt im gewählten Mix für Badge, Farbe und Platzierung.">Gewichtete Differenz</span> (Rekord vs. Ø-Preis)</label>
+                  <div class="tp-range-container tp-purple">
+                    <input type="range" id="tp-bestpreise-weight-range" min="0" max="100" step="5" value="50">
+                    <input type="number" id="tp-bestpreise-weight-val" min="0" max="100" step="5" value="50">
+                  </div>
+                  <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-weight-desc">50% Rekord / 50% Ø-Preis (Sortierung + Farb-Emphase) · z.B. Rek −10% + Ø −25% → Gewichtete Differenz 18</span>
+                </div>
+                <div class="tp-settings-group" id="tp-bestpreise-minpoints-group">
+                  <label title="Ø-Vergleich erst ab so vielen Punkten (Punkte ≈ Tage). Darunter: Fallback-Tief.">Mindest-Datenpunkte (Preishistorie)</label>
+                  <div class="tp-range-container tp-purple">
+                    <input type="range" id="tp-bestpreise-minpoints-range" min="0" max="${MIN_POINTS_STEPS.length - 1}" step="1" value="${minPointsToIndex(DEFAULTS.BESTPREISE_MIN_POINTS)}">
+                    <input type="number" id="tp-bestpreise-minpoints-val" min="1" max="100" step="1" value="5">
+                  </div>
+                  <span class="tp-switch-desc tp-field-hint">Ab dieser Punktzahl greift der gewichtete Ø-Vergleich. Darunter: <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tief</span>.</span>
+                </div>
+                <div class="tp-settings-group" id="tp-bestpreise-horizon-group">
+                  <label title="Zeitraum für den Ø-Preis-Vergleich">Ø-Zeitraum (rollierender Median)</label>
+                  <div class="tp-range-container tp-purple">
+                    <input type="range" id="tp-bestpreise-horizon-range" min="30" max="760" step="5" value="365">
+                    <input type="number" id="tp-bestpreise-horizon-val" min="0" max="3650" step="1" value="365">
+                  </div>
+                  <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-horizon-desc">Ø-Vergleich: 1J (0 = gesamte Historie / Lifetime, Vorgabe: 1J). Bestimmt den Vergleichszeitraum für den durchschnittlichen Marktpreis.</span>
+                </div>
+                <div class="tp-settings-group">
+                  <label title="Nur Differenzen ab diesem Wert automatisch prüfen">Mindest-Differenz für Prüfung (%)</label>
+                  <div class="tp-range-container">
+                    <input type="range" id="tp-real-deal-min-range" min="0" max="90" step="5" value="30">
+                    <input type="number" id="tp-real-deal-min-val" min="0" max="90" step="5" value="30">
+                  </div>
+                  <span class="tp-switch-desc tp-field-hint">Nur ungeprüfte Differenzen ab diesem Wert werden per Batch-Prüfung verifiziert.</span>
+                </div>
+                <div class="tp-toggle-list">
+                  <div class="tp-settings-group tp-switch-container">
+                    <div class="tp-switch-label">
+                      <label title="Versandkosten in den Preisvergleich einrechnen.">inkl. Versand</label>
+                      <span class="tp-switch-desc">Versandkosten in Tiefstpreis-Vergleich einrechnen</span>
+                    </div>
+                    <label class="tp-switch">
+                      <input type="checkbox" id="tp-shipping-toggle">
+                      <span class="tp-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
-            </div>
-          </details>
-          <details class="tp-subsection" data-sub="deals-weights">
-            <summary class="tp-subsection-header">⚖️ Berechnungsparameter &amp; Prüfung</summary>
-            <div class="tp-subsection-body">
-          <div class="tp-group-head-row">
-            <span>Berechnungsparameter &amp; Analyse</span>
-            <button type="button" class="tp-btn-group-reset" data-reset-group="weights" title="Berechnungsparameter auf Standard zurücksetzen" aria-label="Berechnungsparameter auf Standard zurücksetzen">↺</button>
-          </div>
-          <div class="tp-settings-group">
-            <span class="tp-switch-desc tp-field-hint">Ausreisser-Filter (Glitch-Erkennung): siehe ⚖️-Popover in der Filterleiste.</span>
-          </div>
-          <div class="tp-settings-group" id="tp-bestpreise-weight-group">
-            <label><span class="tp-glossary-term" title="Kombiniert Rekord-Tiefstpreis und Durchschnittsrabatt im gewählten Mix für Badge, Farbe und Platzierung.">Gewichtete Differenz</span>: Sortierung + Farb-Emphase (Rekord vs Ø)</label>
-            <div class="tp-range-container tp-purple">
-              <input type="range" id="tp-bestpreise-weight-range" min="0" max="100" step="5" value="50">
-              <input type="number" id="tp-bestpreise-weight-val" min="0" max="100" step="5" value="50">
-            </div>
-            <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-weight-desc">50% Rekord / 50% Ø-Preis (Sortierung + Farb-Emphase) · z.B. Rek −10% + Ø −25% → Gewichtete Differenz 18</span>
-          </div>
-          <div class="tp-settings-group" id="tp-bestpreise-minpoints-group">
-            <label title="Ø-Vergleich erst ab so vielen Punkten (Punkte ≈ Tage). Darunter: Fallback-Tief.">Mindestanzahl Datenpunkte in der Preishistorie</label>
-            <div class="tp-range-container tp-purple">
-              <input type="range" id="tp-bestpreise-minpoints-range" min="0" max="${MIN_POINTS_STEPS.length - 1}" step="1" value="${minPointsToIndex(DEFAULTS.BESTPREISE_MIN_POINTS)}">
-              <input type="number" id="tp-bestpreise-minpoints-val" min="1" max="100" step="1" value="5">
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Nur Historien ab dieser Punktzahl bekommen einen gewichteten Ø-Vergleich (⚖️/💎). Darunter: <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tief</span> (Abstand zum Vortief, ohne Ø-Vergleich).</span>
-          </div>
-          <div class="tp-settings-group" id="tp-bestpreise-horizon-group">
-            <label title="Zeitraum für den Ø-Preis-Vergleich">Median-Berechnungszeitraum (Ø-Preis)</label>
-            <div class="tp-range-container tp-purple">
-              <input type="range" id="tp-bestpreise-horizon-range" min="30" max="760" step="5" value="365">
-              <input type="number" id="tp-bestpreise-horizon-val" min="0" max="3650" step="1" value="365">
-            </div>
-            <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-horizon-desc">Ø-Vergleich: 1J (0 = gesamte Historie / Lifetime, Vorgabe: 1J). Bestimmt den Vergleichszeitraum für den durchschnittlichen Marktpreis.</span>
-          </div>
-          <div class="tp-settings-group">
-            <label title="Nur Differenzen ab diesem Wert automatisch prüfen">Prüf-Vorauswahl: Mindest-Differenz für Batch-Check (%)</label>
-            <div class="tp-range-container">
-              <input type="range" id="tp-real-deal-min-range" min="0" max="90" step="5" value="30">
-              <input type="number" id="tp-real-deal-min-val" min="0" max="90" step="5" value="30">
-            </div>
-            <span class="tp-switch-desc tp-field-hint">Nur Differenzen ab diesem Wert (ungeprüft) werden automatisch geprüft. Die Prüfung ersetzt sie durch den echten Rabatt.</span>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label"><label title="Versandkosten in den Preisvergleich einrechnen.">inkl. Versand</label></div>
-            <label class="tp-switch">
-              <input type="checkbox" id="tp-shipping-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-            </div>
-          </details>
-  </div>
         </section>
         <section id="tp-section-filter" class="tp-section-card tp-section-filter">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-filter-body" data-collapse="tp-section-filter"><span class="tp-section-title">🧹 Filtern</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-filter-body">
-          <div class="tp-group-head-row">
-            <span>Filter &amp; Profile</span>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-filter-body" data-collapse="tp-section-filter"><span class="tp-section-title">🧹 Filtern</span><span class="tp-chevron" aria-hidden="true"></span></button>
             <button type="button" class="tp-btn-group-reset" data-reset-group="filter" title="Filter auf Standard zurücksetzen" aria-label="Filter auf Standard zurücksetzen">↺</button>
           </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Merkt sich Filter, Heatmap und Sortierung getrennt für Neue Toppreise, Mein Feed sowie Suche &amp; Katalog.">Einstellungen pro Seitentyp merken</label>
-              <span class="tp-switch-desc">Eigene Filter, Heatmap und Sortierung für Neue Toppreise, Mein Feed &amp; Suche/Katalog</span>
+          <div class="tp-section-body" id="tp-section-filter-body">
+            <div class="tp-toggle-list">
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label title="Merkt sich Filter, Heatmap und Sortierung getrennt für Neue Toppreise, Mein Feed sowie Suche &amp; Katalog.">Einstellungen pro Seitentyp merken</label>
+                  <span class="tp-switch-desc">Eigene Profile für Neue Toppreise, Mein Feed &amp; Suche/Katalog · Aktives Profil: <span id="tp-profile-active-badge" class="tp-profile-pill">⚡ Neue Toppreise</span></span>
+                </div>
+                <label class="tp-switch tp-purple">
+                  <input type="checkbox" id="tp-filter-remember-per-page-type-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
             </div>
-            <label class="tp-switch tp-purple">
-              <input type="checkbox" id="tp-filter-remember-per-page-type-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group tp-profile-indicator-group">
-            <span class="tp-switch-desc tp-field-hint">Aktives Profil: <span id="tp-profile-active-badge" class="tp-profile-pill">⚡ Neue Toppreise</span></span>
-          </div>
-          <div class="tp-settings-group">
-            <span class="tp-switch-desc tp-field-hint">Begriffe, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>, Preis (CHF), Min-Rabatt, Min-Ersparnis und Händler stehen im Filter-Popover der Filterleiste.</span>
-          </div>
-          <div class="tp-settings-group">
-            <label title="So viel teurer darf der gewählte Händler als der Bestpreis sein">Preis-Toleranz (%)</label>
-            <div class="tp-range-container">
-              <input type="range" id="tp-margin-range" min="0" max="50" step="0.5" value="0">
-              <input type="number" id="tp-margin-val" min="0" max="50" step="0.1" value="0">
+            <div class="tp-settings-group">
+              <label title="So viel teurer darf der gewählte Händler als der Bestpreis sein">Händler Preis-Toleranz (%)</label>
+              <div class="tp-range-container">
+                <input type="range" id="tp-margin-range" min="0" max="50" step="0.5" value="0">
+                <input type="number" id="tp-margin-val" min="0" max="50" step="0.1" value="0">
+              </div>
             </div>
+            <div class="tp-info-callout">Begriffe, Min-Angebote, <span class="tp-glossary-term" title="Angebote ohne geprüfte Preishistorie. Der Rabatt basiert nur auf UVP oder Toppreis.">Ungeprüfte</span>, <span class="tp-glossary-term" title="Verifizierter Tiefstpreis mit zu wenigen Datenpunkten für einen Ø-Vergleich. Zeigt ersatzweise den Abstand zum Vortief.">Fallback-Tiefs</span>, Preis (CHF), Min-Rabatt, Min-Ersparnis und Händler stehen im <strong>Filter-Popover</strong> der Filterleiste.</div>
           </div>
-  </div>
         </section>
         ${renderReviewSection()}
         <section id="tp-section-alarm" class="tp-section-card tp-section-alarm">
-  <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-alarm-body" data-collapse="tp-section-alarm"><span class="tp-section-title">🔔 Preisalarm</span><span class="tp-chevron" aria-hidden="true"></span></button>
-  <div class="tp-section-body" id="tp-section-alarm-body">
-          <div class="tp-group-head-row">
-            <span>Preisalarm Parameter</span>
+          <div class="tp-section-head-bar">
+            <button type="button" class="tp-section-header" aria-expanded="true" aria-controls="tp-section-alarm-body" data-collapse="tp-section-alarm"><span class="tp-section-title">🔔 Preisalarm</span><span class="tp-chevron" aria-hidden="true"></span></button>
             <button type="button" class="tp-btn-group-reset" data-reset-group="alarm" title="Preisalarm auf Standard zurücksetzen" aria-label="Preisalarm auf Standard zurücksetzen">↺</button>
           </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Füllt beim Klick auf die Glocke das Preisalarm-Formular automatisch aus.">Preisalarm auto-fill</label>
+          <div class="tp-section-body" id="tp-section-alarm-body">
+            <div class="tp-toggle-list">
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label title="Füllt beim Klick auf die Glocke das Preisalarm-Formular automatisch aus.">Preisalarm auto-fill</label>
+                  <span class="tp-switch-desc">Füllt das Preisalarm-Formular beim Klick auf die Glocke automatisch aus</span>
+                </div>
+                <label class="tp-switch tp-blue">
+                  <input type="checkbox" id="tp-alarm-enabled-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label title="Alarmformular sofort einreichen und schliessen">Direkt absenden &amp; schliessen</label>
+                  <span class="tp-switch-desc">Formular ohne Rückfrage einreichen und Dialog schliessen</span>
+                </div>
+                <label class="tp-switch tp-blue">
+                  <input type="checkbox" id="tp-alarm-autosubmit-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
             </div>
-            <label class="tp-switch tp-blue">
-              <input type="checkbox" id="tp-alarm-enabled-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-          <div class="tp-settings-group">
-            <label title="Zielpreis als Prozent des aktuellen Preises für den Preisalarm.">Preisalarm Zielpreis (%)</label>
-            <div class="tp-range-container tp-blue">
-              <input type="range" id="tp-alarm-target-range" min="5" max="99" step="5" value="60">
-              <input type="number" id="tp-alarm-target-val" min="5" max="99" step="1" value="60">
+            <div class="tp-settings-group">
+              <label title="Zielpreis als Prozent des aktuellen Preises für den Preisalarm.">Zielpreis (% des aktuellen Preises)</label>
+              <div class="tp-range-container tp-blue">
+                <input type="range" id="tp-alarm-target-range" min="5" max="99" step="5" value="60">
+                <input type="number" id="tp-alarm-target-val" min="5" max="99" step="1" value="60">
+              </div>
+            </div>
+            <div class="tp-settings-group">
+              <label title="Laufzeit des Preisalarms">Laufzeit</label>
+              <div class="tp-segmented-control tp-segmented-control-blue">
+                <input type="radio" id="tp-dur-90" name="tp-alarm-duration" value="90"><label for="tp-dur-90">3 Monate</label>
+                <input type="radio" id="tp-dur-180" name="tp-alarm-duration" value="180"><label for="tp-dur-180">6 Monate</label>
+                <input type="radio" id="tp-dur-365" name="tp-alarm-duration" value="365"><label for="tp-dur-365">1 Jahr</label>
+                <input type="radio" id="tp-dur-730" name="tp-alarm-duration" value="730"><label for="tp-dur-730">2 Jahre</label>
+              </div>
             </div>
           </div>
-          <div class="tp-settings-group">
-            <label title="Laufzeit des Preisalarms">Laufzeit</label>
-            <div class="tp-segmented-control tp-segmented-control-blue">
-              <input type="radio" id="tp-dur-90" name="tp-alarm-duration" value="90"><label for="tp-dur-90">3 Monate</label>
-              <input type="radio" id="tp-dur-180" name="tp-alarm-duration" value="180"><label for="tp-dur-180">6 Monate</label>
-              <input type="radio" id="tp-dur-365" name="tp-alarm-duration" value="365"><label for="tp-dur-365">1 Jahr</label>
-              <input type="radio" id="tp-dur-730" name="tp-alarm-duration" value="730"><label for="tp-dur-730">2 Jahre</label>
-            </div>
-          </div>
-          <div class="tp-settings-group tp-switch-container">
-            <div class="tp-switch-label">
-              <label title="Alarmformular sofort einreichen und schliessen">Automatisch Absenden &amp; Schliessen</label>
-              <span class="tp-switch-desc">Formular direkt einreichen und Dialog schliessen</span>
-            </div>
-            <label class="tp-switch tp-blue">
-              <input type="checkbox" id="tp-alarm-autosubmit-toggle">
-              <span class="tp-slider"></span>
-            </label>
-          </div>
-  </div>
         </section>
         ${renderDiscordSection()}
         ${renderDataSection()}
@@ -23333,7 +23442,7 @@ const SHADOW_MODAL_STYLES = `
   const COLLAPSE_KEY = 'tp_modal_collapsed';
   const COLLAPSE_IDS = ['tp-section-display', 'tp-section-deals', 'tp-section-filter', 'tp-section-review', 'tp-section-alarm', 'tp-section-discord', 'tp-section-data', 'tp-section-about'];
   const SUB_OPEN_KEY = 'tp_modal_sub_open';
-  const SUB_DEFAULT_OPEN = ['deals-sort'];
+  const SUB_DEFAULT_OPEN = [];
 
   function readCollapsed() {
       try {
@@ -23451,6 +23560,45 @@ const SHADOW_MODAL_STYLES = `
         writeCollapsed(shouldExpand ? [] : cards.map(c => c.id));
         syncCollapseAllBtn(shadow);
       });
+    }
+    const nav = shadow.getElementById('tp-modal-nav');
+    const setActiveNav = (targetId) => {
+      if (!nav || !targetId) return;
+      nav.querySelectorAll('.tp-nav-pill').forEach(p => {
+        p.classList.toggle('tp-nav-active', p.dataset.navTarget === targetId);
+      });
+    };
+    if (nav && !nav.dataset.bound) {
+      nav.dataset.bound = '1';
+      nav.addEventListener('click', (e) => {
+        const pill = e.target?.closest?.('.tp-nav-pill[data-nav-target]');
+        if (!pill || !sectionsEl) return;
+        const targetId = pill.dataset.navTarget;
+        const card = shadow.getElementById(targetId);
+        if (!card) return;
+        if (card.classList.contains('tp-collapsed')) {
+          card.classList.remove('tp-collapsed');
+          card.querySelector('[data-collapse]')?.setAttribute('aria-expanded', 'true');
+          writeCollapsed([...sectionsEl.querySelectorAll('section.tp-collapsed')].map(s => s.id));
+          syncCollapseAllBtn(shadow);
+        }
+        setActiveNav(targetId);
+        card.scrollIntoView({ block: 'start' });
+        card.classList.add('tp-flash');
+        setTimeout(() => card.classList.remove('tp-flash'), 1200);
+      });
+      if (sectionsEl) {
+        sectionsEl.addEventListener('scroll', () => {
+          const containerTop = sectionsEl.getBoundingClientRect().top;
+          let currentId = COLLAPSE_IDS[0];
+          for (const id of COLLAPSE_IDS) {
+            const el = shadow.getElementById(id);
+            if (!el || el.style.display === 'none') continue;
+            if (el.getBoundingClientRect().top - containerTop <= 36) currentId = id;
+          }
+          setActiveNav(currentId);
+        }, { passive: true });
+      }
     }
   }
 
@@ -24092,6 +24240,8 @@ const SHADOW_MODAL_STYLES = `
     const closeModal = () => {
       clearWebhookEditor();
       document.documentElement.style.setProperty('--tp-dim-opacity', CONFIG.DIM_OPACITY);
+      document.documentElement.classList.toggle('tp-hide-ads', !!CONFIG.HIDE_ADS);
+      document.documentElement.classList.toggle('tp-hide-price-badges', !!CONFIG.HIDE_PRICE_BADGES);
       if (typeof els.dialog.close === 'function') els.dialog.close();
       else els.dialog.removeAttribute('open');
     };
@@ -24144,6 +24294,7 @@ const SHADOW_MODAL_STYLES = `
       showToast(`${group.label} auf Standard zurückgesetzt`);
     });
     els.btnClose.addEventListener('click', closeModal);
+    els.shadow?.getElementById('tp-btn-close-x')?.addEventListener('click', closeModal);
     // Native `cancel` (Escape) fires synchronously before `[open]` is removed,
     // avoiding a race with async `close` delivery when clearing secret inputs.
     const resetOnDismiss = () => {
@@ -30902,7 +31053,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.634';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.635';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

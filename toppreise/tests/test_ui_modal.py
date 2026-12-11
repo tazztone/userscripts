@@ -614,10 +614,11 @@ def test_settings_grouped_sections_visible_without_expanding(page: Page):
     assert page.locator('#tp-root >> #tp-section-display >> #tp-keepa-chart-toggle').count() == 1
     assert page.locator('#tp-root >> #tp-btn-save').is_visible()
 
-    # Subsections start collapsed (except deals-sort) and expand cleanly
-    assert page.locator('#tp-root >> details[data-sub="deals-sort"]').get_attribute('open') is not None
+    # Subsections start collapsed and expand cleanly; sorting controls sit directly in Deals
+    assert page.locator('#tp-root >> #tp-section-deals >> #tp-bestpreise-mode-toggle').count() == 1
     assert page.locator('#tp-root >> details[data-sub="deals-weights"]').get_attribute('open') is None
     assert page.locator('#tp-root >> details[data-sub="data-cache"]').get_attribute('open') is None
+    assert page.locator('#tp-root >> details[data-sub="review-prompts"]').get_attribute('open') is None
     page.locator('#tp-root >> details[data-sub="deals-weights"] > summary').click()
     page.locator('#tp-root >> details[data-sub="discord-embeds"] > summary').click()
     page.locator('#tp-root >> details[data-sub="data-cache"] > summary').click()
@@ -903,7 +904,7 @@ def test_settings_reset_to_default_button(page: Page):
 
     btn = page.locator('#tp-root >> #tp-btn-reset-defaults')
     assert btn.is_visible()
-    assert btn.text_content().strip() == 'Einstellungen auf Standardwerte zurücksetzen'
+    assert btn.text_content().strip() == '↺ Standardwerte'
 
     # Check button placement: margin-right pushes it to the left in .tp-modal-actions
     is_left_aligned = page.evaluate("""() => {
@@ -1171,6 +1172,7 @@ def test_ai_provider_save_roundtrip_and_batch_reset_group(page: Page):
 
 def test_ai_prompts_edit_save_long_limit_and_reset(page: Page):
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
 
     single_ta = page.locator('#tp-root >> #tp-review-keyword-input')
     cmp_ta = page.locator('#tp-root >> #tp-batch-compare-prompt-input')
@@ -1263,8 +1265,9 @@ def test_about_section_metadata_links_and_diag_button(page: Page):
 def test_subsections_collapse_persist_and_collapse_all_button(page: Page):
     open_settings(page)
 
-    # Heavy subsections start collapsed; deals-sort starts open
-    assert page.locator('#tp-root >> details[data-sub="deals-sort"]').get_attribute('open') is not None
+    # Heavy subsections start collapsed
+    assert page.locator('#tp-root >> details[data-sub="deals-weights"]').get_attribute('open') is None
+    assert page.locator('#tp-root >> details[data-sub="review-prompts"]').get_attribute('open') is None
     assert page.locator('#tp-root >> details[data-sub="review-tavily"]').get_attribute('open') is None
     assert page.locator('#tp-root >> details[data-sub="data-danger"]').get_attribute('open') is None
 
@@ -1289,7 +1292,14 @@ def test_subsections_collapse_persist_and_collapse_all_button(page: Page):
     assert page.locator('#tp-root >> section.tp-collapsed').count() == 0
     assert collapse_btn.text_content().strip() == 'Alle einklappen'
 
-    page.click('#tp-root >> #tp-btn-close')
+    # Quick-jump nav expands a collapsed section and header X closes modal
+    page.locator('#tp-root >> #tp-section-alarm >> button.tp-section-header').click()
+    assert not page.locator('#tp-root >> #tp-section-alarm >> .tp-section-body').is_visible()
+    page.locator('#tp-root >> .tp-nav-pill[data-nav-target="tp-section-alarm"]').click()
+    assert page.locator('#tp-root >> #tp-section-alarm >> .tp-section-body').is_visible()
+
+    page.click('#tp-root >> #tp-btn-close-x')
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
 
 
 def test_reorganized_section_order_and_control_placement(page: Page):
@@ -1325,6 +1335,7 @@ def test_reorganized_section_order_and_control_placement(page: Page):
 
 def test_compare_chip_unfocused_appends_and_single_search_typo_warn(page: Page):
     open_settings(page)
+    page.locator('#tp-root >> details[data-sub="review-prompts"] > summary').click()
     item_input = page.locator('#tp-root >> #tp-batch-compare-item-input')
     initial_tpl = item_input.input_value()
     assert '{url}' not in initial_tpl

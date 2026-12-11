@@ -251,6 +251,8 @@ export function wireModalActions(els) {
   const closeModal = () => {
     clearWebhookEditor();
     document.documentElement.style.setProperty('--tp-dim-opacity', CONFIG.DIM_OPACITY);
+    document.documentElement.classList.toggle('tp-hide-ads', !!CONFIG.HIDE_ADS);
+    document.documentElement.classList.toggle('tp-hide-price-badges', !!CONFIG.HIDE_PRICE_BADGES);
     if (typeof els.dialog.close === 'function') els.dialog.close();
     else els.dialog.removeAttribute('open');
   };
@@ -303,6 +305,7 @@ export function wireModalActions(els) {
     showToast(`${group.label} auf Standard zurückgesetzt`);
   });
   els.btnClose.addEventListener('click', closeModal);
+  els.shadow?.getElementById('tp-btn-close-x')?.addEventListener('click', closeModal);
   // Native `cancel` (Escape) fires synchronously before `[open]` is removed,
   // avoiding a race with async `close` delivery when clearing secret inputs.
   const resetOnDismiss = () => {

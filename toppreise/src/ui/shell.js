@@ -48,11 +48,24 @@ export function ensureSkeleton() {
       <dialog id="tp-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="tp-settings-title">
         <div class="tp-modal-header">
           <h3 id="tp-settings-title">Toppreise Suite Einstellungen</h3>
-          <button type="button" id="tp-btn-collapse-all" class="tp-btn tp-btn-secondary tp-btn-compact" aria-label="Alle Bereiche ein- oder ausklappen">Alle einklappen</button>
+          <div class="tp-modal-header-actions">
+            <button type="button" id="tp-btn-collapse-all" class="tp-btn tp-btn-secondary tp-btn-compact" aria-label="Alle Bereiche ein- oder ausklappen">Alle einklappen</button>
+            <button type="button" id="tp-btn-close-x" class="tp-modal-close-x" title="Schliessen" aria-label="Einstellungen schliessen">✕</button>
+          </div>
         </div>
+        <nav id="tp-modal-nav" class="tp-modal-nav" aria-label="Bereiche">
+          <button type="button" class="tp-nav-pill tp-nav-active" data-nav-target="tp-section-display">🖥️ Ansicht</button>
+          <button type="button" class="tp-nav-pill" data-nav-target="tp-section-deals">💎 Deals</button>
+          <button type="button" class="tp-nav-pill" data-nav-target="tp-section-filter">🧹 Filtern</button>
+          <button type="button" class="tp-nav-pill" data-nav-target="tp-section-review">🌐 Suche</button>
+          <button type="button" class="tp-nav-pill" data-nav-target="tp-section-alarm">🔔 Alarm</button>
+          <button type="button" class="tp-nav-pill" data-nav-target="tp-section-discord">💬 Discord</button>
+          <button type="button" class="tp-nav-pill" data-nav-target="tp-section-data">💾 Daten</button>
+          <button type="button" class="tp-nav-pill" data-nav-target="tp-section-about">ℹ️ Über</button>
+        </nav>
         <div id="tp-settings-sections"></div>
         <div class="tp-modal-actions">
-          <button type="button" class="tp-btn tp-btn-secondary" id="tp-btn-reset-defaults" title="Setzt alle Einstellungen auf die Standardwerte zurück">Einstellungen auf Standardwerte zurücksetzen</button>
+          <button type="button" class="tp-btn tp-btn-secondary" id="tp-btn-reset-defaults" title="Setzt alle Einstellungen auf die Standardwerte zurück">↺ Standardwerte</button>
           <button type="button" class="tp-btn tp-btn-secondary" id="tp-btn-close">Abbrechen</button>
           <button type="button" class="tp-btn tp-btn-primary" id="tp-btn-save">Speichern</button>
         </div>
