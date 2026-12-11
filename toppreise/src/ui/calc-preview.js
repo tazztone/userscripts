@@ -42,8 +42,15 @@ export function previewStats(points, o) {
   const dRecord = score ? score.dRecord : ((live.isNewRecord && live.previousLow > cardPrice) ? pctDrop(live.previousLow, cardPrice) : 0);
   const recordLow = live.previousLow ?? 0;
   const cutoffTs = horizonDays > 0 && !medianFallback ? now - horizonDays * DAY_MS : null;
+  let failReason = null;
+  if (!qualifies) {
+    const effectiveLow = Math.min(tiefstpreis || Infinity, cardPrice || Infinity);
+    if (clean.length < minPoints) failReason = 'min-points';
+    else if (hoechstpreis && effectiveLow > 0 && ((hoechstpreis - effectiveLow) / effectiveLow) < 0.02) failReason = 'flat-history';
+    else if (tiefstpreis > 0 && cardPrice > 0 && priceToCents(cardPrice) > priceToCents(tiefstpreis)) failReason = 'above-low';
+  }
 
-  return { median, medianFallback, windowCount, activeCount: clean.length, dropped: san.filteredOutliers || [], tiefstpreis, dMedian, dRecord, badge, qualifies, clean, localMedians: ((san.filteredOutliers || []).length === 0 && san.localMedians) ? san.localMedians : rollingMedians(clean), recordLow, cutoffTs, filterMedian: enabled ? (san.rawMedian || 0) : 0 };
+  return { median, medianFallback, windowCount, activeCount: clean.length, dropped: san.filteredOutliers || [], tiefstpreis, dMedian, dRecord, badge, qualifies, failReason, clean, localMedians: ((san.filteredOutliers || []).length === 0 && san.localMedians) ? san.localMedians : rollingMedians(clean), recordLow, cutoffTs, filterMedian: enabled ? (san.rawMedian || 0) : 0 };
 }
 
 export function cropPreviewWindow(clean, dropped, cutoffTs) {
@@ -124,7 +131,7 @@ function decimateIndices(pts, maxPoints) {
 export function previewCoords(clean, o = {}) {
   const w = o.w || 296;
   const h = o.h || 110;
-  const m = PV_MARGIN;
+  const m = o.marginRight != null ? { ...PV_MARGIN, right: o.marginRight } : PV_MARGIN;
   const innerW = w - m.left - m.right;
   const innerH = h - m.top - m.bottom;
   const rawPts = clean || [];
@@ -190,7 +197,7 @@ export function buildCalcPreview() {
   const opts = `<optgroup label="Beispiel-Historien">${Object.values(PRESETS).map(p => `<option value="${p.id}"${p.id === 's26' ? ' selected' : ''}>${p.label}</option>`).join('')}</optgroup>`;
   box.innerHTML = `<div class="tp-preview-head"><span>Live-Vorschau</span><select id="tp-preview-preset-select" class="tp-preview-select" title="Beispiel-Historie für die Vorschau">${opts}</select></div>`
     + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-band">▉</span> Band</span><span><span class="tp-pv-k-demo">···</span> Demo</span><span><span class="tp-pv-k-g">×</span> Glitch</span></div>`
-    + `<svg id="tp-preview-svg" viewBox="0 0 296 110" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
+    + `<svg id="tp-preview-svg" viewBox="0 0 420 132" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
     + `<div id="tp-preview-legend"></div><div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
   const sel = box.querySelector('#tp-preview-preset-select');
   if (sel) sel.addEventListener('change', () => {
@@ -284,21 +291,26 @@ export function refreshCalcPreview(opts = {}) {
   const st = previewStats(points, { band, hours, enabled, horizonDays, weightRecord, minPoints, cardPrice, now });
   const { visibleDropped } = cropPreviewWindow(st.clean, st.dropped, st.cutoffTs);
   const visibleRaw = (enabled && visibleDropped.length > 0) ? (st.cutoffTs ? points.filter(p => p[0] >= st.cutoffTs) : points) : null;
-  const co = previewCoords(st.clean, { median: st.median, localMedians: st.localMedians, band: enabled ? band : 0, cardPrice, dropped: visibleDropped, recordLow: st.recordLow, raw: visibleRaw, maxPoints: 400 });
+  const SVG_W = 420;
+  const SVG_H = 132;
+  const SVG_MR = 64;
+  const plotRight = SVG_W - SVG_MR;
+  const plotBottom = SVG_H - PV_MARGIN.bottom;
+  const co = previewCoords(st.clean, { w: SVG_W, h: SVG_H, marginRight: SVG_MR, median: st.median, localMedians: st.localMedians, band: enabled ? band : 0, cardPrice, dropped: visibleDropped, recordLow: st.recordLow, raw: visibleRaw, maxPoints: 400 });
   const f1 = v => v.toFixed(1);
   const mainStroke = st.activeCount < minPoints ? '#94a3b8' : '#3b82f6';
   let s = '';
   if (co.rawAttr) s += `<polyline class="tp-pv-raw" points="${co.rawAttr}" fill="none" stroke="#94a3b8" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
   if (st.cutoffTs != null) {
     const cx = co.fracX(st.cutoffTs);
-    s += `<rect x="${PV_MARGIN.left}" y="${PV_MARGIN.top}" width="${f1(Math.max(0, cx - PV_MARGIN.left))}" height="${110 - PV_MARGIN.top - PV_MARGIN.bottom}" fill="var(--tp-mut, #64748b)" opacity="0.22"/>`;
-    s += `<line class="tp-pv-cut" x1="${f1(cx)}" x2="${f1(cx)}" y1="${PV_MARGIN.top}" y2="${110 - PV_MARGIN.bottom}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="3 2" stroke-width="1"/>`;
-    s += `<text x="${f1(cx + 3)}" y="${PV_MARGIN.top + 8}" font-size="8" fill="var(--tp-mut, #64748b)">${horizonText(horizonDays)}</text>`;
+    s += `<rect x="${PV_MARGIN.left}" y="${PV_MARGIN.top}" width="${f1(Math.max(0, cx - PV_MARGIN.left))}" height="${plotBottom - PV_MARGIN.top}" fill="var(--tp-mut, #64748b)" opacity="0.22"/>`;
+    s += `<line class="tp-pv-cut" x1="${f1(cx)}" x2="${f1(cx)}" y1="${PV_MARGIN.top}" y2="${plotBottom}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="3 2" stroke-width="1"/>`;
+    s += `<text class="tp-pv-cut-lbl" x="${f1(cx + 3)}" y="${PV_MARGIN.top + 8}" font-size="8.5" fill="var(--tp-mut, #64748b)">${horizonText(horizonDays)}</text>`;
   }
   if (Array.isArray(co.xTicks)) {
     for (const xt of co.xTicks) {
-      s += `<line class="tp-pv-xgrid" x1="${f1(xt.x)}" x2="${f1(xt.x)}" y1="${PV_MARGIN.top}" y2="${110 - PV_MARGIN.bottom}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.22" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
-      s += `<text class="tp-pv-xlabel" x="${f1(xt.x)}" y="${110 - PV_MARGIN.bottom + 11}" font-size="8" fill="var(--tp-mut, #64748b)" text-anchor="middle">${xt.label}</text>`;
+      s += `<line class="tp-pv-xgrid" x1="${f1(xt.x)}" x2="${f1(xt.x)}" y1="${PV_MARGIN.top}" y2="${plotBottom}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.22" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
+      s += `<text class="tp-pv-xlabel" x="${f1(xt.x)}" y="${plotBottom + 11}" font-size="8.5" fill="var(--tp-mut, #64748b)" text-anchor="middle">${xt.label}</text>`;
     }
   }
   if (co.ribbonAttr != null) s += `<polygon class="tp-pv-band" points="${co.ribbonAttr}" fill="#3b82f6" opacity="0.08"/>`;
@@ -306,14 +318,14 @@ export function refreshCalcPreview(opts = {}) {
     if (edge != null) s += `<polyline class="tp-pv-band-edge" points="${edge}" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
   }
   for (const t of co.ticks) {
-    s += `<line class="tp-pv-ygrid" x1="${PV_MARGIN.left}" x2="${296 - PV_MARGIN.right}" y1="${f1(t.y)}" y2="${f1(t.y)}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.18" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
+    s += `<line class="tp-pv-ygrid" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(t.y)}" y2="${f1(t.y)}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.18" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
     s += `<text x="36" y="${f1(t.y + 3)}" font-size="9" fill="var(--tp-mut, #64748b)" text-anchor="end">${t.label}</text>`;
   }
   if (st.recordLow > 0 && st.dRecord > 0 && co.recordY !== null) {
-    s += `<line class="tp-pv-rec" x1="${PV_MARGIN.left}" x2="${296 - PV_MARGIN.right}" y1="${f1(co.recordY)}" y2="${f1(co.recordY)}" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * weightRecord}"/>`;
+    s += `<line class="tp-pv-rec" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(co.recordY)}" y2="${f1(co.recordY)}" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * weightRecord}"/>`;
   }
   if (co.medianY !== null) {
-    s += `<line class="tp-pv-med" x1="${PV_MARGIN.left}" x2="${296 - PV_MARGIN.right}" y1="${f1(co.medianY)}" y2="${f1(co.medianY)}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * (1 - weightRecord)}"/>`;
+    s += `<line class="tp-pv-med" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(co.medianY)}" y2="${f1(co.medianY)}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * (1 - weightRecord)}"/>`;
   }
   if (co.pointsAttr) {
     s += `<polyline class="tp-pv-main" points="${co.pointsAttr}" fill="none" stroke="${mainStroke}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
@@ -326,19 +338,61 @@ export function refreshCalcPreview(opts = {}) {
     s += `<line x1="${PV_MARGIN.left}" x2="${f1(co.anchor.x)}" y1="${f1(co.anchor.y)}" y2="${f1(co.anchor.y)}" stroke="${mainStroke}" stroke-dasharray="2 2" stroke-width="1"/>`;
     s += `<circle cx="${f1(co.anchor.x)}" cy="${f1(co.anchor.y)}" r="3" fill="${mainStroke}" stroke="var(--tp-bg, #fff)" stroke-width="1"/>`;
   }
+  // Right-gutter direct labels (Ø, Rekord, Demo) with vertical anti-collision spacing
+  const gutterLabels = [];
+  if (co.medianY !== null && st.median > 0) {
+    gutterLabels.push({ y: co.medianY, text: `Ø ${fmtPreviewMedian(st.median)}`, fill: 'var(--tp-mut, #64748b)', cls: 'tp-pv-lbl-med' });
+  }
+  if (st.recordLow > 0 && st.dRecord > 0 && co.recordY !== null) {
+    gutterLabels.push({ y: co.recordY, text: `Rek ${fmtPreviewMedian(st.recordLow)}`, fill: '#d97706', cls: 'tp-pv-lbl-rec' });
+  }
+  if (co.anchor && cardPrice > 0) {
+    gutterLabels.push({ y: co.anchor.y, text: `CHF ${fmtPreviewMedian(cardPrice)}`, fill: mainStroke, cls: 'tp-pv-lbl-demo' });
+  }
+  gutterLabels.sort((a, b) => a.y - b.y);
+  const minGap = 11;
+  const minY = PV_MARGIN.top + 6;
+  const maxY = plotBottom - 2;
+  for (let i = 0; i < gutterLabels.length; i++) {
+    gutterLabels[i].y = Math.max(minY, Math.min(maxY, gutterLabels[i].y));
+    if (i > 0 && gutterLabels[i].y - gutterLabels[i - 1].y < minGap) {
+      gutterLabels[i].y = gutterLabels[i - 1].y + minGap;
+    }
+  }
+  for (let i = gutterLabels.length - 1; i >= 0; i--) {
+    if (gutterLabels[i].y > maxY) gutterLabels[i].y = maxY;
+    if (i > 0 && gutterLabels[i].y - gutterLabels[i - 1].y < minGap) {
+      gutterLabels[i - 1].y = Math.max(minY, gutterLabels[i].y - minGap);
+    }
+  }
+  for (const gl of gutterLabels) {
+    s += `<text class="tp-pv-glbl ${gl.cls}" x="${plotRight + 5}" y="${f1(gl.y + 3)}" font-size="8.5" font-weight="600" fill="${gl.fill}">${gl.text}</text>`;
+  }
   svg.innerHTML = s;
   const n = visibleDropped.length;
   if (!enabled) {
     legend.textContent = 'Ausreisser-Filter aus — Rohhistorie';
   } else {
-    legend.innerHTML = `<span class="tp-pv-chip">🧹 ${n} Glitch${n === 1 ? '' : 'es'}</span><span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
+    legend.innerHTML = `<span class="tp-pv-chip" data-term="band">🧹 ${n} Glitch${n === 1 ? '' : 'es'}</span><span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
   }
   if (st.qualifies) {
     const w = Math.round(weightRecord * 100);
-    const pctText = st.badge === 0 ? '0%' : `−${st.badge}%`;
-    blend.innerHTML = `<span class="badge-dif tp-deal-alltime-low">⚖️ ${pctText}</span><span class="tp-pv-formula"><i style="width:${100 - w}%"></i><b style="width:${w}%"></b></span>`;
+    const wMed = 100 - w;
+    if (st.badge === 0) {
+      blend.innerHTML = `<div class="tp-pv-formula-card"><div class="tp-pv-eq">Preis entspricht Ø &amp; Rekord</div><div class="tp-pv-res"><span class="badge-dif tp-deal-alltime-low">⚖️ 0%</span><span class="tp-pv-formula-note">Neutraler 0%-Deal</span></div></div>`;
+    } else {
+      const terms = [];
+      if (wMed > 0) terms.push(`<span class="tp-pv-term" data-term="median">Ø ${fmtPreviewMedian(st.median)} (−${st.dMedian}%) × ${wMed}%</span>`);
+      if (w > 0) terms.push(`<span class="tp-pv-term" data-term="record">Rek ${st.recordLow > 0 ? fmtPreviewMedian(st.recordLow) : '–'} (−${st.dRecord}%) × ${w}%</span>`);
+      blend.innerHTML = `<div class="tp-pv-formula-card"><div class="tp-pv-eq">${terms.join(' <span class="tp-pv-op">+</span> ')}</div><div class="tp-pv-res"><span class="badge-dif tp-deal-alltime-low">⚖️ −${st.badge}%</span><span class="tp-pv-formula"><i style="width:${wMed}%"></i><b style="width:${w}%"></b></span><span class="tp-pv-formula-note">Gewichtete Differenz</span></div></div>`;
+    }
+  } else if (st.failReason === 'min-points') {
+    blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Fallback-Tief: ${st.activeCount} &lt; ${minPoints} Mindestpunkte – Badge zeigt Vortief-Abstand</div>`;
+  } else if (st.failReason === 'flat-history') {
+    blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Fallback-Tief: flache Historie (&lt;2% Schwankung) – Badge zeigt Vortief-Abstand</div>`;
   } else {
-    blend.textContent = 'kein Tiefstpreis zum Demo-Preis – kein Badge';
+    const lowPart = st.tiefstpreis > 0 ? ` über Tiefstpreis CHF ${fmtPreviewMedian(st.tiefstpreis)}` : '';
+    blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Demo-Preis CHF ${fmtPreviewMedian(cardPrice)}${lowPart} – kein Badge</div>`;
   }
   const windowPart = horizonDays === 0 ? `${st.windowCount} Punkte` : `${st.windowCount} im Fenster`;
   status.textContent = `\u00d8 ${fmtPreviewMedian(st.median)} \u00b7 ${horizonText(horizonDays)} \u00b7 ${windowPart} \u00b7 ${st.activeCount} aktiv (min. ${minPoints} ${st.activeCount >= minPoints ? '\u2713' : '\u2717'})`;

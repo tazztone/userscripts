@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.630
+// @version      2.18.631
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -2089,15 +2089,20 @@ const STYLES_OVERLAYS = `
     position: absolute !important;
     right: 0 !important;
     top: calc(100% + 8px) !important;
-    width: 320px !important;
+    width: 460px !important;
+    max-width: 94vw !important;
+    max-height: min(82vh, 760px) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    box-sizing: border-box !important;
     display: none !important;
     flex-direction: column !important;
-    gap: 10px !important;
+    gap: 12px !important;
     background: var(--tp-bg) !important;
     border: 1.5px solid var(--tp-line-soft) !important;
     border-radius: var(--tp-r-lg) !important;
     box-shadow: var(--tp-shadow-pop) !important;
-    padding: 12px !important;
+    padding: 14px !important;
     z-index: 120 !important;
   }
   #tp-bar-calc-popover.tp-show { display: flex !important; }
@@ -2106,6 +2111,8 @@ const STYLES_OVERLAYS = `
     left: 0 !important;
     top: calc(100% + 8px) !important;
     width: 390px !important;
+    max-width: 92vw !important;
+    box-sizing: border-box !important;
     max-height: min(70vh, 560px) !important;
     overflow-y: auto !important;
     display: none !important;
@@ -2237,25 +2244,33 @@ const STYLES_OVERLAYS = `
     flex-direction: column !important;
     gap: 2px !important;
   }
-  .tp-calc-head .tp-glossary-term,
-  .tp-threshold-wrapper .tp-stepper-label.tp-glossary-term {
+  .tp-calc-head .tp-calc-title,
+  .tp-calc-head .tp-glossary-term {
     font-weight: 700 !important;
     font-size: var(--tp-fs-md) !important;
     color: var(--tp-txt) !important;
     line-height: 1.3 !important;
     text-decoration: none !important;
   }
-  .tp-threshold-wrapper .tp-stepper-label.tp-glossary-term {
-    font-size: 11px !important;
-    font-weight: 600 !important;
-    color: var(--tp-txt-dim) !important;
-  }
-  .tp-calc-head span:not(.tp-glossary-term) {
+  .tp-calc-head span:not(.tp-calc-title):not(.tp-glossary-term) {
     display: block !important;
     font-weight: 400 !important;
     font-size: var(--tp-fs-xs) !important;
     color: var(--tp-mut) !important;
     line-height: 1.3 !important;
+  }
+  .tp-calc-section {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    min-width: 0 !important;
+  }
+  .tp-calc-section-title {
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.05em !important;
+    color: var(--tp-mut) !important;
   }
   #tp-bar-calc-popover .tp-threshold-wrapper {
     background: transparent !important;
@@ -2263,17 +2278,162 @@ const STYLES_OVERLAYS = `
     box-shadow: none !important;
     height: auto !important;
     padding: 0 !important;
-    display: grid !important;
-    grid-template-columns: 92px 68px 1fr !important;
-    align-items: center !important;
-    gap: 8px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 3px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
   }
-  #tp-bar-calc-popover #tp-bar-outlier-wrapper { justify-content: flex-start !important; }
-  #tp-bar-outlier-band-range, #tp-bar-outlier-hours-range { accent-color: var(--tp-acc) !important; width: 100% !important; }
+  .tp-calc-row-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    min-width: 0 !important;
+  }
+  #tp-bar-calc-popover .tp-threshold-wrapper .tp-stepper-label {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: var(--tp-txt) !important;
+    height: auto !important;
+    line-height: 1.25 !important;
+  }
+  #tp-bar-calc-popover .tp-weight-label,
+  #tp-bar-calc-popover #tp-bar-horizon-label,
+  #tp-bar-calc-popover #tp-bar-minpoints-label {
+    min-width: 0 !important;
+    height: auto !important;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    color: var(--tp-txt) !important;
+    justify-content: flex-end !important;
+    text-align: right !important;
+  }
+  .tp-calc-hint {
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+    color: var(--tp-mut) !important;
+    white-space: normal !important;
+  }
+  .tp-calc-poles {
+    display: flex !important;
+    justify-content: space-between !important;
+    font-size: 10px !important;
+    color: var(--tp-mut) !important;
+    line-height: 1.2 !important;
+    margin-top: -2px !important;
+  }
+  .tp-calc-chips {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+    margin-top: 3px !important;
+  }
+  .tp-calc-chip {
+    background: var(--tp-bg-sub) !important;
+    border: 1px solid var(--tp-line) !important;
+    color: var(--tp-txt-dim) !important;
+    border-radius: var(--tp-r-pill) !important;
+    padding: 2px 9px !important;
+    min-height: 22px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    line-height: 1.2 !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+  }
+  .tp-calc-chip:hover {
+    background: var(--tp-tint-hover) !important;
+    color: var(--tp-txt) !important;
+  }
+  .tp-calc-chip.tp-active {
+    background: rgba(99, 102, 241, 0.16) !important;
+    border-color: rgba(99, 102, 241, 0.55) !important;
+    color: var(--tp-indigo-txt, #4f46e5) !important;
+  }
+  .tp-calc-chip:focus-visible {
+    outline: 2px solid var(--tp-focus) !important;
+    outline-offset: 1px !important;
+  }
+  .tp-calc-toggle-row {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    min-width: 0 !important;
+  }
+  #tp-bar-calc-popover #tp-bar-outlier-label {
+    justify-content: flex-start !important;
+    text-align: left !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+  }
+  .tp-calc-details {
+    border: 1px solid var(--tp-line) !important;
+    border-radius: var(--tp-r-md) !important;
+    background: var(--tp-bg-sub) !important;
+    padding: 0 !important;
+    min-width: 0 !important;
+  }
+  .tp-calc-details-summary {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 7px 10px !important;
+    min-height: 32px !important;
+    box-sizing: border-box !important;
+    cursor: pointer !important;
+    list-style: none !important;
+    user-select: none !important;
+  }
+  .tp-calc-details-summary::-webkit-details-marker { display: none !important; }
+  .tp-calc-details-title {
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    color: var(--tp-txt) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+  }
+  .tp-calc-details-title::before {
+    content: "▸" !important;
+    font-size: 10px !important;
+    color: var(--tp-mut) !important;
+    transition: transform 0.15s ease !important;
+  }
+  .tp-calc-details[open] .tp-calc-details-title::before {
+    transform: rotate(90deg) !important;
+  }
+  .tp-calc-details-pill {
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    color: var(--tp-txt-dim) !important;
+    background: var(--tp-bg) !important;
+    border: 1px solid var(--tp-line) !important;
+    border-radius: var(--tp-r-pill) !important;
+    padding: 1px 8px !important;
+    white-space: nowrap !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+  .tp-calc-details-body {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    padding: 8px 10px 10px !important;
+    border-top: 1px solid var(--tp-line) !important;
+    min-width: 0 !important;
+  }
+  #tp-bar-outlier-band-range, #tp-bar-outlier-hours-range { accent-color: var(--tp-acc) !important; }
   #tp-bar-calc-popover .tp-threshold-wrapper input[type="range"] {
-    flex: 1 !important;
-    width: auto !important;
-    height: 26px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    height: 24px !important;
+    margin: 0 !important;
     cursor: pointer !important;
   }
   #tp-bar-calc-popover .tp-threshold-wrapper input[type="range"]::-webkit-slider-thumb {
@@ -2284,29 +2444,71 @@ const STYLES_OVERLAYS = `
     width: 16px !important;
     height: 16px !important;
   }
-  #tp-bar-calc-popover #tp-bar-horizon-range { width: auto !important; }
-  #tp-bar-calc-popover #tp-bar-weight-range { width: auto !important; }
   .tp-calc-reset { align-self: flex-end !important; }
-  #tp-bar-calc-popover { max-height: min(70vh, 560px) !important; overflow-y: auto !important; }
-  #tp-calc-preview { border-top: 1px solid var(--tp-line) !important; margin-top: 6px !important; padding-top: 6px !important; display: flex !important; flex-direction: column !important; gap: 4px !important; }
-  .tp-preview-head { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; }
-  .tp-preview-select { font-size: 11px !important; max-width: 190px !important; min-height: 28px !important; border: 1px solid var(--tp-line) !important; border-radius: var(--tp-r-md) !important; padding: 3px 8px !important; background: transparent !important; color: var(--tp-txt) !important; }
+  #tp-calc-preview { border-top: 1px solid var(--tp-line) !important; margin-top: 2px !important; padding-top: 10px !important; display: flex !important; flex-direction: column !important; gap: 6px !important; min-width: 0 !important; }
+  .tp-preview-head { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; font-size: 12px !important; font-weight: 600 !important; color: var(--tp-txt) !important; }
+  .tp-preview-select { font-size: 11px !important; max-width: 240px !important; min-height: 28px !important; border: 1px solid var(--tp-line) !important; border-radius: var(--tp-r-md) !important; padding: 3px 8px !important; background: var(--tp-bg-sub) !important; color: var(--tp-txt) !important; }
+  .tp-preview-select option,
+  .tp-preview-select optgroup { background: var(--tp-bg) !important; color: var(--tp-txt) !important; }
   #tp-preview-svg { width: 100% !important; height: auto !important; display: block !important; }
-  #tp-preview-legend, #tp-preview-blend, #tp-preview-status { font-size: 11px !important; color: var(--tp-txt-dim) !important; }
-  #tp-preview-key { font-size: 11px !important; color: var(--tp-txt-dim) !important; display: flex !important; gap: 10px !important; }
+  #tp-preview-legend, #tp-preview-blend, #tp-preview-status { font-size: 11px !important; color: var(--tp-txt-dim) !important; min-width: 0 !important; }
+  #tp-preview-key { font-size: 11px !important; color: var(--tp-txt-dim) !important; display: flex !important; flex-wrap: wrap !important; row-gap: 2px !important; column-gap: 10px !important; }
   #tp-preview-key .tp-pv-k-main { color: var(--tp-blue) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-med { color: var(--tp-mut) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-rec { color: var(--tp-warn) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-g { color: var(--tp-rose) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-demo { color: var(--tp-blue) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-band { color: var(--tp-blue) !important; opacity: 0.8 !important; font-weight: 700 !important; }
+  .tp-pv-formula-card {
+    background: var(--tp-bg-sub) !important;
+    border: 1px solid var(--tp-line) !important;
+    border-radius: var(--tp-r-md) !important;
+    padding: 7px 9px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 5px !important;
+    box-sizing: border-box !important;
+  }
+  .tp-pv-formula-card.tp-pv-fallback {
+    color: var(--tp-txt-dim) !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+  .tp-pv-eq {
+    font-size: 11px !important;
+    color: var(--tp-txt-dim) !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+  .tp-pv-term {
+    padding: 1px 5px !important;
+    border-radius: 4px !important;
+    transition: background 0.15s ease, color 0.15s ease !important;
+  }
+  .tp-pv-op { color: var(--tp-mut) !important; font-weight: 700 !important; }
+  .tp-pv-res {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+  }
+  .tp-pv-formula-note {
+    font-size: 10.5px !important;
+    color: var(--tp-mut) !important;
+  }
   #tp-calc-preview[data-focus="weight"] .tp-pv-main { stroke-width: 2.5 !important; }
   #tp-calc-preview[data-focus="weight"] .tp-pv-med, #tp-calc-preview[data-focus="weight"] .tp-pv-rec { opacity: 1 !important; }
+  #tp-calc-preview[data-focus="weight"] .tp-pv-term { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
   #tp-calc-preview[data-focus="band"] .tp-pv-band { opacity: 0.32 !important; }
   #tp-calc-preview[data-focus="band"] .tp-pv-x { font-weight: 700 !important; }
+  #tp-calc-preview[data-focus="band"] .tp-pv-chip[data-term="band"] { border-color: var(--tp-blue) !important; color: var(--tp-txt) !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-cut { stroke-width: 2 !important; }
-  .tp-pv-chip { font-size: 11px !important; border: 1px solid var(--tp-line) !important; border-radius: 999px !important; padding: 0 8px !important; margin-right: 6px !important; white-space: nowrap !important; }
-  .tp-pv-formula { display: inline-flex !important; width: 64px !important; height: 8px !important; border-radius: 4px !important; overflow: hidden !important; vertical-align: middle !important; margin-left: 6px !important; }
+  #tp-calc-preview[data-focus="window"] .tp-pv-term[data-term="median"] { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
+  .tp-pv-chip { font-size: 11px !important; border: 1px solid var(--tp-line) !important; border-radius: 999px !important; padding: 1px 8px !important; margin-right: 6px !important; white-space: nowrap !important; display: inline-block !important; }
+  .tp-pv-formula { display: inline-flex !important; width: 64px !important; height: 8px !important; border-radius: 4px !important; overflow: hidden !important; vertical-align: middle !important; }
   .tp-pv-formula > i { background: #64748b !important; display: block !important; }
   .tp-pv-formula > b { background: #f59e0b !important; display: block !important; }
   .tp-bar-stepper-group {
@@ -2385,6 +2587,15 @@ const STYLES_OVERLAYS = `
     #tp-bar-calc-popover .tp-threshold-wrapper input[type="range"] {
       height: 34px !important;
     }
+    .tp-calc-details-summary {
+      min-height: 38px !important;
+      touch-action: manipulation !important;
+    }
+    .tp-calc-chip {
+      min-height: 30px !important;
+      padding: 4px 10px !important;
+      touch-action: manipulation !important;
+    }
     #tp-bar-calc-popover .tp-threshold-wrapper input[type="range"]::-webkit-slider-thumb {
       width: 22px !important;
       height: 22px !important;
@@ -2399,7 +2610,7 @@ const STYLES_OVERLAYS = `
     .tp-filter-main-row { flex-wrap: wrap !important; }
     .tp-group-deals { margin-left: 0 !important; }
     .tp-divider { display: none !important; }
-    #tp-bar-calc-popover { width: min(320px, 92vw) !important; }
+    #tp-bar-calc-popover { width: min(460px, 94vw) !important; }
   }
   @media (max-width: 700px) {
     .tp-input-wrapper { flex: 1 1 100% !important; max-width: none !important; }
@@ -24661,8 +24872,15 @@ const SHADOW_MODAL_STYLES = `
     const dRecord = score ? score.dRecord : ((live.isNewRecord && live.previousLow > cardPrice) ? pctDrop(live.previousLow, cardPrice) : 0);
     const recordLow = live.previousLow ?? 0;
     const cutoffTs = horizonDays > 0 && !medianFallback ? now - horizonDays * DAY_MS : null;
+    let failReason = null;
+    if (!qualifies) {
+      const effectiveLow = Math.min(tiefstpreis || Infinity, cardPrice || Infinity);
+      if (clean.length < minPoints) failReason = 'min-points';
+      else if (hoechstpreis && effectiveLow > 0 && ((hoechstpreis - effectiveLow) / effectiveLow) < 0.02) failReason = 'flat-history';
+      else if (tiefstpreis > 0 && cardPrice > 0 && priceToCents(cardPrice) > priceToCents(tiefstpreis)) failReason = 'above-low';
+    }
 
-    return { median, medianFallback, windowCount, activeCount: clean.length, dropped: san.filteredOutliers || [], tiefstpreis, dMedian, dRecord, badge, qualifies, clean, localMedians: ((san.filteredOutliers || []).length === 0 && san.localMedians) ? san.localMedians : rollingMedians(clean), recordLow, cutoffTs, filterMedian: enabled ? (san.rawMedian || 0) : 0 };
+    return { median, medianFallback, windowCount, activeCount: clean.length, dropped: san.filteredOutliers || [], tiefstpreis, dMedian, dRecord, badge, qualifies, failReason, clean, localMedians: ((san.filteredOutliers || []).length === 0 && san.localMedians) ? san.localMedians : rollingMedians(clean), recordLow, cutoffTs, filterMedian: enabled ? (san.rawMedian || 0) : 0 };
   }
 
   function cropPreviewWindow(clean, dropped, cutoffTs) {
@@ -24743,7 +24961,7 @@ const SHADOW_MODAL_STYLES = `
   function previewCoords(clean, o = {}) {
     const w = o.w || 296;
     const h = o.h || 110;
-    const m = PV_MARGIN;
+    const m = o.marginRight != null ? { ...PV_MARGIN, right: o.marginRight } : PV_MARGIN;
     const innerW = w - m.left - m.right;
     const innerH = h - m.top - m.bottom;
     const rawPts = clean || [];
@@ -24809,7 +25027,7 @@ const SHADOW_MODAL_STYLES = `
     const opts = `<optgroup label="Beispiel-Historien">${Object.values(PRESETS).map(p => `<option value="${p.id}"${p.id === 's26' ? ' selected' : ''}>${p.label}</option>`).join('')}</optgroup>`;
     box.innerHTML = `<div class="tp-preview-head"><span>Live-Vorschau</span><select id="tp-preview-preset-select" class="tp-preview-select" title="Beispiel-Historie für die Vorschau">${opts}</select></div>`
       + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-band">▉</span> Band</span><span><span class="tp-pv-k-demo">···</span> Demo</span><span><span class="tp-pv-k-g">×</span> Glitch</span></div>`
-      + `<svg id="tp-preview-svg" viewBox="0 0 296 110" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
+      + `<svg id="tp-preview-svg" viewBox="0 0 420 132" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
       + `<div id="tp-preview-legend"></div><div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
     const sel = box.querySelector('#tp-preview-preset-select');
     if (sel) sel.addEventListener('change', () => {
@@ -24903,21 +25121,26 @@ const SHADOW_MODAL_STYLES = `
     const st = previewStats(points, { band, hours, enabled, horizonDays, weightRecord, minPoints, cardPrice, now });
     const { visibleDropped } = cropPreviewWindow(st.clean, st.dropped, st.cutoffTs);
     const visibleRaw = (enabled && visibleDropped.length > 0) ? (st.cutoffTs ? points.filter(p => p[0] >= st.cutoffTs) : points) : null;
-    const co = previewCoords(st.clean, { median: st.median, localMedians: st.localMedians, band: enabled ? band : 0, cardPrice, dropped: visibleDropped, recordLow: st.recordLow, raw: visibleRaw, maxPoints: 400 });
+    const SVG_W = 420;
+    const SVG_H = 132;
+    const SVG_MR = 64;
+    const plotRight = SVG_W - SVG_MR;
+    const plotBottom = SVG_H - PV_MARGIN.bottom;
+    const co = previewCoords(st.clean, { w: SVG_W, h: SVG_H, marginRight: SVG_MR, median: st.median, localMedians: st.localMedians, band: enabled ? band : 0, cardPrice, dropped: visibleDropped, recordLow: st.recordLow, raw: visibleRaw, maxPoints: 400 });
     const f1 = v => v.toFixed(1);
     const mainStroke = st.activeCount < minPoints ? '#94a3b8' : '#3b82f6';
     let s = '';
     if (co.rawAttr) s += `<polyline class="tp-pv-raw" points="${co.rawAttr}" fill="none" stroke="#94a3b8" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
     if (st.cutoffTs != null) {
       const cx = co.fracX(st.cutoffTs);
-      s += `<rect x="${PV_MARGIN.left}" y="${PV_MARGIN.top}" width="${f1(Math.max(0, cx - PV_MARGIN.left))}" height="${110 - PV_MARGIN.top - PV_MARGIN.bottom}" fill="var(--tp-mut, #64748b)" opacity="0.22"/>`;
-      s += `<line class="tp-pv-cut" x1="${f1(cx)}" x2="${f1(cx)}" y1="${PV_MARGIN.top}" y2="${110 - PV_MARGIN.bottom}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="3 2" stroke-width="1"/>`;
-      s += `<text x="${f1(cx + 3)}" y="${PV_MARGIN.top + 8}" font-size="8" fill="var(--tp-mut, #64748b)">${horizonText(horizonDays)}</text>`;
+      s += `<rect x="${PV_MARGIN.left}" y="${PV_MARGIN.top}" width="${f1(Math.max(0, cx - PV_MARGIN.left))}" height="${plotBottom - PV_MARGIN.top}" fill="var(--tp-mut, #64748b)" opacity="0.22"/>`;
+      s += `<line class="tp-pv-cut" x1="${f1(cx)}" x2="${f1(cx)}" y1="${PV_MARGIN.top}" y2="${plotBottom}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="3 2" stroke-width="1"/>`;
+      s += `<text class="tp-pv-cut-lbl" x="${f1(cx + 3)}" y="${PV_MARGIN.top + 8}" font-size="8.5" fill="var(--tp-mut, #64748b)">${horizonText(horizonDays)}</text>`;
     }
     if (Array.isArray(co.xTicks)) {
       for (const xt of co.xTicks) {
-        s += `<line class="tp-pv-xgrid" x1="${f1(xt.x)}" x2="${f1(xt.x)}" y1="${PV_MARGIN.top}" y2="${110 - PV_MARGIN.bottom}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.22" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
-        s += `<text class="tp-pv-xlabel" x="${f1(xt.x)}" y="${110 - PV_MARGIN.bottom + 11}" font-size="8" fill="var(--tp-mut, #64748b)" text-anchor="middle">${xt.label}</text>`;
+        s += `<line class="tp-pv-xgrid" x1="${f1(xt.x)}" x2="${f1(xt.x)}" y1="${PV_MARGIN.top}" y2="${plotBottom}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.22" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
+        s += `<text class="tp-pv-xlabel" x="${f1(xt.x)}" y="${plotBottom + 11}" font-size="8.5" fill="var(--tp-mut, #64748b)" text-anchor="middle">${xt.label}</text>`;
       }
     }
     if (co.ribbonAttr != null) s += `<polygon class="tp-pv-band" points="${co.ribbonAttr}" fill="#3b82f6" opacity="0.08"/>`;
@@ -24925,14 +25148,14 @@ const SHADOW_MODAL_STYLES = `
       if (edge != null) s += `<polyline class="tp-pv-band-edge" points="${edge}" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
     }
     for (const t of co.ticks) {
-      s += `<line class="tp-pv-ygrid" x1="${PV_MARGIN.left}" x2="${296 - PV_MARGIN.right}" y1="${f1(t.y)}" y2="${f1(t.y)}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.18" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
+      s += `<line class="tp-pv-ygrid" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(t.y)}" y2="${f1(t.y)}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.18" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
       s += `<text x="36" y="${f1(t.y + 3)}" font-size="9" fill="var(--tp-mut, #64748b)" text-anchor="end">${t.label}</text>`;
     }
     if (st.recordLow > 0 && st.dRecord > 0 && co.recordY !== null) {
-      s += `<line class="tp-pv-rec" x1="${PV_MARGIN.left}" x2="${296 - PV_MARGIN.right}" y1="${f1(co.recordY)}" y2="${f1(co.recordY)}" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * weightRecord}"/>`;
+      s += `<line class="tp-pv-rec" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(co.recordY)}" y2="${f1(co.recordY)}" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * weightRecord}"/>`;
     }
     if (co.medianY !== null) {
-      s += `<line class="tp-pv-med" x1="${PV_MARGIN.left}" x2="${296 - PV_MARGIN.right}" y1="${f1(co.medianY)}" y2="${f1(co.medianY)}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * (1 - weightRecord)}"/>`;
+      s += `<line class="tp-pv-med" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(co.medianY)}" y2="${f1(co.medianY)}" stroke="var(--tp-mut, #64748b)" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity="${0.25 + 0.75 * (1 - weightRecord)}"/>`;
     }
     if (co.pointsAttr) {
       s += `<polyline class="tp-pv-main" points="${co.pointsAttr}" fill="none" stroke="${mainStroke}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
@@ -24945,19 +25168,61 @@ const SHADOW_MODAL_STYLES = `
       s += `<line x1="${PV_MARGIN.left}" x2="${f1(co.anchor.x)}" y1="${f1(co.anchor.y)}" y2="${f1(co.anchor.y)}" stroke="${mainStroke}" stroke-dasharray="2 2" stroke-width="1"/>`;
       s += `<circle cx="${f1(co.anchor.x)}" cy="${f1(co.anchor.y)}" r="3" fill="${mainStroke}" stroke="var(--tp-bg, #fff)" stroke-width="1"/>`;
     }
+    // Right-gutter direct labels (Ø, Rekord, Demo) with vertical anti-collision spacing
+    const gutterLabels = [];
+    if (co.medianY !== null && st.median > 0) {
+      gutterLabels.push({ y: co.medianY, text: `Ø ${fmtPreviewMedian(st.median)}`, fill: 'var(--tp-mut, #64748b)', cls: 'tp-pv-lbl-med' });
+    }
+    if (st.recordLow > 0 && st.dRecord > 0 && co.recordY !== null) {
+      gutterLabels.push({ y: co.recordY, text: `Rek ${fmtPreviewMedian(st.recordLow)}`, fill: '#d97706', cls: 'tp-pv-lbl-rec' });
+    }
+    if (co.anchor && cardPrice > 0) {
+      gutterLabels.push({ y: co.anchor.y, text: `CHF ${fmtPreviewMedian(cardPrice)}`, fill: mainStroke, cls: 'tp-pv-lbl-demo' });
+    }
+    gutterLabels.sort((a, b) => a.y - b.y);
+    const minGap = 11;
+    const minY = PV_MARGIN.top + 6;
+    const maxY = plotBottom - 2;
+    for (let i = 0; i < gutterLabels.length; i++) {
+      gutterLabels[i].y = Math.max(minY, Math.min(maxY, gutterLabels[i].y));
+      if (i > 0 && gutterLabels[i].y - gutterLabels[i - 1].y < minGap) {
+        gutterLabels[i].y = gutterLabels[i - 1].y + minGap;
+      }
+    }
+    for (let i = gutterLabels.length - 1; i >= 0; i--) {
+      if (gutterLabels[i].y > maxY) gutterLabels[i].y = maxY;
+      if (i > 0 && gutterLabels[i].y - gutterLabels[i - 1].y < minGap) {
+        gutterLabels[i - 1].y = Math.max(minY, gutterLabels[i].y - minGap);
+      }
+    }
+    for (const gl of gutterLabels) {
+      s += `<text class="tp-pv-glbl ${gl.cls}" x="${plotRight + 5}" y="${f1(gl.y + 3)}" font-size="8.5" font-weight="600" fill="${gl.fill}">${gl.text}</text>`;
+    }
     svg.innerHTML = s;
     const n = visibleDropped.length;
     if (!enabled) {
       legend.textContent = 'Ausreisser-Filter aus — Rohhistorie';
     } else {
-      legend.innerHTML = `<span class="tp-pv-chip">🧹 ${n} Glitch${n === 1 ? '' : 'es'}</span><span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
+      legend.innerHTML = `<span class="tp-pv-chip" data-term="band">🧹 ${n} Glitch${n === 1 ? '' : 'es'}</span><span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
     }
     if (st.qualifies) {
       const w = Math.round(weightRecord * 100);
-      const pctText = st.badge === 0 ? '0%' : `−${st.badge}%`;
-      blend.innerHTML = `<span class="badge-dif tp-deal-alltime-low">⚖️ ${pctText}</span><span class="tp-pv-formula"><i style="width:${100 - w}%"></i><b style="width:${w}%"></b></span>`;
+      const wMed = 100 - w;
+      if (st.badge === 0) {
+        blend.innerHTML = `<div class="tp-pv-formula-card"><div class="tp-pv-eq">Preis entspricht Ø &amp; Rekord</div><div class="tp-pv-res"><span class="badge-dif tp-deal-alltime-low">⚖️ 0%</span><span class="tp-pv-formula-note">Neutraler 0%-Deal</span></div></div>`;
+      } else {
+        const terms = [];
+        if (wMed > 0) terms.push(`<span class="tp-pv-term" data-term="median">Ø ${fmtPreviewMedian(st.median)} (−${st.dMedian}%) × ${wMed}%</span>`);
+        if (w > 0) terms.push(`<span class="tp-pv-term" data-term="record">Rek ${st.recordLow > 0 ? fmtPreviewMedian(st.recordLow) : '–'} (−${st.dRecord}%) × ${w}%</span>`);
+        blend.innerHTML = `<div class="tp-pv-formula-card"><div class="tp-pv-eq">${terms.join(' <span class="tp-pv-op">+</span> ')}</div><div class="tp-pv-res"><span class="badge-dif tp-deal-alltime-low">⚖️ −${st.badge}%</span><span class="tp-pv-formula"><i style="width:${wMed}%"></i><b style="width:${w}%"></b></span><span class="tp-pv-formula-note">Gewichtete Differenz</span></div></div>`;
+      }
+    } else if (st.failReason === 'min-points') {
+      blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Fallback-Tief: ${st.activeCount} &lt; ${minPoints} Mindestpunkte – Badge zeigt Vortief-Abstand</div>`;
+    } else if (st.failReason === 'flat-history') {
+      blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Fallback-Tief: flache Historie (&lt;2% Schwankung) – Badge zeigt Vortief-Abstand</div>`;
     } else {
-      blend.textContent = 'kein Tiefstpreis zum Demo-Preis – kein Badge';
+      const lowPart = st.tiefstpreis > 0 ? ` über Tiefstpreis CHF ${fmtPreviewMedian(st.tiefstpreis)}` : '';
+      blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Demo-Preis CHF ${fmtPreviewMedian(cardPrice)}${lowPart} – kein Badge</div>`;
     }
     const windowPart = horizonDays === 0 ? `${st.windowCount} Punkte` : `${st.windowCount} im Fenster`;
     status.textContent = `\u00d8 ${fmtPreviewMedian(st.median)} \u00b7 ${horizonText(horizonDays)} \u00b7 ${windowPart} \u00b7 ${st.activeCount} aktiv (min. ${minPoints} ${st.activeCount >= minPoints ? '\u2713' : '\u2717'})`;
@@ -25007,36 +25272,83 @@ const SHADOW_MODAL_STYLES = `
     };
   }
 
-  function createSliderWrapper({ id, extraClass = '', title, labelTitle, labelText, labelId, rangeId, min, max, step, value, rangeTitle, sliderConfig }) {
+  function createSliderWrapper({ id, extraClass = '', labelText, hint = '', labelId, rangeId, min, max, step, value, poles = null, chips = null, sliderConfig }) {
     const wrapper = document.createElement('div');
     wrapper.className = 'tp-threshold-wrapper' + (extraClass ? ` ${extraClass}` : '');
     wrapper.id = id;
-    wrapper.title = title;
-    const labelAttr = labelTitle ? ` class="tp-stepper-label tp-glossary-term" title="${labelTitle}"` : ' class="tp-stepper-label"';
+    const polesHtml = poles
+      ? `<div class="tp-calc-poles"><span>${poles[0]}</span><span>${poles[1]}</span></div>`
+      : '';
+    const chipsHtml = chips
+      ? `<div class="tp-calc-chips">${chips.map(c => `<button type="button" class="tp-calc-chip" data-chip-val="${c.v}" aria-pressed="false">${c.label}</button>`).join('')}</div>`
+      : '';
     wrapper.innerHTML = `
-      <span${labelAttr}>${labelText}</span>
-      <span class="tp-weight-label" id="${labelId.replace('#', '')}"></span>
-      <input type="range" id="${rangeId.replace('#', '')}" min="${min}" max="${max}" step="${step}" value="${value}" title="${rangeTitle}">`;
+      <div class="tp-calc-row-head">
+        <span class="tp-stepper-label">${labelText}</span>
+        <span class="tp-weight-label" id="${labelId.replace('#', '')}"></span>
+      </div>
+      ${hint ? `<div class="tp-calc-hint">${hint}</div>` : ''}
+      <input type="range" id="${rangeId.replace('#', '')}" min="${min}" max="${max}" step="${step}" value="${value}">
+      ${polesHtml}${chipsHtml}`;
     bindDebouncedSlider(wrapper, { rangeId, labelId, ...sliderConfig });
+    if (chips) {
+      const range = wrapper.querySelector(rangeId);
+      wrapper.querySelectorAll('.tp-calc-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (!range) return;
+          range.value = btn.dataset.chipVal;
+          range.dispatchEvent(new Event('input', { bubbles: true }));
+          range.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      });
+    }
     return wrapper;
+  }
+
+  function syncWeightChips(weightRecord) {
+    const pct = Math.round(weightRecord * 100);
+    document.querySelectorAll('#tp-bar-weight-wrapper .tp-calc-chip').forEach(btn => {
+      const active = Number(btn.dataset.chipVal) === pct;
+      btn.classList.toggle('tp-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function syncQualitySummary() {
+    const el = document.getElementById('tp-calc-quality-summary');
+    if (!el) return;
+    const mpEl = document.getElementById('tp-bar-minpoints-range');
+    const minPts = mpEl ? minPointsFromIndex(mpEl.value) : clampMinPoints(CONFIG.BESTPREISE_MIN_POINTS);
+    const toggle = document.getElementById('tp-bar-outlier-toggle');
+    const enabled = toggle ? toggle.checked : (CONFIG.OUTLIER_REJECTION_ENABLED !== false);
+    const bandEl = document.getElementById('tp-bar-outlier-band-range');
+    const bandPct = bandEl ? (parseInt(bandEl.value, 10) || 50) : Math.round((typeof CONFIG.OUTLIER_DEVIATION_BAND === 'number' ? CONFIG.OUTLIER_DEVIATION_BAND : 0.50) * 100);
+    const hrsEl = document.getElementById('tp-bar-outlier-hours-range');
+    const hrs = hrsEl ? (parseInt(hrsEl.value, 10) || 48) : (typeof CONFIG.OUTLIER_MAX_GLITCH_HOURS === 'number' ? CONFIG.OUTLIER_MAX_GLITCH_HOURS : 48);
+    setTextIfChanged(el, enabled ? `Min. ${minPts} Pkt · ±${bandPct}% / ${hrs}h` : `Min. ${minPts} Pkt · Ausreisser AUS`);
   }
 
   function buildWeightWrapper() {
     const readWeight = range => Math.max(0, Math.min(1, (parseInt(range.value, 10) || 0) / 100));
     return createSliderWrapper({
       id: 'tp-bar-weight-wrapper',
-      title: 'Reihenfolge + Farb-Emphase — Badge zeigt die Gewichtete Differenz.',
-      labelTitle: 'Kombiniert Rekord-Tiefstpreis und Durchschnittsrabatt im gewählten Mix für Badge, Farbe und Platzierung.',
       labelText: 'Gewichtung',
+      hint: 'Mischt Rabatt zum Ø-Preis mit Abstand zum bisherigen Rekord-Tief.',
       labelId: '#tp-bar-weight-label',
       rangeId: '#tp-bar-weight-range',
       min: 0, max: 100, step: 5, value: 50,
-      rangeTitle: 'Gewichtung: links Ø-Schnäppchen, rechts Rekord-Jagd',
+      poles: ['← Ø-Rabatt', 'Rekord-Marge →'],
+      chips: [
+        { v: 0, label: '0% Ø' },
+        { v: 50, label: '50/50' },
+        { v: 75, label: '75% Rek' },
+        { v: 100, label: '100% Rek' },
+      ],
       sliderConfig: {
         read: readWeight,
         paint: (lbl, w) => {
           lbl.textContent = `⚖️ ${weightText(w, 'short')}`;
-          lbl.title = weightText(w, 'title');
+          syncWeightChips(w);
         },
         focus: 'weight',
         onCommit: (w, isChange) => {
@@ -25053,15 +25365,15 @@ const SHADOW_MODAL_STYLES = `
     return createSliderWrapper({
       id: 'tp-bar-minpoints-wrapper',
       extraClass: 'tp-deals-sep',
-      title: 'Ø-Vergleich erst ab so vielen Punkten (Punkte ≈ Tage). Darunter: Fallback-Tief.',
       labelText: 'Mindestpunkte',
+      hint: 'Ø-Vergleich erst ab so vielen Tagen; darunter greift Fallback-Tief.',
       labelId: '#tp-bar-minpoints-label',
       rangeId: '#tp-bar-minpoints-range',
       min: 0, max: MIN_POINTS_STEPS.length - 1, step: 1, value: minPointsToIndex(cur),
-      rangeTitle: 'Mindestanzahl Datenpunkte: 1–5 fein, dann 10er-Schritte bis 100',
+      poles: ['1 Pkt', '100 Pkt'],
       sliderConfig: {
         read: readNum,
-        paint: (lbl, n) => { lbl.textContent = `📊 ${n} Pkt`; },
+        paint: (lbl, n) => { lbl.textContent = `📊 ${n} Pkt`; syncQualitySummary(); },
         onCommit: (n, isChange) => {
           updateConfig('BESTPREISE_MIN_POINTS', n);
           if (isChange) showToast(`Mindestanzahl Datenpunkte in der Preishistorie: ${n} (≈ Tage)`);
@@ -25076,17 +25388,16 @@ const SHADOW_MODAL_STYLES = `
     return createSliderWrapper({
       id: 'tp-bar-horizon-wrapper',
       extraClass: 'tp-deals-sep',
-      title: 'Ø-Zeitraum für den Median (ändert auch die Modal-Einstellung).',
       labelText: 'Ø-Zeitraum',
+      hint: 'Zeitfenster für den typischen Vergleichspreis (rollierender Median).',
       labelId: '#tp-bar-horizon-label',
       rangeId: '#tp-bar-horizon-range',
       min: 30, max: 760, step: 5, value: horizonStoredToUi(cur),
-      rangeTitle: horizonText(cur, 'title'),
+      poles: ['30T', 'Alle'],
       sliderConfig: {
         read: readHorizon,
         paint: (lbl, v) => {
           lbl.textContent = horizonText(v);
-          lbl.title = horizonText(v, 'title');
         },
         focus: 'window',
         onCommit: (v, isChange) => {
@@ -25110,6 +25421,7 @@ const SHADOW_MODAL_STYLES = `
       triggerProcessListings();
       syncMiniToggle(toggle, toggle.checked, 'Ausreisser-Filter');
       paintOutlierDim();
+      syncQualitySummary();
       showToast(toggle.checked ? 'Ausreisser-Filter AN — Glitches werden ignoriert' : 'Ausreisser-Filter AUS — Rohhistorie wird verwendet');
     };
   }
@@ -25118,13 +25430,15 @@ const SHADOW_MODAL_STYLES = `
     const wrapper = document.createElement('div');
     wrapper.className = 'tp-threshold-wrapper tp-deals-sep';
     wrapper.id = 'tp-bar-outlier-wrapper';
-    wrapper.title = 'Kurze Preissprünge (Band und Fenster unten einstellbar) als Feed-Glitches ignorieren. AUS = Rohhistorie verwenden.';
     wrapper.innerHTML = `
-      <label class="tp-mini-switch" title="Ausreisser-Filter">
-        <input type="checkbox" id="tp-bar-outlier-toggle" ${CONFIG.OUTLIER_REJECTION_ENABLED !== false ? 'checked' : ''}>
-        <span class="tp-mini-slider"></span>
-      </label>
-      <span class="tp-weight-label" id="tp-bar-outlier-label">🧹 Ausreisser filtern</span>`;
+      <div class="tp-calc-toggle-row">
+        <label class="tp-mini-switch">
+          <input type="checkbox" id="tp-bar-outlier-toggle" ${CONFIG.OUTLIER_REJECTION_ENABLED !== false ? 'checked' : ''}>
+          <span class="tp-mini-slider"></span>
+        </label>
+        <span class="tp-weight-label" id="tp-bar-outlier-label">🧹 Ausreisser filtern</span>
+      </div>
+      <div class="tp-calc-hint">Ignoriert kurze Preisfehler (Feed-Glitches) bei Ø-Preis &amp; Rekord.</div>`;
     bindOutlierControls(wrapper);
     return wrapper;
   }
@@ -25146,15 +25460,15 @@ const SHADOW_MODAL_STYLES = `
     return createSliderWrapper({
       id: 'tp-bar-outlier-band-wrapper',
       extraClass: 'tp-deals-sep',
-      title: 'Glitch-Band: Abweichung ab der gefiltert wird',
       labelText: 'Glitch-Band',
+      hint: 'Ab dieser Abweichung vom lokalen Median gilt ein Sprung als Glitch.',
       labelId: '#tp-bar-outlier-band-label',
       rangeId: '#tp-bar-outlier-band-range',
       min: 1, max: 50, step: 1, value: cur,
-      rangeTitle: 'Abweichung vom Median, ab der ein kurzer Sprung als Glitch gilt.',
+      poles: ['±1 % (streng)', '±50 % (locker)'],
       sliderConfig: {
         read: readBandPct,
-        paint: (lbl, pct) => { lbl.textContent = `±${pct} %`; },
+        paint: (lbl, pct) => { lbl.textContent = `±${pct} %`; syncQualitySummary(); },
         focus: 'band',
         onCommit: (pct, isChange) => {
           updateConfig('OUTLIER_DEVIATION_BAND', pct / 100, { skipRender: true });
@@ -25175,15 +25489,15 @@ const SHADOW_MODAL_STYLES = `
     return createSliderWrapper({
       id: 'tp-bar-outlier-hours-wrapper',
       extraClass: 'tp-deals-sep',
-      title: 'Glitch-Fenster: maximale Dauer eines Glitches',
       labelText: 'Glitch-Fenster',
+      hint: 'Maximale Dauer eines kurzen Ausreissers, bevor er als echter Preis zählt.',
       labelId: '#tp-bar-outlier-hours-label',
       rangeId: '#tp-bar-outlier-hours-range',
       min: 24, max: 168, step: 24, value: cur,
-      rangeTitle: 'Maximale Dauer eines Preissprungs, der noch als Glitch verworfen wird.',
+      poles: ['24 h', '168 h (7T)'],
       sliderConfig: {
         read: readHours,
-        paint: (lbl, hrs) => { lbl.textContent = `${hrs} h`; },
+        paint: (lbl, hrs) => { lbl.textContent = `${hrs} h`; syncQualitySummary(); },
         focus: 'band',
         onCommit: (hrs, isChange) => {
           updateConfig('OUTLIER_MAX_GLITCH_HOURS', hrs, { skipRender: true });
@@ -25197,14 +25511,34 @@ const SHADOW_MODAL_STYLES = `
 
   function buildCalcControls(popover, resetBtn) {
     if (!popover || !resetBtn) return;
-    // Deal sliders built once via builders; reset button stays last in the popover.
-    popover.insertBefore(buildWeightWrapper(), resetBtn);
-    popover.insertBefore(buildHorizonWrapper(), resetBtn);
-    popover.insertBefore(buildMinPointsWrapper(), resetBtn);
-    popover.insertBefore(buildOutlierWrapper(), resetBtn);
-    popover.insertBefore(buildOutlierBandWrapper(), resetBtn);
-    popover.insertBefore(buildOutlierHoursWrapper(), resetBtn);
+    // Section 1: Deal-Formel (always visible)
+    const formulaSec = document.createElement('div');
+    formulaSec.className = 'tp-calc-section';
+    formulaSec.innerHTML = '<div class="tp-calc-section-title">Deal-Formel</div>';
+    formulaSec.appendChild(buildWeightWrapper());
+    formulaSec.appendChild(buildHorizonWrapper());
+    popover.insertBefore(formulaSec, resetBtn);
+
+    // Section 2: Datenqualität & Ausreisser (collapsible, collapsed by default)
+    const qualityDetails = document.createElement('details');
+    qualityDetails.className = 'tp-calc-details';
+    qualityDetails.id = 'tp-calc-quality-details';
+    qualityDetails.innerHTML = `
+      <summary class="tp-calc-details-summary">
+        <span class="tp-calc-details-title">Datenqualität &amp; Ausreisser</span>
+        <span class="tp-calc-details-pill" id="tp-calc-quality-summary"></span>
+      </summary>
+      <div class="tp-calc-details-body"></div>`;
+    const qBody = qualityDetails.querySelector('.tp-calc-details-body');
+    qBody.appendChild(buildMinPointsWrapper());
+    qBody.appendChild(buildOutlierWrapper());
+    qBody.appendChild(buildOutlierBandWrapper());
+    qBody.appendChild(buildOutlierHoursWrapper());
+    popover.insertBefore(qualityDetails, resetBtn);
+
+    // Section 3: Live-Vorschau directly below controls
     popover.insertBefore(buildCalcPreview(), resetBtn);
+
     // Preview follows slider drags live (DOM values, not debounced CONFIG).
     for (const id of ['tp-bar-weight-range', 'tp-bar-horizon-range', 'tp-bar-minpoints-range', 'tp-bar-outlier-toggle', 'tp-bar-outlier-band-range', 'tp-bar-outlier-hours-range']) {
       const el = popover.querySelector('#' + id);
@@ -25234,8 +25568,8 @@ const SHADOW_MODAL_STYLES = `
       const weightLabel = document.getElementById('tp-bar-weight-label');
       if (weightLabel) {
         weightLabel.textContent = `⚖️ ${weightText(curWeight, 'short')}`;
-        weightLabel.title = weightText(curWeight, 'title');
       }
+      syncWeightChips(curWeight);
     }
     paintMinPoints();
     const horizonRange = document.getElementById('tp-bar-horizon-range');
@@ -25245,7 +25579,6 @@ const SHADOW_MODAL_STYLES = `
       const horizonLabel = document.getElementById('tp-bar-horizon-label');
       if (horizonLabel) {
         horizonLabel.textContent = horizonText(curHorizon);
-        horizonLabel.title = horizonText(curHorizon, 'title');
       }
     }
     const curBand = typeof CONFIG.OUTLIER_DEVIATION_BAND === 'number' ? CONFIG.OUTLIER_DEVIATION_BAND : 0.50;
@@ -25263,6 +25596,7 @@ const SHADOW_MODAL_STYLES = `
       if (hoursLabel) hoursLabel.textContent = `${curHours} h`;
     }
     paintOutlierDim();
+    syncQualitySummary();
     const calcSummary = document.getElementById('tp-bar-calc-summary');
     if (calcSummary) {
       setTextIfChanged(calcSummary, `${weightText(curWeight, 'short')} · ${horizonText(curHorizon)} · ${clampMinPoints(CONFIG.BESTPREISE_MIN_POINTS)} Pkt`);
@@ -25744,7 +26078,7 @@ const SHADOW_MODAL_STYLES = `
           <div class="tp-calc-wrap" id="tp-bar-calc-wrap">
             <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">50/50 · 1J · 5 Pkt</span> ▾</button>
             <div class="tp-calc-popover" id="tp-bar-calc-popover" role="group" aria-label="Berechnungsparameter">
-              <div class="tp-calc-head"><span class="tp-glossary-term" title="Regler für Gewichtung, Zeitraum und Mindestdaten zur Berechnung der Gewichteten Differenz. Filtert nichts.">Berechnungsparameter</span><span>Formel für Deal-Score & Preishistorie</span></div>
+              <div class="tp-calc-head"><span class="tp-calc-title">Berechnungsparameter</span><span>Gewichtete Differenz &amp; Preishistorie</span></div>
               <button class="tp-bar-btn tp-calc-reset" id="tp-bar-calc-reset" title="Berechnungsparameter zurücksetzen">Zurücksetzen</button>
             </div>
           </div>
@@ -25794,8 +26128,26 @@ const SHADOW_MODAL_STYLES = `
       const calcPopover = bar.querySelector('#tp-bar-calc-popover');
       // ponytail: document listeners registered once per page (bar can be removed + recreated);
       // handlers re-query by ID so they always hit the live bar, never a detached one.
+      const positionCalcPopover = popover => {
+        if (!popover || !popover.classList.contains('tp-show')) return;
+        popover.style.removeProperty('right');
+        popover.style.removeProperty('left');
+        const rect = popover.getBoundingClientRect();
+        const pad = 8;
+        const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+        if (rect.left < pad) {
+          const shift = Math.min(pad - rect.left, Math.max(0, vw - pad - rect.right));
+          popover.style.setProperty('right', `${-Math.round(shift)}px`, 'important');
+        } else if (rect.right > vw - pad) {
+          const shift = rect.right - (vw - pad);
+          popover.style.setProperty('right', `${Math.round(shift)}px`, 'important');
+        }
+      };
       if (!barCalcDocBound) {
         barCalcDocBound = true;
+        window.addEventListener('resize', () => {
+          positionCalcPopover(document.getElementById('tp-bar-calc-popover'));
+        }, { passive: true });
         document.addEventListener('keydown', e => {
           if (e.key !== 'Escape') return;
           for (const [popId, btnId] of [['tp-bar-calc-popover', 'tp-bar-calc-btn'], ['tp-bar-filter-popover', 'tp-bar-filter-btn']]) {
@@ -25827,7 +26179,10 @@ const SHADOW_MODAL_STYLES = `
           if (filterBtnEl) filterBtnEl.setAttribute('aria-expanded', 'false');
           const open = calcPopover.classList.toggle('tp-show');
           calcBtn.setAttribute('aria-expanded', String(open));
-          if (open) refreshCalcPreview({ refreshSelect: true });
+          if (open) {
+            refreshCalcPreview({ refreshSelect: true });
+            positionCalcPopover(calcPopover);
+          }
         };
         // Calc reset lives in toolbar-calc.js (wired by buildCalcControls).
       }
@@ -30740,7 +31095,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.630';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.631';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

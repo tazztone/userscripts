@@ -598,8 +598,12 @@ def setup_calc_popover(page, pids):
     page.wait_for_selector("#tp-bar-calc-popover.tp-show", timeout=10000)
     page.wait_for_timeout(300)
 
-    # Select synthetic glitch preset to showcase live glitch detection with red ✕ markers and dynamic X-grid
+    # Open collapsible Datenqualität section & select synthetic glitch preset to showcase all controls + live glitch preview
     page.evaluate(r"""() => {
+        const det = document.getElementById('tp-calc-quality-details');
+        if (det) det.open = true;
+        const pop = document.getElementById('tp-bar-calc-popover');
+        if (pop) pop.style.setProperty('max-height', 'none', 'important');
         const sel = document.getElementById('tp-preview-preset-select');
         if (sel) {
             sel.value = 'synthetic';
@@ -611,6 +615,11 @@ def setup_calc_popover(page, pids):
     wrap_box = css_box(page, "#tp-bar-calc-wrap")
     pop_box = css_box(page, "#tp-bar-calc-popover")
     clip = union([wrap_box, pop_box], pad=88)
+    vp = page.viewport_size
+    need_h = math.ceil(clip["y"] + clip["height"])
+    if vp and need_h > vp["height"]:
+        page.set_viewport_size({"width": vp["width"], "height": need_h})
+        page.wait_for_timeout(100)
     raw_bytes = page.screenshot(clip=clip)
 
     controls = [

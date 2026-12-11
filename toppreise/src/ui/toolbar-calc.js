@@ -42,36 +42,83 @@ function bindDebouncedSlider(wrapper, { rangeId, labelId, read, paint, onCommit,
   };
 }
 
-function createSliderWrapper({ id, extraClass = '', title, labelTitle, labelText, labelId, rangeId, min, max, step, value, rangeTitle, sliderConfig }) {
+function createSliderWrapper({ id, extraClass = '', labelText, hint = '', labelId, rangeId, min, max, step, value, poles = null, chips = null, sliderConfig }) {
   const wrapper = document.createElement('div');
   wrapper.className = 'tp-threshold-wrapper' + (extraClass ? ` ${extraClass}` : '');
   wrapper.id = id;
-  wrapper.title = title;
-  const labelAttr = labelTitle ? ` class="tp-stepper-label tp-glossary-term" title="${labelTitle}"` : ' class="tp-stepper-label"';
+  const polesHtml = poles
+    ? `<div class="tp-calc-poles"><span>${poles[0]}</span><span>${poles[1]}</span></div>`
+    : '';
+  const chipsHtml = chips
+    ? `<div class="tp-calc-chips">${chips.map(c => `<button type="button" class="tp-calc-chip" data-chip-val="${c.v}" aria-pressed="false">${c.label}</button>`).join('')}</div>`
+    : '';
   wrapper.innerHTML = `
-    <span${labelAttr}>${labelText}</span>
-    <span class="tp-weight-label" id="${labelId.replace('#', '')}"></span>
-    <input type="range" id="${rangeId.replace('#', '')}" min="${min}" max="${max}" step="${step}" value="${value}" title="${rangeTitle}">`;
+    <div class="tp-calc-row-head">
+      <span class="tp-stepper-label">${labelText}</span>
+      <span class="tp-weight-label" id="${labelId.replace('#', '')}"></span>
+    </div>
+    ${hint ? `<div class="tp-calc-hint">${hint}</div>` : ''}
+    <input type="range" id="${rangeId.replace('#', '')}" min="${min}" max="${max}" step="${step}" value="${value}">
+    ${polesHtml}${chipsHtml}`;
   bindDebouncedSlider(wrapper, { rangeId, labelId, ...sliderConfig });
+  if (chips) {
+    const range = wrapper.querySelector(rangeId);
+    wrapper.querySelectorAll('.tp-calc-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!range) return;
+        range.value = btn.dataset.chipVal;
+        range.dispatchEvent(new Event('input', { bubbles: true }));
+        range.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+  }
   return wrapper;
+}
+
+function syncWeightChips(weightRecord) {
+  const pct = Math.round(weightRecord * 100);
+  document.querySelectorAll('#tp-bar-weight-wrapper .tp-calc-chip').forEach(btn => {
+    const active = Number(btn.dataset.chipVal) === pct;
+    btn.classList.toggle('tp-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
+function syncQualitySummary() {
+  const el = document.getElementById('tp-calc-quality-summary');
+  if (!el) return;
+  const mpEl = document.getElementById('tp-bar-minpoints-range');
+  const minPts = mpEl ? minPointsFromIndex(mpEl.value) : clampMinPoints(CONFIG.BESTPREISE_MIN_POINTS);
+  const toggle = document.getElementById('tp-bar-outlier-toggle');
+  const enabled = toggle ? toggle.checked : (CONFIG.OUTLIER_REJECTION_ENABLED !== false);
+  const bandEl = document.getElementById('tp-bar-outlier-band-range');
+  const bandPct = bandEl ? (parseInt(bandEl.value, 10) || 50) : Math.round((typeof CONFIG.OUTLIER_DEVIATION_BAND === 'number' ? CONFIG.OUTLIER_DEVIATION_BAND : 0.50) * 100);
+  const hrsEl = document.getElementById('tp-bar-outlier-hours-range');
+  const hrs = hrsEl ? (parseInt(hrsEl.value, 10) || 48) : (typeof CONFIG.OUTLIER_MAX_GLITCH_HOURS === 'number' ? CONFIG.OUTLIER_MAX_GLITCH_HOURS : 48);
+  setTextIfChanged(el, enabled ? `Min. ${minPts} Pkt · ±${bandPct}% / ${hrs}h` : `Min. ${minPts} Pkt · Ausreisser AUS`);
 }
 
 function buildWeightWrapper() {
   const readWeight = range => Math.max(0, Math.min(1, (parseInt(range.value, 10) || 0) / 100));
   return createSliderWrapper({
     id: 'tp-bar-weight-wrapper',
-    title: 'Reihenfolge + Farb-Emphase — Badge zeigt die Gewichtete Differenz.',
-    labelTitle: 'Kombiniert Rekord-Tiefstpreis und Durchschnittsrabatt im gewählten Mix für Badge, Farbe und Platzierung.',
     labelText: 'Gewichtung',
+    hint: 'Mischt Rabatt zum Ø-Preis mit Abstand zum bisherigen Rekord-Tief.',
     labelId: '#tp-bar-weight-label',
     rangeId: '#tp-bar-weight-range',
     min: 0, max: 100, step: 5, value: 50,
-    rangeTitle: 'Gewichtung: links Ø-Schnäppchen, rechts Rekord-Jagd',
+    poles: ['← Ø-Rabatt', 'Rekord-Marge →'],
+    chips: [
+      { v: 0, label: '0% Ø' },
+      { v: 50, label: '50/50' },
+      { v: 75, label: '75% Rek' },
+      { v: 100, label: '100% Rek' },
+    ],
     sliderConfig: {
       read: readWeight,
       paint: (lbl, w) => {
         lbl.textContent = `⚖️ ${weightText(w, 'short')}`;
-        lbl.title = weightText(w, 'title');
+        syncWeightChips(w);
       },
       focus: 'weight',
       onCommit: (w, isChange) => {
@@ -88,15 +135,15 @@ function buildMinPointsWrapper() {
   return createSliderWrapper({
     id: 'tp-bar-minpoints-wrapper',
     extraClass: 'tp-deals-sep',
-    title: 'Ø-Vergleich erst ab so vielen Punkten (Punkte ≈ Tage). Darunter: Fallback-Tief.',
     labelText: 'Mindestpunkte',
+    hint: 'Ø-Vergleich erst ab so vielen Tagen; darunter greift Fallback-Tief.',
     labelId: '#tp-bar-minpoints-label',
     rangeId: '#tp-bar-minpoints-range',
     min: 0, max: MIN_POINTS_STEPS.length - 1, step: 1, value: minPointsToIndex(cur),
-    rangeTitle: 'Mindestanzahl Datenpunkte: 1–5 fein, dann 10er-Schritte bis 100',
+    poles: ['1 Pkt', '100 Pkt'],
     sliderConfig: {
       read: readNum,
-      paint: (lbl, n) => { lbl.textContent = `📊 ${n} Pkt`; },
+      paint: (lbl, n) => { lbl.textContent = `📊 ${n} Pkt`; syncQualitySummary(); },
       onCommit: (n, isChange) => {
         updateConfig('BESTPREISE_MIN_POINTS', n);
         if (isChange) showToast(`Mindestanzahl Datenpunkte in der Preishistorie: ${n} (≈ Tage)`);
@@ -111,17 +158,16 @@ function buildHorizonWrapper() {
   return createSliderWrapper({
     id: 'tp-bar-horizon-wrapper',
     extraClass: 'tp-deals-sep',
-    title: 'Ø-Zeitraum für den Median (ändert auch die Modal-Einstellung).',
     labelText: 'Ø-Zeitraum',
+    hint: 'Zeitfenster für den typischen Vergleichspreis (rollierender Median).',
     labelId: '#tp-bar-horizon-label',
     rangeId: '#tp-bar-horizon-range',
     min: 30, max: 760, step: 5, value: horizonStoredToUi(cur),
-    rangeTitle: horizonText(cur, 'title'),
+    poles: ['30T', 'Alle'],
     sliderConfig: {
       read: readHorizon,
       paint: (lbl, v) => {
         lbl.textContent = horizonText(v);
-        lbl.title = horizonText(v, 'title');
       },
       focus: 'window',
       onCommit: (v, isChange) => {
@@ -145,6 +191,7 @@ function bindOutlierControls(wrapper) {
     triggerProcessListings();
     syncMiniToggle(toggle, toggle.checked, 'Ausreisser-Filter');
     paintOutlierDim();
+    syncQualitySummary();
     showToast(toggle.checked ? 'Ausreisser-Filter AN — Glitches werden ignoriert' : 'Ausreisser-Filter AUS — Rohhistorie wird verwendet');
   };
 }
@@ -153,13 +200,15 @@ function buildOutlierWrapper() {
   const wrapper = document.createElement('div');
   wrapper.className = 'tp-threshold-wrapper tp-deals-sep';
   wrapper.id = 'tp-bar-outlier-wrapper';
-  wrapper.title = 'Kurze Preissprünge (Band und Fenster unten einstellbar) als Feed-Glitches ignorieren. AUS = Rohhistorie verwenden.';
   wrapper.innerHTML = `
-    <label class="tp-mini-switch" title="Ausreisser-Filter">
-      <input type="checkbox" id="tp-bar-outlier-toggle" ${CONFIG.OUTLIER_REJECTION_ENABLED !== false ? 'checked' : ''}>
-      <span class="tp-mini-slider"></span>
-    </label>
-    <span class="tp-weight-label" id="tp-bar-outlier-label">🧹 Ausreisser filtern</span>`;
+    <div class="tp-calc-toggle-row">
+      <label class="tp-mini-switch">
+        <input type="checkbox" id="tp-bar-outlier-toggle" ${CONFIG.OUTLIER_REJECTION_ENABLED !== false ? 'checked' : ''}>
+        <span class="tp-mini-slider"></span>
+      </label>
+      <span class="tp-weight-label" id="tp-bar-outlier-label">🧹 Ausreisser filtern</span>
+    </div>
+    <div class="tp-calc-hint">Ignoriert kurze Preisfehler (Feed-Glitches) bei Ø-Preis &amp; Rekord.</div>`;
   bindOutlierControls(wrapper);
   return wrapper;
 }
@@ -181,15 +230,15 @@ function buildOutlierBandWrapper() {
   return createSliderWrapper({
     id: 'tp-bar-outlier-band-wrapper',
     extraClass: 'tp-deals-sep',
-    title: 'Glitch-Band: Abweichung ab der gefiltert wird',
     labelText: 'Glitch-Band',
+    hint: 'Ab dieser Abweichung vom lokalen Median gilt ein Sprung als Glitch.',
     labelId: '#tp-bar-outlier-band-label',
     rangeId: '#tp-bar-outlier-band-range',
     min: 1, max: 50, step: 1, value: cur,
-    rangeTitle: 'Abweichung vom Median, ab der ein kurzer Sprung als Glitch gilt.',
+    poles: ['±1 % (streng)', '±50 % (locker)'],
     sliderConfig: {
       read: readBandPct,
-      paint: (lbl, pct) => { lbl.textContent = `±${pct} %`; },
+      paint: (lbl, pct) => { lbl.textContent = `±${pct} %`; syncQualitySummary(); },
       focus: 'band',
       onCommit: (pct, isChange) => {
         updateConfig('OUTLIER_DEVIATION_BAND', pct / 100, { skipRender: true });
@@ -210,15 +259,15 @@ function buildOutlierHoursWrapper() {
   return createSliderWrapper({
     id: 'tp-bar-outlier-hours-wrapper',
     extraClass: 'tp-deals-sep',
-    title: 'Glitch-Fenster: maximale Dauer eines Glitches',
     labelText: 'Glitch-Fenster',
+    hint: 'Maximale Dauer eines kurzen Ausreissers, bevor er als echter Preis zählt.',
     labelId: '#tp-bar-outlier-hours-label',
     rangeId: '#tp-bar-outlier-hours-range',
     min: 24, max: 168, step: 24, value: cur,
-    rangeTitle: 'Maximale Dauer eines Preissprungs, der noch als Glitch verworfen wird.',
+    poles: ['24 h', '168 h (7T)'],
     sliderConfig: {
       read: readHours,
-      paint: (lbl, hrs) => { lbl.textContent = `${hrs} h`; },
+      paint: (lbl, hrs) => { lbl.textContent = `${hrs} h`; syncQualitySummary(); },
       focus: 'band',
       onCommit: (hrs, isChange) => {
         updateConfig('OUTLIER_MAX_GLITCH_HOURS', hrs, { skipRender: true });
@@ -232,14 +281,34 @@ function buildOutlierHoursWrapper() {
 
 export function buildCalcControls(popover, resetBtn) {
   if (!popover || !resetBtn) return;
-  // Deal sliders built once via builders; reset button stays last in the popover.
-  popover.insertBefore(buildWeightWrapper(), resetBtn);
-  popover.insertBefore(buildHorizonWrapper(), resetBtn);
-  popover.insertBefore(buildMinPointsWrapper(), resetBtn);
-  popover.insertBefore(buildOutlierWrapper(), resetBtn);
-  popover.insertBefore(buildOutlierBandWrapper(), resetBtn);
-  popover.insertBefore(buildOutlierHoursWrapper(), resetBtn);
+  // Section 1: Deal-Formel (always visible)
+  const formulaSec = document.createElement('div');
+  formulaSec.className = 'tp-calc-section';
+  formulaSec.innerHTML = '<div class="tp-calc-section-title">Deal-Formel</div>';
+  formulaSec.appendChild(buildWeightWrapper());
+  formulaSec.appendChild(buildHorizonWrapper());
+  popover.insertBefore(formulaSec, resetBtn);
+
+  // Section 2: Datenqualität & Ausreisser (collapsible, collapsed by default)
+  const qualityDetails = document.createElement('details');
+  qualityDetails.className = 'tp-calc-details';
+  qualityDetails.id = 'tp-calc-quality-details';
+  qualityDetails.innerHTML = `
+    <summary class="tp-calc-details-summary">
+      <span class="tp-calc-details-title">Datenqualität &amp; Ausreisser</span>
+      <span class="tp-calc-details-pill" id="tp-calc-quality-summary"></span>
+    </summary>
+    <div class="tp-calc-details-body"></div>`;
+  const qBody = qualityDetails.querySelector('.tp-calc-details-body');
+  qBody.appendChild(buildMinPointsWrapper());
+  qBody.appendChild(buildOutlierWrapper());
+  qBody.appendChild(buildOutlierBandWrapper());
+  qBody.appendChild(buildOutlierHoursWrapper());
+  popover.insertBefore(qualityDetails, resetBtn);
+
+  // Section 3: Live-Vorschau directly below controls
   popover.insertBefore(buildCalcPreview(), resetBtn);
+
   // Preview follows slider drags live (DOM values, not debounced CONFIG).
   for (const id of ['tp-bar-weight-range', 'tp-bar-horizon-range', 'tp-bar-minpoints-range', 'tp-bar-outlier-toggle', 'tp-bar-outlier-band-range', 'tp-bar-outlier-hours-range']) {
     const el = popover.querySelector('#' + id);
@@ -269,8 +338,8 @@ export function syncCalcControls() {
     const weightLabel = document.getElementById('tp-bar-weight-label');
     if (weightLabel) {
       weightLabel.textContent = `⚖️ ${weightText(curWeight, 'short')}`;
-      weightLabel.title = weightText(curWeight, 'title');
     }
+    syncWeightChips(curWeight);
   }
   paintMinPoints();
   const horizonRange = document.getElementById('tp-bar-horizon-range');
@@ -280,7 +349,6 @@ export function syncCalcControls() {
     const horizonLabel = document.getElementById('tp-bar-horizon-label');
     if (horizonLabel) {
       horizonLabel.textContent = horizonText(curHorizon);
-      horizonLabel.title = horizonText(curHorizon, 'title');
     }
   }
   const curBand = typeof CONFIG.OUTLIER_DEVIATION_BAND === 'number' ? CONFIG.OUTLIER_DEVIATION_BAND : 0.50;
@@ -298,6 +366,7 @@ export function syncCalcControls() {
     if (hoursLabel) hoursLabel.textContent = `${curHours} h`;
   }
   paintOutlierDim();
+  syncQualitySummary();
   const calcSummary = document.getElementById('tp-bar-calc-summary');
   if (calcSummary) {
     setTextIfChanged(calcSummary, `${weightText(curWeight, 'short')} · ${horizonText(curHorizon)} · ${clampMinPoints(CONFIG.BESTPREISE_MIN_POINTS)} Pkt`);

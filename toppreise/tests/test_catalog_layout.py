@@ -2954,6 +2954,10 @@ def test_outlier_sliders_in_calc_popover(page: Page):
     page.locator('#tp-bar-calc-btn').click()
     popover = page.locator('#tp-bar-calc-popover')
     assert 'tp-show' in (popover.get_attribute('class') or '')
+    details = page.locator('#tp-calc-quality-details')
+    assert details.get_attribute('open') is None
+    assert 'Min. 5 Pkt' in page.locator('#tp-calc-quality-summary').inner_text()
+    page.locator('#tp-calc-quality-details > summary').click()
     band = page.locator('#tp-bar-outlier-band-range')
     hours = page.locator('#tp-bar-outlier-hours-range')
     assert band.is_visible()
@@ -2983,6 +2987,7 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     }""")
     page.locator('#tp-bar-calc-btn').click()
     assert 'tp-show' in (page.locator('#tp-bar-calc-popover').get_attribute('class') or '')
+    page.locator('#tp-calc-quality-details > summary').click()
     preview = page.locator('#tp-calc-preview')
     assert preview.is_visible()
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('11%')")
@@ -3084,6 +3089,60 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     assert page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-band').points.numberOfItems") == 2 * page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-main').points.numberOfItems")
     assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg .tp-pv-kept').length") == 0
     assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg text[fill=\"#f43f5e\"]').length") == 0
+
+
+def test_calc_popover_no_horizontal_clipping_and_chips(page: Page):
+    page.evaluate("""() => {
+        window.ToppreiseSuite.CONFIG.BESTPREISE_MODE_ACTIVE = true;
+        window.ToppreiseSuite.processListings();
+    }""")
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.locator('#tp-bar-calc-btn').click()
+    page.wait_for_selector('#tp-bar-calc-popover.tp-show')
+
+    # Quick-pick weight chip updates range, active state, and formula card
+    page.locator('#tp-bar-weight-wrapper .tp-calc-chip[data-chip-val="75"]').click()
+    page.wait_for_function("() => document.getElementById('tp-bar-weight-range')?.value === '75'")
+    assert '75%' in page.locator('#tp-preview-blend').inner_text()
+    assert 'tp-active' in (page.locator('#tp-bar-weight-wrapper .tp-calc-chip[data-chip-val="75"]').get_attribute('class') or '')
+
+    def assert_no_clip():
+        info = page.evaluate("""() => {
+            const pop = document.getElementById('tp-bar-calc-popover');
+            const pr = pop.getBoundingClientRect();
+            const cs = getComputedStyle(pop);
+            const bl = parseFloat(cs.borderLeftWidth) || 0;
+            const br = parseFloat(cs.borderRightWidth) || 0;
+            const children = [...pop.querySelectorAll('.tp-threshold-wrapper, .tp-stepper-label, .tp-weight-label, input[type="range"], .tp-mini-switch, .tp-calc-chip, #tp-preview-key, .tp-pv-formula-card')]
+                .filter(el => el.getBoundingClientRect().width > 0);
+            const clipped = [];
+            for (const el of children) {
+                const r = el.getBoundingClientRect();
+                if (r.left < pr.left + bl - 1 || r.right > pr.right - br + 1) {
+                    clipped.push({ id: el.id || el.className, left: r.left, right: r.right, popLeft: pr.left, popRight: pr.right });
+                }
+            }
+            return {
+                scrollW: pop.scrollWidth, clientW: pop.clientWidth,
+                popLeft: pr.left, popRight: pr.right, vw: window.innerWidth,
+                clipped
+            };
+        }""")
+        assert info['scrollW'] <= info['clientW'] + 1, f"Horizontal overflow: {info}"
+        assert info['popLeft'] >= 0 and info['popRight'] <= info['vw'] + 1, f"Popover clipped by viewport: {info}"
+        assert not info['clipped'], f"Clipped descendants: {info['clipped']}"
+
+    # Desktop: collapsed & expanded
+    assert_no_clip()
+    page.locator('#tp-calc-quality-details > summary').click()
+    assert_no_clip()
+
+    # Narrow mobile viewport: popover must stay inside viewport & clip-free
+    page.set_viewport_size({'width': 320, 'height': 640})
+    page.locator('#tp-bar-calc-btn').click()
+    page.locator('#tp-bar-calc-btn').click()
+    page.wait_for_selector('#tp-bar-calc-popover.tp-show')
+    assert_no_clip()
 
 
 def test_toolbar_single_row_sticky(page: Page):
@@ -3924,13 +3983,15 @@ def test_category_tree_toolbar_popovers_and_settings_target_geometry(page: Page,
 
     page.click('#tp-bar-calc-btn')
     page.wait_for_selector('#tp-bar-calc-popover.tp-show')
+    page.click('#tp-calc-quality-details > summary')
     calc_desk = page.evaluate("""() => {
         const sw = document.querySelector('#tp-bar-calc-popover .tp-mini-switch').getBoundingClientRect();
         const rng = document.querySelector('#tp-bar-calc-popover input[type="range"]').getBoundingClientRect();
         const sel = document.querySelector('#tp-bar-calc-popover .tp-preview-select').getBoundingClientRect();
-        return { swW: sw.width, swH: sw.height, rngH: rng.height, selH: sel.height };
+        const sum = document.querySelector('#tp-calc-quality-details > summary').getBoundingClientRect();
+        return { swW: sw.width, swH: sw.height, rngH: rng.height, selH: sel.height, sumH: sum.height };
     }""")
-    assert calc_desk['swW'] >= 32 and calc_desk['swH'] >= 24 and calc_desk['rngH'] >= 24 and calc_desk['selH'] >= 24
+    assert calc_desk['swW'] >= 32 and calc_desk['swH'] >= 24 and calc_desk['rngH'] >= 24 and calc_desk['selH'] >= 24 and calc_desk['sumH'] >= 28
 
     # Settings modal controls + dynamically added Discord channel remove button
     open_settings(page)

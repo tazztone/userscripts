@@ -170,7 +170,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
         <div class="tp-calc-wrap" id="tp-bar-calc-wrap">
           <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">50/50 · 1J · 5 Pkt</span> ▾</button>
           <div class="tp-calc-popover" id="tp-bar-calc-popover" role="group" aria-label="Berechnungsparameter">
-            <div class="tp-calc-head"><span class="tp-glossary-term" title="Regler für Gewichtung, Zeitraum und Mindestdaten zur Berechnung der Gewichteten Differenz. Filtert nichts.">Berechnungsparameter</span><span>Formel für Deal-Score & Preishistorie</span></div>
+            <div class="tp-calc-head"><span class="tp-calc-title">Berechnungsparameter</span><span>Gewichtete Differenz &amp; Preishistorie</span></div>
             <button class="tp-bar-btn tp-calc-reset" id="tp-bar-calc-reset" title="Berechnungsparameter zurücksetzen">Zurücksetzen</button>
           </div>
         </div>
@@ -220,8 +220,26 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
     const calcPopover = bar.querySelector('#tp-bar-calc-popover');
     // ponytail: document listeners registered once per page (bar can be removed + recreated);
     // handlers re-query by ID so they always hit the live bar, never a detached one.
+    const positionCalcPopover = popover => {
+      if (!popover || !popover.classList.contains('tp-show')) return;
+      popover.style.removeProperty('right');
+      popover.style.removeProperty('left');
+      const rect = popover.getBoundingClientRect();
+      const pad = 8;
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+      if (rect.left < pad) {
+        const shift = Math.min(pad - rect.left, Math.max(0, vw - pad - rect.right));
+        popover.style.setProperty('right', `${-Math.round(shift)}px`, 'important');
+      } else if (rect.right > vw - pad) {
+        const shift = rect.right - (vw - pad);
+        popover.style.setProperty('right', `${Math.round(shift)}px`, 'important');
+      }
+    };
     if (!barCalcDocBound) {
       barCalcDocBound = true;
+      window.addEventListener('resize', () => {
+        positionCalcPopover(document.getElementById('tp-bar-calc-popover'));
+      }, { passive: true });
       document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
         for (const [popId, btnId] of [['tp-bar-calc-popover', 'tp-bar-calc-btn'], ['tp-bar-filter-popover', 'tp-bar-filter-btn']]) {
@@ -253,7 +271,10 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
         if (filterBtnEl) filterBtnEl.setAttribute('aria-expanded', 'false');
         const open = calcPopover.classList.toggle('tp-show');
         calcBtn.setAttribute('aria-expanded', String(open));
-        if (open) refreshCalcPreview({ refreshSelect: true });
+        if (open) {
+          refreshCalcPreview({ refreshSelect: true });
+          positionCalcPopover(calcPopover);
+        }
       };
       // Calc reset lives in toolbar-calc.js (wired by buildCalcControls).
     }

@@ -136,4 +136,37 @@ describe('calc-preview getPageProductOptions', () => {
     assert.ok(coDec.ribbonAttr.split(' ').length <= 400);
     assert.deepEqual(coDec.ticks.map(t => t.label), coFull.ticks.map(t => t.label));
   });
+
+  it('previewStats reports failReason for min-points, flat-history, and above-low', () => {
+    const now = Date.now();
+    const pts = [
+      [now - 86400000 * 10, 100],
+      [now - 86400000 * 5, 120],
+      [now, 100]
+    ];
+    const rMin = previewStats(pts, { minPoints: 5, cardPrice: 90, now });
+    assert.equal(rMin.qualifies, false);
+    assert.equal(rMin.failReason, 'min-points');
+
+    const flatPts = Array.from({ length: 6 }, (_, i) => [now - 86400000 * (6 - i), 100]);
+    const rFlat = previewStats(flatPts, { minPoints: 5, cardPrice: 100, now });
+    assert.equal(rFlat.qualifies, false);
+    assert.equal(rFlat.failReason, 'flat-history');
+
+    const rAbove = previewStats(pts, { minPoints: 2, cardPrice: 115, now });
+    assert.equal(rAbove.qualifies, false);
+    assert.equal(rAbove.failReason, 'above-low');
+
+    const rOk = previewStats(pts, { minPoints: 2, cardPrice: 90, now });
+    assert.equal(rOk.qualifies, true);
+    assert.equal(rOk.failReason, null);
+  });
+
+  it('previewCoords respects custom w, h, and marginRight for annotated gutter', () => {
+    const now = Date.now();
+    const points = expandRleSeries(PRESET_DATA_SYNTHETIC, now);
+    const st = previewStats(points, { band: 0.10, hours: 48, enabled: true, horizonDays: 0, weightRecord: 0.5, minPoints: 1, cardPrice: 400, now });
+    const co = previewCoords(st.clean, { w: 420, h: 132, marginRight: 64, median: st.median, localMedians: st.localMedians, band: 0.10, cardPrice: 400, dropped: st.dropped, recordLow: st.recordLow });
+    assert.ok(Math.abs(co.anchor.x - (420 - 64)) < 1e-9);
+  });
 });
