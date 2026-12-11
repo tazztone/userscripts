@@ -89,6 +89,15 @@ function syncWeightChips(weightRecord) {
   });
 }
 
+function syncHorizonChips(horizonDays) {
+  const uiVal = horizonStoredToUi(horizonDays);
+  document.querySelectorAll('#tp-bar-horizon-wrapper .tp-calc-chip').forEach(btn => {
+    const active = Number(btn.dataset.chipVal) === uiVal;
+    btn.classList.toggle('tp-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
 function syncQualitySummary() {
   const el = document.getElementById('tp-calc-quality-summary');
   if (!el) return;
@@ -163,10 +172,17 @@ function buildHorizonWrapper() {
     rangeId: '#tp-bar-horizon-range',
     min: 30, max: 760, step: 5, value: horizonStoredToUi(cur),
     poles: ['30T', 'Alle'],
+    chips: [
+      { v: 90, label: '90T' },
+      { v: 180, label: '180T' },
+      { v: 365, label: '1J' },
+      { v: 760, label: 'Alle' },
+    ],
     sliderConfig: {
       read: readHorizon,
       paint: (lbl, v) => {
         lbl.textContent = horizonText(v);
+        syncHorizonChips(v);
       },
       focus: 'window',
       onCommit: (v, isChange) => {
@@ -254,6 +270,7 @@ export function syncCalcControls() {
     if (horizonLabel) {
       horizonLabel.textContent = horizonText(curHorizon);
     }
+    syncHorizonChips(curHorizon);
   }
   syncQualitySummary();
   const calcSummary = document.getElementById('tp-bar-calc-summary');

@@ -2966,16 +2966,14 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     page.wait_for_function("() => document.getElementById('tp-preview-status')?.textContent?.includes('230 aktiv (min. 5 ✓)')")
     page.select_option('#tp-preview-preset-select', 'r5')
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('29%')")
-    page.wait_for_function("() => document.getElementById('tp-preview-status')?.textContent?.includes('2648')")
+    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('2648')")
     page.select_option('#tp-preview-preset-select', 'ssd990')
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('37%')")
-    page.evaluate("""() => {
-        const r = document.querySelector('#tp-bar-horizon-range');
-        r.value = '760';
-        r.dispatchEvent(new Event('input', {bubbles: true}));
-        r.dispatchEvent(new Event('change', {bubbles: true}));
-    }""")
-    page.wait_for_function("() => document.getElementById('tp-preview-status')?.textContent?.includes('155.63')")
+    page.locator('#tp-bar-horizon-wrapper .tp-calc-chip[data-chip-val="760"]').click()
+    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('155.63')")
+    assert page.locator('#tp-bar-horizon-wrapper .tp-calc-chip[data-chip-val="760"]').get_attribute('aria-pressed') == 'true'
+    assert page.locator('#tp-preview-legend').count() == 0
+    assert 'Aktuell' in page.locator('#tp-preview-key').inner_text()
     page.click('#tp-bar-calc-reset')
     page.wait_for_function("() => document.getElementById('tp-preview-preset-select')?.value === 's26'")
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('11%')")

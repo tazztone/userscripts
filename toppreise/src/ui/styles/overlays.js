@@ -372,7 +372,7 @@ export const STYLES_OVERLAYS = `
   .tp-preview-select option,
   .tp-preview-select optgroup { background: var(--tp-bg) !important; color: var(--tp-txt) !important; }
   #tp-preview-svg { width: 100% !important; height: auto !important; display: block !important; }
-  #tp-preview-legend, #tp-preview-blend, #tp-preview-status { font-size: 11px !important; color: var(--tp-txt-dim) !important; min-width: 0 !important; }
+  #tp-preview-blend, #tp-preview-status { font-size: 11px !important; color: var(--tp-txt-dim) !important; min-width: 0 !important; }
   #tp-preview-key { font-size: 11px !important; color: var(--tp-txt-dim) !important; display: flex !important; flex-wrap: wrap !important; row-gap: 2px !important; column-gap: 10px !important; }
   #tp-preview-key .tp-pv-k-main { color: var(--tp-blue) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-med { color: var(--tp-mut) !important; font-weight: 700 !important; }
@@ -414,6 +414,19 @@ export const STYLES_OVERLAYS = `
     gap: 6px !important;
     flex-wrap: wrap !important;
   }
+  .tp-pv-res .badge-dif {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 3px !important;
+    padding: 2px 8px !important;
+    border-radius: var(--tp-r-pill) !important;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    background: rgba(16, 185, 129, 0.16) !important;
+    border: 1px solid rgba(16, 185, 129, 0.45) !important;
+    color: var(--tp-acc-txt) !important;
+    font-variant-numeric: tabular-nums !important;
+  }
   .tp-pv-formula-note {
     font-size: 10.5px !important;
     color: var(--tp-mut) !important;
@@ -423,7 +436,6 @@ export const STYLES_OVERLAYS = `
   #tp-calc-preview[data-focus="weight"] .tp-pv-term { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-cut { stroke-width: 2 !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-term[data-term="median"] { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
-  .tp-pv-chip { font-size: 11px !important; border: 1px solid var(--tp-line) !important; border-radius: 999px !important; padding: 1px 8px !important; margin-right: 6px !important; white-space: nowrap !important; display: inline-block !important; }
   .tp-pv-formula { display: inline-flex !important; width: 64px !important; height: 8px !important; border-radius: 4px !important; overflow: hidden !important; vertical-align: middle !important; }
   .tp-pv-formula > i { background: #64748b !important; display: block !important; }
   .tp-pv-formula > b { background: #f59e0b !important; display: block !important; }

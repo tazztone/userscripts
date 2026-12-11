@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.633
+// @version      2.18.634
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -2437,7 +2437,7 @@ const STYLES_OVERLAYS = `
   .tp-preview-select option,
   .tp-preview-select optgroup { background: var(--tp-bg) !important; color: var(--tp-txt) !important; }
   #tp-preview-svg { width: 100% !important; height: auto !important; display: block !important; }
-  #tp-preview-legend, #tp-preview-blend, #tp-preview-status { font-size: 11px !important; color: var(--tp-txt-dim) !important; min-width: 0 !important; }
+  #tp-preview-blend, #tp-preview-status { font-size: 11px !important; color: var(--tp-txt-dim) !important; min-width: 0 !important; }
   #tp-preview-key { font-size: 11px !important; color: var(--tp-txt-dim) !important; display: flex !important; flex-wrap: wrap !important; row-gap: 2px !important; column-gap: 10px !important; }
   #tp-preview-key .tp-pv-k-main { color: var(--tp-blue) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-med { color: var(--tp-mut) !important; font-weight: 700 !important; }
@@ -2479,6 +2479,19 @@ const STYLES_OVERLAYS = `
     gap: 6px !important;
     flex-wrap: wrap !important;
   }
+  .tp-pv-res .badge-dif {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 3px !important;
+    padding: 2px 8px !important;
+    border-radius: var(--tp-r-pill) !important;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    background: rgba(16, 185, 129, 0.16) !important;
+    border: 1px solid rgba(16, 185, 129, 0.45) !important;
+    color: var(--tp-acc-txt) !important;
+    font-variant-numeric: tabular-nums !important;
+  }
   .tp-pv-formula-note {
     font-size: 10.5px !important;
     color: var(--tp-mut) !important;
@@ -2488,7 +2501,6 @@ const STYLES_OVERLAYS = `
   #tp-calc-preview[data-focus="weight"] .tp-pv-term { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-cut { stroke-width: 2 !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-term[data-term="median"] { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
-  .tp-pv-chip { font-size: 11px !important; border: 1px solid var(--tp-line) !important; border-radius: 999px !important; padding: 1px 8px !important; margin-right: 6px !important; white-space: nowrap !important; display: inline-block !important; }
   .tp-pv-formula { display: inline-flex !important; width: 64px !important; height: 8px !important; border-radius: 4px !important; overflow: hidden !important; vertical-align: middle !important; }
   .tp-pv-formula > i { background: #64748b !important; display: block !important; }
   .tp-pv-formula > b { background: #f59e0b !important; display: block !important; }
@@ -24922,7 +24934,6 @@ const SHADOW_MODAL_STYLES = `
       if (Math.abs(y1 - anchor.y) >= 0.5) anchorLink = { x1: anchor.x, y1, x2: anchor.x, y2: anchor.y };
     }
     const ticks = [{ y: y(hi), label: fmtPreviewMedian(hi) }, { y: y(lo), label: fmtPreviewMedian(lo) }];
-    if (o.median > 0) { const my = y(o.median); if (Math.abs(my - y(hi)) >= 10 && Math.abs(my - y(lo)) >= 10) ticks.splice(1, 0, { y: my, label: fmtPreviewMedian(o.median) }); }
     const xTicks = n >= 2 ? computeXAxisTicks(t0, t1, fracX) : [];
     return { pointsAttr, medianY, anchor, anchorLink, ticks, xTicks, recordY, fracX };
   }
@@ -24934,9 +24945,9 @@ const SHADOW_MODAL_STYLES = `
     box.id = 'tp-calc-preview';
     const opts = `<optgroup label="Beispiel-Historien">${Object.values(PRESETS).map(p => `<option value="${p.id}"${p.id === 's26' ? ' selected' : ''}>${p.label}</option>`).join('')}</optgroup>`;
     box.innerHTML = `<div class="tp-preview-head"><span>Live-Vorschau</span><select id="tp-preview-preset-select" class="tp-preview-select" title="Beispiel-Historie für die Vorschau">${opts}</select></div>`
-      + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-demo">···</span> Demo</span></div>`
+      + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-demo">●</span> Aktuell</span></div>`
       + `<svg id="tp-preview-svg" viewBox="0 0 420 132" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
-      + `<div id="tp-preview-legend"></div><div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
+      + `<div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
     const sel = box.querySelector('#tp-preview-preset-select');
     if (sel) sel.addEventListener('change', () => {
       activePresetId = sel.value || 's26';
@@ -24975,10 +24986,9 @@ const SHADOW_MODAL_STYLES = `
 
   function refreshCalcPreview(opts = {}) {
     const svg = document.getElementById('tp-preview-svg');
-    const legend = document.getElementById('tp-preview-legend');
     const blend = document.getElementById('tp-preview-blend');
     const status = document.getElementById('tp-preview-status');
-    if (!svg || !legend || !blend || !status) return;
+    if (!svg || !blend || !status) return;
     const sel = document.getElementById('tp-preview-preset-select');
     const shouldRefreshSelect = opts?.refreshSelect === true || (sel && sel.options.length === 0);
     if (shouldRefreshSelect) {
@@ -25068,7 +25078,7 @@ const SHADOW_MODAL_STYLES = `
       gutterLabels.push({ y: co.medianY, text: `Ø ${fmtPreviewMedian(st.median)}`, fill: 'var(--tp-mut, #64748b)', cls: 'tp-pv-lbl-med' });
     }
     if (st.recordLow > 0 && st.dRecord > 0 && co.recordY !== null) {
-      gutterLabels.push({ y: co.recordY, text: `Rek ${fmtPreviewMedian(st.recordLow)}`, fill: '#d97706', cls: 'tp-pv-lbl-rec' });
+      gutterLabels.push({ y: co.recordY, text: `Rek ${fmtPreviewMedian(st.recordLow)}`, fill: 'var(--tp-warn, #f59e0b)', cls: 'tp-pv-lbl-rec' });
     }
     if (co.anchor && cardPrice > 0) {
       gutterLabels.push({ y: co.anchor.y, text: `CHF ${fmtPreviewMedian(cardPrice)}`, fill: mainStroke, cls: 'tp-pv-lbl-demo' });
@@ -25093,7 +25103,6 @@ const SHADOW_MODAL_STYLES = `
       s += `<text class="tp-pv-glbl ${gl.cls}" x="${plotRight + 5}" y="${f1(gl.y + 3)}" font-size="8.5" font-weight="600" fill="${gl.fill}">${gl.text}</text>`;
     }
     svg.innerHTML = s;
-    legend.innerHTML = `<span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
     if (st.qualifies) {
       const w = Math.round(weightRecord * 100);
       const wMed = 100 - w;
@@ -25111,10 +25120,10 @@ const SHADOW_MODAL_STYLES = `
       blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Fallback-Tief: flache Historie (&lt;2% Schwankung) – Badge zeigt Vortief-Abstand</div>`;
     } else {
       const lowPart = st.tiefstpreis > 0 ? ` über Tiefstpreis CHF ${fmtPreviewMedian(st.tiefstpreis)}` : '';
-      blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Demo-Preis CHF ${fmtPreviewMedian(cardPrice)}${lowPart} – kein Badge</div>`;
+      blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Aktueller Preis CHF ${fmtPreviewMedian(cardPrice)}${lowPart} – kein Badge</div>`;
     }
     const windowPart = horizonDays === 0 ? `${st.windowCount} Punkte` : `${st.windowCount} im Fenster`;
-    status.textContent = `\u00d8 ${fmtPreviewMedian(st.median)} \u00b7 ${horizonText(horizonDays)} \u00b7 ${windowPart} \u00b7 ${st.activeCount} aktiv (min. ${minPoints} ${st.activeCount >= minPoints ? '\u2713' : '\u2717'})`;
+    status.textContent = `${windowPart} \u00b7 ${st.activeCount} aktiv (min. ${minPoints} ${st.activeCount >= minPoints ? '\u2713' : '\u2717'})`;
   }
 
   // ─── MODULE: src/ui/toolbar-calc.js ─────────────────────────────────────────
@@ -25208,6 +25217,15 @@ const SHADOW_MODAL_STYLES = `
     });
   }
 
+  function syncHorizonChips(horizonDays) {
+    const uiVal = horizonStoredToUi(horizonDays);
+    document.querySelectorAll('#tp-bar-horizon-wrapper .tp-calc-chip').forEach(btn => {
+      const active = Number(btn.dataset.chipVal) === uiVal;
+      btn.classList.toggle('tp-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
   function syncQualitySummary() {
     const el = document.getElementById('tp-calc-quality-summary');
     if (!el) return;
@@ -25282,10 +25300,17 @@ const SHADOW_MODAL_STYLES = `
       rangeId: '#tp-bar-horizon-range',
       min: 30, max: 760, step: 5, value: horizonStoredToUi(cur),
       poles: ['30T', 'Alle'],
+      chips: [
+        { v: 90, label: '90T' },
+        { v: 180, label: '180T' },
+        { v: 365, label: '1J' },
+        { v: 760, label: 'Alle' },
+      ],
       sliderConfig: {
         read: readHorizon,
         paint: (lbl, v) => {
           lbl.textContent = horizonText(v);
+          syncHorizonChips(v);
         },
         focus: 'window',
         onCommit: (v, isChange) => {
@@ -25373,6 +25398,7 @@ const SHADOW_MODAL_STYLES = `
       if (horizonLabel) {
         horizonLabel.textContent = horizonText(curHorizon);
       }
+      syncHorizonChips(curHorizon);
     }
     syncQualitySummary();
     const calcSummary = document.getElementById('tp-bar-calc-summary');
@@ -30876,7 +30902,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.633';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.634';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

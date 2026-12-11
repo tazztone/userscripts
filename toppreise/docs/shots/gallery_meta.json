@@ -49,12 +49,12 @@
       [
         1,
         null,
-        "Gewichtung Median / Rekord (Schieberegler für Deal-Score)"
+        "Gewichtung Ø / Rekord (Schieberegler & Schnellwahl-Chips)"
       ],
       [
         2,
         null,
-        "Ø-Zeitraum (Rolling Median von 30 bis 730 Tagen oder Lifetime)"
+        "Ø-Zeitraum (Rollierender Median von 30T bis Alle + Chips)"
       ],
       [
         3,
@@ -64,22 +64,7 @@
       [
         4,
         null,
-        "Ausreisser filtern (Aktiviert automatische Glitch-Erkennung)"
-      ],
-      [
-        5,
-        null,
-        "Glitch-Band (Toleranzband um den Median in ±%)"
-      ],
-      [
-        6,
-        null,
-        "Glitch-Fenster (Maximale Glitch-Dauer in Stunden)"
-      ],
-      [
-        7,
-        null,
-        "Glitch-Vorschau (Live-Chart mit Ø-Preis, Rekord, Glitch-Band & roten ✕ Glitches)"
+        "Live-Vorschau (Preisverlauf mit Ø-Preis, Rekord & Formel-Aufschlüsselung)"
       ]
     ]
   },

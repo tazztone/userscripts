@@ -604,11 +604,6 @@ def setup_calc_popover(page, pids):
         if (det) det.open = true;
         const pop = document.getElementById('tp-bar-calc-popover');
         if (pop) pop.style.setProperty('max-height', 'none', 'important');
-        const sel = document.getElementById('tp-preview-preset-select');
-        if (sel) {
-            sel.value = 'synthetic';
-            sel.dispatchEvent(new Event('change', { bubbles: true }));
-        }
     }""")
     page.wait_for_timeout(400)
 
@@ -623,13 +618,10 @@ def setup_calc_popover(page, pids):
     raw_bytes = page.screenshot(clip=clip)
 
     controls = [
-        ("#tp-bar-weight-wrapper", "Gewichtung Median / Rekord (Schieberegler für Deal-Score)", {"bx": 36}),
-        ("#tp-bar-horizon-wrapper", "Ø-Zeitraum (Rolling Median von 30 bis 730 Tagen oder Lifetime)", {"bx": 36}),
+        ("#tp-bar-weight-wrapper", "Gewichtung Ø / Rekord (Schieberegler & Schnellwahl-Chips)", {"bx": 36}),
+        ("#tp-bar-horizon-wrapper", "Ø-Zeitraum (Rollierender Median von 30T bis Alle + Chips)", {"bx": 36}),
         ("#tp-bar-minpoints-wrapper", "Mindestpunkte (erforderliche Datenpunkte für qualifizierten Ø-Vergleich)", {"bx": 36}),
-        ("#tp-bar-outlier-wrapper", "Ausreisser filtern (Aktiviert automatische Glitch-Erkennung)", {"bx": 36}),
-        ("#tp-bar-outlier-band-wrapper", "Glitch-Band (Toleranzband um den Median in ±%)", {"bx": 36}),
-        ("#tp-bar-outlier-hours-wrapper", "Glitch-Fenster (Maximale Glitch-Dauer in Stunden)", {"bx": 36}),
-        ("#tp-calc-preview svg", "Glitch-Vorschau (Live-Chart mit Ø-Preis, Rekord, Glitch-Band & roten ✕ Glitches)", {"bx": 36, "dy": 24}),
+        ("#tp-calc-preview", "Live-Vorschau (Preisverlauf mit Ø-Preis, Rekord & Formel-Aufschlüsselung)", {"bx": 36, "dy": 24}),
     ]
     callouts = []
     for item in controls:

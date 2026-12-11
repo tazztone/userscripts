@@ -152,7 +152,6 @@ export function previewCoords(clean, o = {}) {
     if (Math.abs(y1 - anchor.y) >= 0.5) anchorLink = { x1: anchor.x, y1, x2: anchor.x, y2: anchor.y };
   }
   const ticks = [{ y: y(hi), label: fmtPreviewMedian(hi) }, { y: y(lo), label: fmtPreviewMedian(lo) }];
-  if (o.median > 0) { const my = y(o.median); if (Math.abs(my - y(hi)) >= 10 && Math.abs(my - y(lo)) >= 10) ticks.splice(1, 0, { y: my, label: fmtPreviewMedian(o.median) }); }
   const xTicks = n >= 2 ? computeXAxisTicks(t0, t1, fracX) : [];
   return { pointsAttr, medianY, anchor, anchorLink, ticks, xTicks, recordY, fracX };
 }
@@ -164,9 +163,9 @@ export function buildCalcPreview() {
   box.id = 'tp-calc-preview';
   const opts = `<optgroup label="Beispiel-Historien">${Object.values(PRESETS).map(p => `<option value="${p.id}"${p.id === 's26' ? ' selected' : ''}>${p.label}</option>`).join('')}</optgroup>`;
   box.innerHTML = `<div class="tp-preview-head"><span>Live-Vorschau</span><select id="tp-preview-preset-select" class="tp-preview-select" title="Beispiel-Historie für die Vorschau">${opts}</select></div>`
-    + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-demo">···</span> Demo</span></div>`
+    + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-demo">●</span> Aktuell</span></div>`
     + `<svg id="tp-preview-svg" viewBox="0 0 420 132" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
-    + `<div id="tp-preview-legend"></div><div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
+    + `<div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
   const sel = box.querySelector('#tp-preview-preset-select');
   if (sel) sel.addEventListener('change', () => {
     activePresetId = sel.value || 's26';
@@ -205,10 +204,9 @@ let cachedPageOpts = [];
 
 export function refreshCalcPreview(opts = {}) {
   const svg = document.getElementById('tp-preview-svg');
-  const legend = document.getElementById('tp-preview-legend');
   const blend = document.getElementById('tp-preview-blend');
   const status = document.getElementById('tp-preview-status');
-  if (!svg || !legend || !blend || !status) return;
+  if (!svg || !blend || !status) return;
   const sel = document.getElementById('tp-preview-preset-select');
   const shouldRefreshSelect = opts?.refreshSelect === true || (sel && sel.options.length === 0);
   if (shouldRefreshSelect) {
@@ -298,7 +296,7 @@ export function refreshCalcPreview(opts = {}) {
     gutterLabels.push({ y: co.medianY, text: `Ø ${fmtPreviewMedian(st.median)}`, fill: 'var(--tp-mut, #64748b)', cls: 'tp-pv-lbl-med' });
   }
   if (st.recordLow > 0 && st.dRecord > 0 && co.recordY !== null) {
-    gutterLabels.push({ y: co.recordY, text: `Rek ${fmtPreviewMedian(st.recordLow)}`, fill: '#d97706', cls: 'tp-pv-lbl-rec' });
+    gutterLabels.push({ y: co.recordY, text: `Rek ${fmtPreviewMedian(st.recordLow)}`, fill: 'var(--tp-warn, #f59e0b)', cls: 'tp-pv-lbl-rec' });
   }
   if (co.anchor && cardPrice > 0) {
     gutterLabels.push({ y: co.anchor.y, text: `CHF ${fmtPreviewMedian(cardPrice)}`, fill: mainStroke, cls: 'tp-pv-lbl-demo' });
@@ -323,7 +321,6 @@ export function refreshCalcPreview(opts = {}) {
     s += `<text class="tp-pv-glbl ${gl.cls}" x="${plotRight + 5}" y="${f1(gl.y + 3)}" font-size="8.5" font-weight="600" fill="${gl.fill}">${gl.text}</text>`;
   }
   svg.innerHTML = s;
-  legend.innerHTML = `<span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
   if (st.qualifies) {
     const w = Math.round(weightRecord * 100);
     const wMed = 100 - w;
@@ -341,8 +338,8 @@ export function refreshCalcPreview(opts = {}) {
     blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Fallback-Tief: flache Historie (&lt;2% Schwankung) – Badge zeigt Vortief-Abstand</div>`;
   } else {
     const lowPart = st.tiefstpreis > 0 ? ` über Tiefstpreis CHF ${fmtPreviewMedian(st.tiefstpreis)}` : '';
-    blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Demo-Preis CHF ${fmtPreviewMedian(cardPrice)}${lowPart} – kein Badge</div>`;
+    blend.innerHTML = `<div class="tp-pv-formula-card tp-pv-fallback">Aktueller Preis CHF ${fmtPreviewMedian(cardPrice)}${lowPart} – kein Badge</div>`;
   }
   const windowPart = horizonDays === 0 ? `${st.windowCount} Punkte` : `${st.windowCount} im Fenster`;
-  status.textContent = `\u00d8 ${fmtPreviewMedian(st.median)} \u00b7 ${horizonText(horizonDays)} \u00b7 ${windowPart} \u00b7 ${st.activeCount} aktiv (min. ${minPoints} ${st.activeCount >= minPoints ? '\u2713' : '\u2717'})`;
+  status.textContent = `${windowPart} \u00b7 ${st.activeCount} aktiv (min. ${minPoints} ${st.activeCount >= minPoints ? '\u2713' : '\u2717'})`;
 }
