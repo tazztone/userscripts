@@ -92,12 +92,8 @@ export function renderAiProviderTopMarkup() {
 export function renderAiBatchSettingsMarkup() {
   return `
         <details class="tp-subsection" data-sub="review-batch">
-          <summary class="tp-subsection-header">⚡ Batch-Aktionen</summary>
+          <summary class="tp-subsection-header"><span class="tp-subsection-title">⚡ Batch-Aktionen</span><button type="button" class="tp-btn-group-reset" data-reset-group="batch" title="Batch-Aktionen auf Standard zurücksetzen" aria-label="Batch-Aktionen auf Standard zurücksetzen">↺</button></summary>
           <div class="tp-subsection-body">
-            <div class="tp-group-head-row">
-              <span>Batch-Konfiguration</span>
-              <button type="button" class="tp-btn-group-reset" data-reset-group="batch" title="Batch-Aktionen auf Standard zurücksetzen" aria-label="Batch-Aktionen auf Standard zurücksetzen">↺</button>
-            </div>
             <div class="tp-settings-group">
               <label for="tp-batch-confirm-threshold-input" title="Ab dieser Anzahl Karten fragt Batch vor Tabs, Händler-Laden oder API-Calls nach (1–100).">Bestätigung ab N Karten</label>
               <input type="number" id="tp-batch-confirm-threshold-input" class="tp-field-dark" min="1" max="100" step="1" value="10">
@@ -120,7 +116,7 @@ export function renderReviewSection() {
                 <label title="Hängt ans Ende jedes Produktnamens ein 🌐-Icon für die Web-Suche.">Web-Suche (🌐) anzeigen</label>
                 <span class="tp-switch-desc">Zeigt ein 🌐-Icon auf jeder Produktkarte für Web- &amp; KI-Suche</span>
               </div>
-              <label class="tp-switch tp-purple">
+              <label class="tp-switch">
                 <input type="checkbox" id="tp-review-search-toggle">
                 <span class="tp-slider"></span>
               </label>
@@ -143,7 +139,7 @@ export function renderReviewSection() {
                     <label title="Öffnet die Suche in Googles KI-Modus (Parameter &amp;udm=50).">Im Google KI-Modus öffnen</label>
                     <span class="tp-switch-desc">Google AI Overview Modus (&amp;udm=50) statt klassischer Trefferliste</span>
                   </div>
-                  <label class="tp-switch tp-purple">
+                  <label class="tp-switch">
                     <input type="checkbox" id="tp-review-ai-mode-toggle">
                     <span class="tp-slider"></span>
                   </label>
@@ -161,7 +157,7 @@ ${renderAiProviderTopMarkup()}
                     <label title="Aktiviert Tavily KI-Zusammenfassungen für Direkt-Fazit auf der Karte und {ai} in Discord.">Tavily KI-Suche aktivieren</label>
                     <span class="tp-switch-desc">AUS = kein Tavily-Direktfazit im 🌐-Launcher &amp; in Discord</span>
                   </div>
-                  <label class="tp-switch tp-purple">
+                  <label class="tp-switch">
                     <input type="checkbox" id="tp-tavily-enabled-toggle">
                     <span class="tp-slider"></span>
                   </label>

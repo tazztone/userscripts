@@ -67,7 +67,7 @@ export function ensureModalSection(shadow) {
                 <label title="Entfernt leere Werbeflächen und Banner oben und im Layout">Werbeplätze / Banner ausblenden</label>
                 <span class="tp-switch-desc">Entfernt Werbeflächen und leeren Platz über der Kopfzeile</span>
               </div>
-              <label class="tp-switch tp-purple">
+              <label class="tp-switch">
                 <input type="checkbox" id="tp-hide-ads-toggle">
                 <span class="tp-slider"></span>
               </label>
@@ -77,7 +77,7 @@ export function ensureModalSection(shadow) {
                 <label title="Blendet native Toppreise-Aufkleber wie Top Deal, Beliebt oder Tiefstpreis auf Produktkarten aus">Toppreise-Badges ausblenden</label>
                 <span class="tp-switch-desc">Blendet native Aufkleber (Top Deal, Beliebt) auf Produktkarten aus</span>
               </div>
-              <label class="tp-switch tp-purple">
+              <label class="tp-switch">
                 <input type="checkbox" id="tp-hide-price-badges-toggle">
                 <span class="tp-slider"></span>
               </label>
@@ -87,7 +87,7 @@ export function ensureModalSection(shadow) {
                 <label>Mini-Preiskurven (Sparklines) anzeigen</label>
                 <span class="tp-switch-desc">Erfordert zusätzliche Server-Abfragen pro Produkt</span>
               </div>
-              <label class="tp-switch tp-purple">
+              <label class="tp-switch">
                 <input type="checkbox" id="tp-sparklines-toggle">
                 <span class="tp-slider"></span>
               </label>
@@ -97,7 +97,7 @@ export function ensureModalSection(shadow) {
                 <label>Amazon Keepa-Verlauf im Preisverlauf</label>
                 <span class="tp-switch-desc">Zeigt Keepa-Kurve (Buy Box, Amazon, Neu) bei Amazon.de-Deals</span>
               </div>
-              <label class="tp-switch tp-purple">
+              <label class="tp-switch">
                 <input type="checkbox" id="tp-keepa-chart-toggle">
                 <span class="tp-slider"></span>
               </label>
@@ -117,7 +117,7 @@ export function ensureModalSection(shadow) {
                 <label><span class="tp-glossary-term" title="Sortiert Angebote nach echter Tiefstpreis-Qualität (Gewichtete Differenz). Entfernt keine Angebote.">Tiefstpreis-Sortierung</span></label>
                 <span class="tp-switch-desc">Sortiert Angebote nach Gewichteter Differenz, ohne Karten zu entfernen</span>
               </div>
-              <label class="tp-switch tp-purple">
+              <label class="tp-switch">
                 <input type="checkbox" id="tp-bestpreise-mode-toggle">
                 <span class="tp-slider"></span>
               </label>
@@ -137,16 +137,12 @@ export function ensureModalSection(shadow) {
             </div>
           </div>
           <details class="tp-subsection" data-sub="deals-weights">
-            <summary class="tp-subsection-header">⚖️ Berechnungsparameter &amp; Prüfung</summary>
+            <summary class="tp-subsection-header"><span class="tp-subsection-title">⚖️ Berechnungsparameter &amp; Prüfung</span><button type="button" class="tp-btn-group-reset" data-reset-group="weights" title="Berechnungsparameter auf Standard zurücksetzen" aria-label="Berechnungsparameter auf Standard zurücksetzen">↺</button></summary>
             <div class="tp-subsection-body">
-              <div class="tp-group-head-row">
-                <span>Berechnungsparameter &amp; Analyse</span>
-                <button type="button" class="tp-btn-group-reset" data-reset-group="weights" title="Berechnungsparameter auf Standard zurücksetzen" aria-label="Berechnungsparameter auf Standard zurücksetzen">↺</button>
-              </div>
               <div class="tp-info-callout">Ausreisser-Filter (Glitch-Erkennung): siehe <strong>⚖️-Popover</strong> in der Filterleiste.</div>
               <div class="tp-settings-group" id="tp-bestpreise-weight-group">
                 <label><span class="tp-glossary-term" title="Kombiniert Rekord-Tiefstpreis und Durchschnittsrabatt im gewählten Mix für Badge, Farbe und Platzierung.">Gewichtete Differenz</span> (Rekord vs. Ø-Preis)</label>
-                <div class="tp-range-container tp-purple">
+                <div class="tp-range-container">
                   <input type="range" id="tp-bestpreise-weight-range" min="0" max="100" step="5" value="50">
                   <input type="number" id="tp-bestpreise-weight-val" min="0" max="100" step="5" value="50">
                 </div>
@@ -154,7 +150,7 @@ export function ensureModalSection(shadow) {
               </div>
               <div class="tp-settings-group" id="tp-bestpreise-minpoints-group">
                 <label title="Ø-Vergleich erst ab so vielen Punkten (Punkte ≈ Tage). Darunter: Fallback-Tief.">Mindest-Datenpunkte (Preishistorie)</label>
-                <div class="tp-range-container tp-purple">
+                <div class="tp-range-container">
                   <input type="range" id="tp-bestpreise-minpoints-range" min="0" max="${MIN_POINTS_STEPS.length - 1}" step="1" value="${minPointsToIndex(DEFAULTS.BESTPREISE_MIN_POINTS)}">
                   <input type="number" id="tp-bestpreise-minpoints-val" min="1" max="100" step="1" value="5">
                 </div>
@@ -162,7 +158,7 @@ export function ensureModalSection(shadow) {
               </div>
               <div class="tp-settings-group" id="tp-bestpreise-horizon-group">
                 <label title="Zeitraum für den Ø-Preis-Vergleich">Ø-Zeitraum (rollierender Median)</label>
-                <div class="tp-range-container tp-purple">
+                <div class="tp-range-container">
                   <input type="range" id="tp-bestpreise-horizon-range" min="30" max="760" step="5" value="365">
                   <input type="number" id="tp-bestpreise-horizon-val" min="0" max="3650" step="1" value="365">
                 </div>
@@ -204,7 +200,7 @@ export function ensureModalSection(shadow) {
                 <label title="Merkt sich Filter, Heatmap und Sortierung getrennt für Neue Toppreise, Mein Feed sowie Suche &amp; Katalog.">Einstellungen pro Seitentyp merken</label>
                 <span class="tp-switch-desc">Eigene Profile für Neue Toppreise, Mein Feed &amp; Suche/Katalog · Aktives Profil: <span id="tp-profile-active-badge" class="tp-profile-pill">⚡ Neue Toppreise</span></span>
               </div>
-              <label class="tp-switch tp-purple">
+              <label class="tp-switch">
                 <input type="checkbox" id="tp-filter-remember-per-page-type-toggle">
                 <span class="tp-slider"></span>
               </label>
@@ -366,9 +362,30 @@ export function syncCollapseAllBtn(shadow) {
   btn.textContent = anyCollapsed ? 'Alle ausklappen' : 'Alle einklappen';
 }
 
+export function syncActiveNav(shadow, explicitId = null) {
+  const nav = shadow?.getElementById('tp-modal-nav');
+  if (!nav) return;
+  let targetId = explicitId;
+  if (!targetId) {
+    const sectionsEl = shadow.getElementById('tp-settings-sections');
+    const containerTop = sectionsEl?.getBoundingClientRect().top ?? 0;
+    for (const id of COLLAPSE_IDS) {
+      const el = shadow.getElementById(id);
+      if (!el || el.style.display === 'none') continue;
+      if (!targetId) targetId = id;
+      if (sectionsEl && el.getBoundingClientRect().top - containerTop <= 36) targetId = id;
+    }
+  }
+  if (!targetId) return;
+  nav.querySelectorAll('.tp-nav-pill').forEach(p => {
+    p.classList.toggle('tp-nav-active', p.dataset.navTarget === targetId);
+  });
+}
+
 export function initCollapse(shadow) {
   applyCollapsed(shadow);
   syncCollapseAllBtn(shadow);
+  syncActiveNav(shadow);
   const sectionsEl = shadow.getElementById('tp-settings-sections');
   if (sectionsEl && !sectionsEl.dataset.collapseBound) {
     sectionsEl.dataset.collapseBound = '1';
@@ -404,12 +421,6 @@ export function initCollapse(shadow) {
     });
   }
   const nav = shadow.getElementById('tp-modal-nav');
-  const setActiveNav = (targetId) => {
-    if (!nav || !targetId) return;
-    nav.querySelectorAll('.tp-nav-pill').forEach(p => {
-      p.classList.toggle('tp-nav-active', p.dataset.navTarget === targetId);
-    });
-  };
   if (nav && !nav.dataset.bound) {
     nav.dataset.bound = '1';
     nav.addEventListener('click', (e) => {
@@ -424,22 +435,13 @@ export function initCollapse(shadow) {
         writeCollapsed([...sectionsEl.querySelectorAll('section.tp-collapsed')].map(s => s.id));
         syncCollapseAllBtn(shadow);
       }
-      setActiveNav(targetId);
+      syncActiveNav(shadow, targetId);
       card.scrollIntoView({ block: 'start' });
       card.classList.add('tp-flash');
       setTimeout(() => card.classList.remove('tp-flash'), 1200);
     });
     if (sectionsEl) {
-      sectionsEl.addEventListener('scroll', () => {
-        const containerTop = sectionsEl.getBoundingClientRect().top;
-        let currentId = COLLAPSE_IDS[0];
-        for (const id of COLLAPSE_IDS) {
-          const el = shadow.getElementById(id);
-          if (!el || el.style.display === 'none') continue;
-          if (el.getBoundingClientRect().top - containerTop <= 36) currentId = id;
-        }
-        setActiveNav(currentId);
-      }, { passive: true });
+      sectionsEl.addEventListener('scroll', () => syncActiveNav(shadow), { passive: true });
     }
   }
 }

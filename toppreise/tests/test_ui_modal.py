@@ -1297,7 +1297,23 @@ def test_subsections_collapse_persist_and_collapse_all_button(page: Page):
     assert not page.locator('#tp-root >> #tp-section-alarm >> .tp-section-body').is_visible()
     page.locator('#tp-root >> .tp-nav-pill[data-nav-target="tp-section-alarm"]').click()
     assert page.locator('#tp-root >> #tp-section-alarm >> .tp-section-body').is_visible()
+    assert 'tp-nav-active' in (page.locator('#tp-root >> .tp-nav-pill[data-nav-target="tp-section-alarm"]').get_attribute('class') or '')
 
+    # No redundant sub-banners remain; inline reset inside <summary> does not toggle <details>
+    assert page.locator('#tp-root >> .tp-group-head-row').count() == 0
+    weights_det = page.locator('#tp-root >> details[data-sub="deals-weights"]')
+    assert weights_det.get_attribute('open') is None
+    page.once('dialog', lambda d: d.dismiss())
+    page.locator('#tp-root >> .tp-btn-group-reset[data-reset-group="weights"]').click()
+    assert weights_det.get_attribute('open') is None
+
+    page.click('#tp-root >> #tp-btn-close-x')
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
+
+    # openSettingsAt syncs the active nav pill to the target section
+    page.evaluate("() => window.ToppreiseSuite.openSettingsAt('tp-section-alarm')")
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='visible')
+    assert 'tp-nav-active' in (page.locator('#tp-root >> .tp-nav-pill[data-nav-target="tp-section-alarm"]').get_attribute('class') or '')
     page.click('#tp-root >> #tp-btn-close-x')
     page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
 

@@ -40,7 +40,7 @@ export function renderDiscordSection() {
                     <label title="Unterdrückt die automatische Händler-Link-Vorschau (Embed) unter Discord-Posts.">Händler-Link Embed</label>
                     <span class="tp-switch-desc">AUS = keine Händler-Vorschau</span>
                   </div>
-                  <label class="tp-switch tp-purple">
+                  <label class="tp-switch">
                     <input type="checkbox" id="tp-discord-dealer-embed-toggle">
                     <span class="tp-slider"></span>
                   </label>
@@ -50,7 +50,7 @@ export function renderDiscordSection() {
                     <label title="Unterdrückt die automatische Produkt-Link-Vorschau (Embed) unter Discord-Posts. Das Preisverlauf-Bild wird weiterhin angehängt.">Toppreise-Link Embed</label>
                     <span class="tp-switch-desc">AUS = keine Produkt-Vorschau (Bild bleibt)</span>
                   </div>
-                  <label class="tp-switch tp-purple">
+                  <label class="tp-switch">
                     <input type="checkbox" id="tp-discord-product-embed-toggle">
                     <span class="tp-slider"></span>
                   </label>
@@ -60,7 +60,7 @@ export function renderDiscordSection() {
                     <label title="Zeigt den Deal-Titel auch im Body von Forenposts (sonst nur als Thread-Titel).">Titel im Foren-Body</label>
                     <span class="tp-switch-desc">AN = Titel auch im Foren-Body</span>
                   </div>
-                  <label class="tp-switch tp-purple">
+                  <label class="tp-switch">
                     <input type="checkbox" id="tp-discord-forum-title-toggle">
                     <span class="tp-slider"></span>
                   </label>
@@ -116,12 +116,8 @@ export function renderDataSection() {
         </div>
         <div class="tp-section-body" id="tp-section-data-body">
           <details class="tp-subsection" data-sub="data-cache">
-            <summary class="tp-subsection-header">🗄️ Cache, Abruf &amp; Limits</summary>
+            <summary class="tp-subsection-header"><span class="tp-subsection-title">🗄️ Cache, Abruf &amp; Limits</span><button type="button" class="tp-btn-group-reset" data-reset-group="cache" title="Cache-Einstellungen auf Standard zurücksetzen" aria-label="Cache-Einstellungen auf Standard zurücksetzen">↺</button></summary>
             <div class="tp-subsection-body">
-              <div class="tp-group-head-row">
-                <span>Cache &amp; Speicher-Limits</span>
-                <button type="button" class="tp-btn-group-reset" data-reset-group="cache" title="Cache-Einstellungen auf Standard zurücksetzen" aria-label="Cache-Einstellungen auf Standard zurücksetzen">↺</button>
-              </div>
               <div class="tp-subcard">
                 <div class="tp-settings-group tp-cache-row">
                   <div id="tp-cache-stats-label">Lokaler Cache: 0 Einträge</div>
@@ -138,7 +134,7 @@ export function renderDataSection() {
                     <label title="Lädt den günstigsten Händler für Deals ab Schwelle automatisch (statt per 🏬-Klick).">Händler automatisch laden</label>
                     <span class="tp-switch-desc">Zusätzliche Produktseiten-Abfragen (max. 3 parallel)</span>
                   </div>
-                  <label class="tp-switch tp-purple">
+                  <label class="tp-switch">
                     <input type="checkbox" id="tp-dealer-autofetch-toggle">
                     <span class="tp-slider"></span>
                   </label>

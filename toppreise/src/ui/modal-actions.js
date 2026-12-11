@@ -23,7 +23,7 @@ import { discordForumFlagKey, isDiscordWebhookUrl } from '../features/share-disc
 import { syncFieldsFromConfig, scheduleLayoutPreview, getLayoutPresets, updateKeywordPreview, addExtraChannelRow } from './modal-bindings.js';
 import { bindDiagTrigger, openDiagModal } from './diag-modal.js';
 import { ensureSkeleton } from './shell.js';
-import { writeCollapsed, clearCollapsedState, applyCollapsed, syncCollapseAllBtn } from './modal-template.js';
+import { writeCollapsed, clearCollapsedState, applyCollapsed, syncCollapseAllBtn, syncActiveNav } from './modal-template.js';
 
 export function wireModalActions(els) {
   els.cacheClearBtn?.addEventListener('click', () => {
@@ -239,6 +239,7 @@ export function wireModalActions(els) {
     syncFieldsFromConfig(els);
     if (typeof els.dialog.showModal === 'function') els.dialog.showModal();
     else els.dialog.setAttribute('open', '');
+    syncActiveNav(els.shadow);
   };
 
   // Never leave a typed secret in the editor across sessions of the dialog.
@@ -271,6 +272,7 @@ export function wireModalActions(els) {
   els.shadow?.addEventListener('click', e => {
     const btn = e.target.closest('.tp-btn-group-reset');
     if (!btn) return;
+    e.preventDefault();
     e.stopPropagation();
 
     const groupId = btn.dataset.resetGroup;
@@ -495,6 +497,7 @@ export function openSettingsAt(sectionId) {
   }
   syncCollapseAllBtn(shadow);
   anchor.scrollIntoView({ block: 'start' });
+  syncActiveNav(shadow, sectionId);
   anchor.classList.add('tp-flash');
   setTimeout(() => anchor.classList.remove('tp-flash'), 2000);
 }

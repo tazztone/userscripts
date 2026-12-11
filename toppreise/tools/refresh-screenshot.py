@@ -979,6 +979,7 @@ def setup_settings_advanced(page, pids):
         root.querySelector('#tp-section-filter').style.display = 'none';
         root.querySelector('#tp-section-alarm').style.display = 'none';
         root.querySelectorAll('#tp-section-data details.tp-subsection, #tp-section-discord details.tp-subsection').forEach(det => { det.open = true; });
+        if (s) s.dispatchEvent(new Event('scroll'));
     }''')
     page.wait_for_timeout(300)
 
