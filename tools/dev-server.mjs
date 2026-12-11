@@ -6,9 +6,9 @@
  * stubs, and watches source directories for instant rebuilds.
  *
  * Usage:
- *   node tools/dev-server.js
- *   node tools/dev-server.js --port 8765
- *   node tools/dev-server.js --self-test
+ *   node tools/dev-server.mjs
+ *   node tools/dev-server.mjs --port 8765
+ *   node tools/dev-server.mjs --self-test
  */
 
 import http from 'node:http';
