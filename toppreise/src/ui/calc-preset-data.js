@@ -27,7 +27,6 @@ export const PRESETS = {
   s26: { id: 's26', label: '📱 Galaxy S26 Ultra (230d)', cardPrice: 799, rle: PRESET_DATA_S26 },
   r5: { id: 'r5', label: '📷 Canon EOS R5 (6J)', cardPrice: 1299, rle: PRESET_DATA_R5 },
   ssd990: { id: 'ssd990', label: '💾 Samsung 990 PRO (4J)', cardPrice: 89.95, rle: PRESET_DATA_SSD990 },
-  synthetic: { id: 'synthetic', label: '🧪 Glitch-Demo (60 Pkt)', cardPrice: 400, rle: PRESET_DATA_SYNTHETIC },
 };
 
 export function getPreset(id) {

@@ -184,10 +184,7 @@ export function wireModalActions(els) {
 
   const captureResetSnapshot = () => ({
     shipping: CONFIG.USE_SHIPPING_PRICE,
-    horizon: CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS,
-    outlierOn: CONFIG.OUTLIER_REJECTION_ENABLED,
-    outlierBand: CONFIG.OUTLIER_DEVIATION_BAND,
-    outlierHours: CONFIG.OUTLIER_MAX_GLITCH_HOURS
+    horizon: CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS
   });
 
   const applyPostResetEffects = (prev, keys = null) => {
@@ -196,12 +193,7 @@ export function wireModalActions(els) {
       cancelBatchDealCheck();
       getProductCards().forEach(clearCardCache);
     }
-    if (
-      (has('BESTPREISE_MEDIAN_HORIZON_DAYS') && CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS !== prev.horizon) ||
-      (has('OUTLIER_REJECTION_ENABLED') && CONFIG.OUTLIER_REJECTION_ENABLED !== prev.outlierOn) ||
-      (has('OUTLIER_DEVIATION_BAND') && CONFIG.OUTLIER_DEVIATION_BAND !== prev.outlierBand) ||
-      (has('OUTLIER_MAX_GLITCH_HOURS') && CONFIG.OUTLIER_MAX_GLITCH_HOURS !== prev.outlierHours)
-    ) {
+    if (has('BESTPREISE_MEDIAN_HORIZON_DAYS') && CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS !== prev.horizon) {
       recomputeCachedMedians(CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS);
     }
     if (!keys || keys.includes('DIM_OPACITY') || keys.includes('HIDE_ADS') || keys.includes('HIDE_PRICE_BADGES')) {

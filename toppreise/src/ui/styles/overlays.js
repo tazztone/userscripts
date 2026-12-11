@@ -293,19 +293,6 @@ export const STYLES_OVERLAYS = `
     outline: 2px solid var(--tp-focus) !important;
     outline-offset: 1px !important;
   }
-  .tp-calc-toggle-row {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 8px !important;
-    min-width: 0 !important;
-  }
-  #tp-bar-calc-popover #tp-bar-outlier-label {
-    justify-content: flex-start !important;
-    text-align: left !important;
-    font-size: 12px !important;
-    font-weight: 600 !important;
-  }
   .tp-calc-details {
     border: 1px solid var(--tp-line) !important;
     border-radius: var(--tp-r-md) !important;
@@ -362,7 +349,6 @@ export const STYLES_OVERLAYS = `
     border-top: 1px solid var(--tp-line) !important;
     min-width: 0 !important;
   }
-  #tp-bar-outlier-band-range, #tp-bar-outlier-hours-range { accent-color: var(--tp-acc) !important; }
   #tp-bar-calc-popover .tp-threshold-wrapper input[type="range"] {
     width: 100% !important;
     min-width: 0 !important;
@@ -391,9 +377,7 @@ export const STYLES_OVERLAYS = `
   #tp-preview-key .tp-pv-k-main { color: var(--tp-blue) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-med { color: var(--tp-mut) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-rec { color: var(--tp-warn) !important; font-weight: 700 !important; }
-  #tp-preview-key .tp-pv-k-g { color: var(--tp-rose) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-demo { color: var(--tp-blue) !important; font-weight: 700 !important; }
-  #tp-preview-key .tp-pv-k-band { color: var(--tp-blue) !important; opacity: 0.8 !important; font-weight: 700 !important; }
   .tp-pv-formula-card {
     background: var(--tp-bg-sub) !important;
     border: 1px solid var(--tp-line) !important;
@@ -437,9 +421,6 @@ export const STYLES_OVERLAYS = `
   #tp-calc-preview[data-focus="weight"] .tp-pv-main { stroke-width: 2.5 !important; }
   #tp-calc-preview[data-focus="weight"] .tp-pv-med, #tp-calc-preview[data-focus="weight"] .tp-pv-rec { opacity: 1 !important; }
   #tp-calc-preview[data-focus="weight"] .tp-pv-term { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
-  #tp-calc-preview[data-focus="band"] .tp-pv-band { opacity: 0.32 !important; }
-  #tp-calc-preview[data-focus="band"] .tp-pv-x { font-weight: 700 !important; }
-  #tp-calc-preview[data-focus="band"] .tp-pv-chip[data-term="band"] { border-color: var(--tp-blue) !important; color: var(--tp-txt) !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-cut { stroke-width: 2 !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-term[data-term="median"] { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
   .tp-pv-chip { font-size: 11px !important; border: 1px solid var(--tp-line) !important; border-radius: 999px !important; padding: 1px 8px !important; margin-right: 6px !important; white-space: nowrap !important; display: inline-block !important; }

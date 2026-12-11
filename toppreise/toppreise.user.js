@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.632
+// @version      2.18.633
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -2358,19 +2358,6 @@ const STYLES_OVERLAYS = `
     outline: 2px solid var(--tp-focus) !important;
     outline-offset: 1px !important;
   }
-  .tp-calc-toggle-row {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 8px !important;
-    min-width: 0 !important;
-  }
-  #tp-bar-calc-popover #tp-bar-outlier-label {
-    justify-content: flex-start !important;
-    text-align: left !important;
-    font-size: 12px !important;
-    font-weight: 600 !important;
-  }
   .tp-calc-details {
     border: 1px solid var(--tp-line) !important;
     border-radius: var(--tp-r-md) !important;
@@ -2427,7 +2414,6 @@ const STYLES_OVERLAYS = `
     border-top: 1px solid var(--tp-line) !important;
     min-width: 0 !important;
   }
-  #tp-bar-outlier-band-range, #tp-bar-outlier-hours-range { accent-color: var(--tp-acc) !important; }
   #tp-bar-calc-popover .tp-threshold-wrapper input[type="range"] {
     width: 100% !important;
     min-width: 0 !important;
@@ -2456,9 +2442,7 @@ const STYLES_OVERLAYS = `
   #tp-preview-key .tp-pv-k-main { color: var(--tp-blue) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-med { color: var(--tp-mut) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-rec { color: var(--tp-warn) !important; font-weight: 700 !important; }
-  #tp-preview-key .tp-pv-k-g { color: var(--tp-rose) !important; font-weight: 700 !important; }
   #tp-preview-key .tp-pv-k-demo { color: var(--tp-blue) !important; font-weight: 700 !important; }
-  #tp-preview-key .tp-pv-k-band { color: var(--tp-blue) !important; opacity: 0.8 !important; font-weight: 700 !important; }
   .tp-pv-formula-card {
     background: var(--tp-bg-sub) !important;
     border: 1px solid var(--tp-line) !important;
@@ -2502,9 +2486,6 @@ const STYLES_OVERLAYS = `
   #tp-calc-preview[data-focus="weight"] .tp-pv-main { stroke-width: 2.5 !important; }
   #tp-calc-preview[data-focus="weight"] .tp-pv-med, #tp-calc-preview[data-focus="weight"] .tp-pv-rec { opacity: 1 !important; }
   #tp-calc-preview[data-focus="weight"] .tp-pv-term { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
-  #tp-calc-preview[data-focus="band"] .tp-pv-band { opacity: 0.32 !important; }
-  #tp-calc-preview[data-focus="band"] .tp-pv-x { font-weight: 700 !important; }
-  #tp-calc-preview[data-focus="band"] .tp-pv-chip[data-term="band"] { border-color: var(--tp-blue) !important; color: var(--tp-txt) !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-cut { stroke-width: 2 !important; }
   #tp-calc-preview[data-focus="window"] .tp-pv-term[data-term="median"] { background: rgba(99, 102, 241, 0.14) !important; color: var(--tp-txt) !important; }
   .tp-pv-chip { font-size: 11px !important; border: 1px solid var(--tp-line) !important; border-radius: 999px !important; padding: 1px 8px !important; margin-right: 6px !important; white-space: nowrap !important; display: inline-block !important; }
@@ -5742,7 +5723,7 @@ const SHADOW_MODAL_STYLES = `
     return m === Infinity ? null : m;
   }
 
-  function sanitizeTimeSeries(points, band = CONFIG.OUTLIER_DEVIATION_BAND, maxGlitchHours = CONFIG.OUTLIER_MAX_GLITCH_HOURS, currentPrice = null) {
+  function sanitizeTimeSeries(points, band = 0.50, maxGlitchHours = 48, currentPrice = null) {
     const isLiveAnchored = p => {
       if (typeof currentPrice !== 'number' || !(currentPrice > 0)) return false;
       if (priceToCents(p) === priceToCents(currentPrice)) return true;
@@ -5863,10 +5844,7 @@ const SHADOW_MODAL_STYLES = `
     const normPoints = [...seen.entries()].sort((a, b) => a[0] - b[0]);
     if (normPoints.length === 0) return null;
 
-    const outlierRejectionEnabled = (CONFIG.OUTLIER_REJECTION_ENABLED !== false);
-    const sanitizeResult = outlierRejectionEnabled
-      ? sanitizeTimeSeries(normPoints, CONFIG.OUTLIER_DEVIATION_BAND, CONFIG.OUTLIER_MAX_GLITCH_HOURS, currentPrice)
-      : { cleanPoints: normPoints, filteredOutliers: [], rawMin: minOf(normPoints, p => p[1]) };
+    const sanitizeResult = sanitizeTimeSeries(normPoints, 0.50, 48, currentPrice);
 
     const points = sanitizeResult.cleanPoints;
     const filteredOutliers = sanitizeResult.filteredOutliers;
@@ -7349,7 +7327,7 @@ const SHADOW_MODAL_STYLES = `
   const currentCacheGen = () => cacheGeneration;
   const bumpCacheGeneration = () => { cacheGeneration++; };
   function currentMedianSig(horizonDays = CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS) {
-    return `${horizonDays}|${CONFIG.OUTLIER_REJECTION_ENABLED ? 1 : 0}|${CONFIG.OUTLIER_DEVIATION_BAND}|${CONFIG.OUTLIER_MAX_GLITCH_HOURS}`;
+    return `${horizonDays}|v2`;
   }
   function ensureFreshAnalysis(entry) {
     if (!entry || entry.unavailable || entry.medianSig === currentMedianSig()) return entry;
@@ -8009,9 +7987,6 @@ const SHADOW_MODAL_STYLES = `
     BESTPREISE_WEIGHT_RECORD: { type: 'float', default: 0.50, min: 0, max: 1 },
     BESTPREISE_MIN_POINTS: { type: 'int', default: 5, min: 1, max: 100 },
     BESTPREISE_MEDIAN_HORIZON_DAYS: { type: 'int', default: 365, min: 0, max: 3650 },
-    OUTLIER_REJECTION_ENABLED: { type: 'bool', default: true },
-    OUTLIER_DEVIATION_BAND: { type: 'float', default: 0.50, min: 0.01, max: 0.50 },
-    OUTLIER_MAX_GLITCH_HOURS: { type: 'int', default: 48, min: 24, max: 168 },
     ENABLE_SPARKLINES: { type: 'bool', default: true },
     KEEPA_CHART_ENABLED: { type: 'bool', default: true },
     REVIEW_SEARCH_ENABLED: { type: 'bool', default: true },
@@ -8137,8 +8112,7 @@ const SHADOW_MODAL_STYLES = `
       label: 'Berechnungsparameter & Analyse',
       keys: [
         'BESTPREISE_WEIGHT_RECORD', 'BESTPREISE_MIN_POINTS', 'BESTPREISE_MEDIAN_HORIZON_DAYS',
-        'REAL_DEAL_MIN_DISCOUNT', 'USE_SHIPPING_PRICE',
-        'OUTLIER_REJECTION_ENABLED', 'OUTLIER_DEVIATION_BAND', 'OUTLIER_MAX_GLITCH_HOURS'
+        'REAL_DEAL_MIN_DISCOUNT', 'USE_SHIPPING_PRICE'
       ]
     },
     cache: {
@@ -9262,31 +9236,6 @@ const SHADOW_MODAL_STYLES = `
                 catBtn.classList.toggle('tp-bestpreise-active', val === true);
                 catBtn.setAttribute('aria-pressed', String(val === true));
               }
-              break;
-            }
-            case 'OUTLIER_REJECTION_ENABLED': {
-              syncMiniToggle(bar.querySelector('#tp-bar-outlier-toggle'), val !== false, 'Ausreisser-Filter');
-              const dim = val === false;
-              for (const id of ['tp-bar-outlier-band-wrapper', 'tp-bar-outlier-hours-wrapper']) {
-                const wrap = bar.querySelector('#' + id);
-                if (wrap) wrap.classList.toggle('tp-tool-dim', dim);
-              }
-              break;
-            }
-            case 'OUTLIER_DEVIATION_BAND': {
-              const pct = Math.min(50, Math.max(1, Math.round((val ?? 0.5) * 100)));
-              const bandRange = bar.querySelector('#tp-bar-outlier-band-range');
-              if (bandRange && doc?.activeElement !== bandRange) bandRange.value = pct;
-              const bandLabel = bar.querySelector('#tp-bar-outlier-band-label');
-              if (bandLabel) bandLabel.textContent = `±${pct} %`;
-              break;
-            }
-            case 'OUTLIER_MAX_GLITCH_HOURS': {
-              const hrs = Math.min(168, Math.max(24, parseInt(val ?? 48, 10) || 48));
-              const hoursRange = bar.querySelector('#tp-bar-outlier-hours-range');
-              if (hoursRange && doc?.activeElement !== hoursRange) hoursRange.value = hrs;
-              const hoursLabel = bar.querySelector('#tp-bar-outlier-hours-label');
-              if (hoursLabel) hoursLabel.textContent = `${hrs} h`;
               break;
             }
             case 'FILTER_NEG_MODE':
@@ -24064,10 +24013,7 @@ const SHADOW_MODAL_STYLES = `
 
     const captureResetSnapshot = () => ({
       shipping: CONFIG.USE_SHIPPING_PRICE,
-      horizon: CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS,
-      outlierOn: CONFIG.OUTLIER_REJECTION_ENABLED,
-      outlierBand: CONFIG.OUTLIER_DEVIATION_BAND,
-      outlierHours: CONFIG.OUTLIER_MAX_GLITCH_HOURS
+      horizon: CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS
     });
 
     const applyPostResetEffects = (prev, keys = null) => {
@@ -24076,12 +24022,7 @@ const SHADOW_MODAL_STYLES = `
         cancelBatchDealCheck();
         getProductCards().forEach(clearCardCache);
       }
-      if (
-        (has('BESTPREISE_MEDIAN_HORIZON_DAYS') && CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS !== prev.horizon) ||
-        (has('OUTLIER_REJECTION_ENABLED') && CONFIG.OUTLIER_REJECTION_ENABLED !== prev.outlierOn) ||
-        (has('OUTLIER_DEVIATION_BAND') && CONFIG.OUTLIER_DEVIATION_BAND !== prev.outlierBand) ||
-        (has('OUTLIER_MAX_GLITCH_HOURS') && CONFIG.OUTLIER_MAX_GLITCH_HOURS !== prev.outlierHours)
-      ) {
+      if (has('BESTPREISE_MEDIAN_HORIZON_DAYS') && CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS !== prev.horizon) {
         recomputeCachedMedians(CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS);
       }
       if (!keys || keys.includes('DIM_OPACITY') || keys.includes('HIDE_ADS') || keys.includes('HIDE_PRICE_BADGES')) {
@@ -24832,7 +24773,6 @@ const SHADOW_MODAL_STYLES = `
     s26: { id: 's26', label: '📱 Galaxy S26 Ultra (230d)', cardPrice: 799, rle: PRESET_DATA_S26 },
     r5: { id: 'r5', label: '📷 Canon EOS R5 (6J)', cardPrice: 1299, rle: PRESET_DATA_R5 },
     ssd990: { id: 'ssd990', label: '💾 Samsung 990 PRO (4J)', cardPrice: 89.95, rle: PRESET_DATA_SSD990 },
-    synthetic: { id: 'synthetic', label: '🧪 Glitch-Demo (60 Pkt)', cardPrice: 400, rle: PRESET_DATA_SYNTHETIC },
   };
 
   function getPreset(id) {
@@ -24843,9 +24783,6 @@ const SHADOW_MODAL_STYLES = `
   const fmtPreviewMedian = v => String(Number(v.toFixed(2)));
 
   function previewStats(points, o) {
-    const band = o?.band ?? 0.50;
-    const hours = o?.hours ?? 48;
-    const enabled = o?.enabled !== false;
     const horizonDays = o?.horizonDays ?? 365;
     const wRaw = o?.weightRecord ?? 0.50;
     const weightRecord = Math.max(0, Math.min(1, wRaw));
@@ -24853,9 +24790,7 @@ const SHADOW_MODAL_STYLES = `
     const cardPrice = o?.cardPrice ?? 0;
     const now = o?.now ?? Date.now();
 
-    const san = enabled
-      ? sanitizeTimeSeries(points, band, hours, o?.cardPrice > 0 ? o.cardPrice : null)
-      : { cleanPoints: points || [], filteredOutliers: [] };
+    const san = sanitizeTimeSeries(points, 0.50, 48, cardPrice > 0 ? cardPrice : null);
     const clean = san.cleanPoints || [];
     const prices = clean.map(p => p[1]);
     const tiefstpreis = prices.length ? Math.min(...prices) : 0;
@@ -24880,14 +24815,7 @@ const SHADOW_MODAL_STYLES = `
       else if (tiefstpreis > 0 && cardPrice > 0 && priceToCents(cardPrice) > priceToCents(tiefstpreis)) failReason = 'above-low';
     }
 
-    return { median, medianFallback, windowCount, activeCount: clean.length, dropped: san.filteredOutliers || [], tiefstpreis, dMedian, dRecord, badge, qualifies, failReason, clean, localMedians: ((san.filteredOutliers || []).length === 0 && san.localMedians) ? san.localMedians : rollingMedians(clean), recordLow, cutoffTs, filterMedian: enabled ? (san.rawMedian || 0) : 0 };
-  }
-
-  function cropPreviewWindow(clean, dropped, cutoffTs) {
-    if (cutoffTs === null || cutoffTs === undefined) return { visibleDropped: dropped || [] };
-    return {
-      visibleDropped: (dropped || []).filter(g => g.timestamp >= cutoffTs),
-    };
+    return { median, medianFallback, windowCount, activeCount: clean.length, tiefstpreis, dMedian, dRecord, badge, qualifies, failReason, clean, recordLow, cutoffTs };
   }
 
   const PV_MARGIN = { top: 8, right: 10, bottom: 16, left: 40 };
@@ -24967,13 +24895,9 @@ const SHADOW_MODAL_STYLES = `
     const rawPts = clean || [];
     const keepIdx = o.maxPoints > 0 ? decimateIndices(rawPts, o.maxPoints) : null;
     const pts = keepIdx ? keepIdx.map(i => rawPts[i]) : rawPts;
-    const localMedians = (keepIdx && Array.isArray(o.localMedians) && o.localMedians.length === rawPts.length)
-      ? keepIdx.map(i => o.localMedians[i])
-      : o.localMedians;
     const n = pts.length;
     const prices = rawPts.map(p => p[1]);
     const vals = [...prices];
-    for (const g of (o.dropped || [])) if (typeof g.price === 'number' && g.price > 0) vals.push(g.price);
     if (typeof o.cardPrice === 'number' && o.cardPrice > 0) vals.push(o.cardPrice);
     if (typeof o.median === 'number' && o.median > 0) vals.push(o.median);
     let lo = vals.length ? Math.min(...vals) : 0;
@@ -24988,20 +24912,7 @@ const SHADOW_MODAL_STYLES = `
     const pt = p => `${f1(fracX(p[0]))},${f1(y(p[1]))}`;
     const pointsAttr = pts.map(pt).join(' ');
     const recordY = (typeof o.recordLow === 'number' && o.recordLow > 0) ? y(o.recordLow) : null;
-    let ribbonAttr = null, ribbonTopAttr = null, ribbonBotAttr = null;
-    if (o.band > 0 && Array.isArray(localMedians) && localMedians.length === n && n > 0 && localMedians.every(v => v > 0)) {
-      const tops = [], bots = [];
-      for (let q = 0; q < n; q++) {
-        const med = localMedians[q];
-        tops.push(`${f1(fracX(pts[q][0]))},${f1(Math.max(m.top, Math.min(h - m.bottom, y(med * (1 + o.band)))))}`);
-        bots.push(`${f1(fracX(pts[q][0]))},${f1(Math.max(m.top, Math.min(h - m.bottom, y(med * (1 - o.band)))))}`);
-      }
-      ribbonTopAttr = tops.join(' ');
-      ribbonBotAttr = bots.join(' ');
-      ribbonAttr = ribbonTopAttr + ' ' + [...bots].reverse().join(' ');
-    }
     const medianY = o.median > 0 ? y(o.median) : null;
-    const glitchXY = (o.dropped || []).map(g => ({ x: fracX(g.timestamp), y: y(g.price) }));
     const anchor = (typeof o.cardPrice === 'number' && o.cardPrice > 0)
       ? { x: m.left + innerW, y: y(o.cardPrice) }
       : null;
@@ -25010,13 +24921,10 @@ const SHADOW_MODAL_STYLES = `
       const y1 = y(pts[n - 1][1]);
       if (Math.abs(y1 - anchor.y) >= 0.5) anchorLink = { x1: anchor.x, y1, x2: anchor.x, y2: anchor.y };
     }
-    const rawIdx = (o.maxPoints > 0 && o.raw?.length > o.maxPoints) ? decimateIndices(o.raw, o.maxPoints) : null;
-    const rawPtsDraw = rawIdx ? rawIdx.map(i => o.raw[i]) : o.raw;
-    const rawAttr = rawPtsDraw?.length ? rawPtsDraw.map(p => `${f1(fracX(p[0]))},${f1(y(p[1]))}`).join(' ') : null;
     const ticks = [{ y: y(hi), label: fmtPreviewMedian(hi) }, { y: y(lo), label: fmtPreviewMedian(lo) }];
     if (o.median > 0) { const my = y(o.median); if (Math.abs(my - y(hi)) >= 10 && Math.abs(my - y(lo)) >= 10) ticks.splice(1, 0, { y: my, label: fmtPreviewMedian(o.median) }); }
     const xTicks = n >= 2 ? computeXAxisTicks(t0, t1, fracX) : [];
-    return { pointsAttr, ribbonAttr, ribbonTopAttr, ribbonBotAttr, medianY, glitchXY, anchor, anchorLink, ticks, xTicks, recordY, rawAttr, fracX };
+    return { pointsAttr, medianY, anchor, anchorLink, ticks, xTicks, recordY, fracX };
   }
 
   let activePresetId = 's26';
@@ -25026,7 +24934,7 @@ const SHADOW_MODAL_STYLES = `
     box.id = 'tp-calc-preview';
     const opts = `<optgroup label="Beispiel-Historien">${Object.values(PRESETS).map(p => `<option value="${p.id}"${p.id === 's26' ? ' selected' : ''}>${p.label}</option>`).join('')}</optgroup>`;
     box.innerHTML = `<div class="tp-preview-head"><span>Live-Vorschau</span><select id="tp-preview-preset-select" class="tp-preview-select" title="Beispiel-Historie für die Vorschau">${opts}</select></div>`
-      + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-band">▉</span> Band</span><span><span class="tp-pv-k-demo">···</span> Demo</span><span><span class="tp-pv-k-g">×</span> Glitch</span></div>`
+      + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-demo">···</span> Demo</span></div>`
       + `<svg id="tp-preview-svg" viewBox="0 0 420 132" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
       + `<div id="tp-preview-legend"></div><div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
     const sel = box.querySelector('#tp-preview-preset-select');
@@ -25114,23 +25022,16 @@ const SHADOW_MODAL_STYLES = `
     const horizonDays = horizonUiToStored(hRaw);
     const rangeEl = document.getElementById('tp-bar-minpoints-range');
     const minPoints = minPointsFromIndex(rangeEl ? rangeEl.value : undefined);
-    const toggle = document.getElementById('tp-bar-outlier-toggle');
-    const enabled = toggle ? toggle.checked : true;
-    const band = Math.min(50, Math.max(1, num('tp-bar-outlier-band-range', 50))) / 100;
-    const hours = Math.min(168, Math.max(24, num('tp-bar-outlier-hours-range', 48)));
-    const st = previewStats(points, { band, hours, enabled, horizonDays, weightRecord, minPoints, cardPrice, now });
-    const { visibleDropped } = cropPreviewWindow(st.clean, st.dropped, st.cutoffTs);
-    const visibleRaw = (enabled && visibleDropped.length > 0) ? (st.cutoffTs ? points.filter(p => p[0] >= st.cutoffTs) : points) : null;
+    const st = previewStats(points, { horizonDays, weightRecord, minPoints, cardPrice, now });
     const SVG_W = 420;
     const SVG_H = 132;
     const SVG_MR = 64;
     const plotRight = SVG_W - SVG_MR;
     const plotBottom = SVG_H - PV_MARGIN.bottom;
-    const co = previewCoords(st.clean, { w: SVG_W, h: SVG_H, marginRight: SVG_MR, median: st.median, localMedians: st.localMedians, band: enabled ? band : 0, cardPrice, dropped: visibleDropped, recordLow: st.recordLow, raw: visibleRaw, maxPoints: 400 });
+    const co = previewCoords(st.clean, { w: SVG_W, h: SVG_H, marginRight: SVG_MR, median: st.median, cardPrice, recordLow: st.recordLow, maxPoints: 400 });
     const f1 = v => v.toFixed(1);
     const mainStroke = st.activeCount < minPoints ? '#94a3b8' : '#3b82f6';
     let s = '';
-    if (co.rawAttr) s += `<polyline class="tp-pv-raw" points="${co.rawAttr}" fill="none" stroke="#94a3b8" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
     if (st.cutoffTs != null) {
       const cx = co.fracX(st.cutoffTs);
       s += `<rect x="${PV_MARGIN.left}" y="${PV_MARGIN.top}" width="${f1(Math.max(0, cx - PV_MARGIN.left))}" height="${plotBottom - PV_MARGIN.top}" fill="var(--tp-mut, #64748b)" opacity="0.22"/>`;
@@ -25142,10 +25043,6 @@ const SHADOW_MODAL_STYLES = `
         s += `<line class="tp-pv-xgrid" x1="${f1(xt.x)}" x2="${f1(xt.x)}" y1="${PV_MARGIN.top}" y2="${plotBottom}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.22" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
         s += `<text class="tp-pv-xlabel" x="${f1(xt.x)}" y="${plotBottom + 11}" font-size="8.5" fill="var(--tp-mut, #64748b)" text-anchor="middle">${xt.label}</text>`;
       }
-    }
-    if (co.ribbonAttr != null) s += `<polygon class="tp-pv-band" points="${co.ribbonAttr}" fill="#3b82f6" opacity="0.08"/>`;
-    for (const edge of [co.ribbonTopAttr, co.ribbonBotAttr]) {
-      if (edge != null) s += `<polyline class="tp-pv-band-edge" points="${edge}" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
     }
     for (const t of co.ticks) {
       s += `<line class="tp-pv-ygrid" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(t.y)}" y2="${f1(t.y)}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.18" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
@@ -25159,9 +25056,6 @@ const SHADOW_MODAL_STYLES = `
     }
     if (co.pointsAttr) {
       s += `<polyline class="tp-pv-main" points="${co.pointsAttr}" fill="none" stroke="${mainStroke}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
-    }
-    for (const g of co.glitchXY) {
-      s += `<text class="tp-pv-x" x="${f1(g.x)}" y="${f1(g.y - 3)}" font-size="10" fill="#f43f5e" text-anchor="middle">×</text>`;
     }
     if (co.anchor) {
       if (co.anchorLink) s += `<line class="tp-pv-anchor-link" x1="${f1(co.anchorLink.x1)}" y1="${f1(co.anchorLink.y1)}" x2="${f1(co.anchorLink.x2)}" y2="${f1(co.anchorLink.y2)}" stroke="${mainStroke}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
@@ -25199,12 +25093,7 @@ const SHADOW_MODAL_STYLES = `
       s += `<text class="tp-pv-glbl ${gl.cls}" x="${plotRight + 5}" y="${f1(gl.y + 3)}" font-size="8.5" font-weight="600" fill="${gl.fill}">${gl.text}</text>`;
     }
     svg.innerHTML = s;
-    const n = visibleDropped.length;
-    if (!enabled) {
-      legend.textContent = 'Ausreisser-Filter aus — Rohhistorie';
-    } else {
-      legend.innerHTML = `<span class="tp-pv-chip" data-term="band">🧹 ${n} Glitch${n === 1 ? '' : 'es'}</span><span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
-    }
+    legend.innerHTML = `<span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
     if (st.qualifies) {
       const w = Math.round(weightRecord * 100);
       const wMed = 100 - w;
@@ -25234,7 +25123,6 @@ const SHADOW_MODAL_STYLES = `
    * outlier slider pairs, calc popover assembly + reset, live sync.
    * Sections re-query the live bar by ID (bar can be removed + recreated).
    */
-
 
 
 
@@ -25325,13 +25213,7 @@ const SHADOW_MODAL_STYLES = `
     if (!el) return;
     const mpEl = document.getElementById('tp-bar-minpoints-range');
     const minPts = mpEl ? minPointsFromIndex(mpEl.value) : clampMinPoints(CONFIG.BESTPREISE_MIN_POINTS);
-    const toggle = document.getElementById('tp-bar-outlier-toggle');
-    const enabled = toggle ? toggle.checked : (CONFIG.OUTLIER_REJECTION_ENABLED !== false);
-    const bandEl = document.getElementById('tp-bar-outlier-band-range');
-    const bandPct = bandEl ? (parseInt(bandEl.value, 10) || 50) : Math.round((typeof CONFIG.OUTLIER_DEVIATION_BAND === 'number' ? CONFIG.OUTLIER_DEVIATION_BAND : 0.50) * 100);
-    const hrsEl = document.getElementById('tp-bar-outlier-hours-range');
-    const hrs = hrsEl ? (parseInt(hrsEl.value, 10) || 48) : (typeof CONFIG.OUTLIER_MAX_GLITCH_HOURS === 'number' ? CONFIG.OUTLIER_MAX_GLITCH_HOURS : 48);
-    setTextIfChanged(el, enabled ? `Min. ${minPts} Pkt · ±${bandPct}% / ${hrs}h` : `Min. ${minPts} Pkt · Ausreisser AUS`);
+    setTextIfChanged(el, `Min. ${minPts} Pkt`);
   }
 
   function buildWeightWrapper() {
@@ -25415,106 +25297,6 @@ const SHADOW_MODAL_STYLES = `
     });
   }
 
-  function bindOutlierControls(wrapper) {
-    const toggle = wrapper.querySelector('#tp-bar-outlier-toggle');
-    if (!toggle) return;
-    syncMiniToggle(toggle, CONFIG.OUTLIER_REJECTION_ENABLED !== false, 'Ausreisser-Filter');
-    paintOutlierDim();
-    toggle.onchange = () => {
-      const v = toggle.checked;
-      updateConfig('OUTLIER_REJECTION_ENABLED', v, { skipRender: true });
-      recomputeCachedMedians(CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS);
-      triggerProcessListings();
-      syncMiniToggle(toggle, toggle.checked, 'Ausreisser-Filter');
-      paintOutlierDim();
-      syncQualitySummary();
-      showToast(toggle.checked ? 'Ausreisser-Filter AN — Glitches werden ignoriert' : 'Ausreisser-Filter AUS — Rohhistorie wird verwendet');
-    };
-  }
-
-  function buildOutlierWrapper() {
-    const wrapper = document.createElement('div');
-    wrapper.className = 'tp-threshold-wrapper tp-deals-sep';
-    wrapper.id = 'tp-bar-outlier-wrapper';
-    wrapper.innerHTML = `
-      <div class="tp-calc-toggle-row">
-        <label class="tp-mini-switch">
-          <input type="checkbox" id="tp-bar-outlier-toggle" ${CONFIG.OUTLIER_REJECTION_ENABLED !== false ? 'checked' : ''}>
-          <span class="tp-mini-slider"></span>
-        </label>
-        <span class="tp-weight-label" id="tp-bar-outlier-label">🧹 Ausreisser filtern</span>
-      </div>
-      <div class="tp-calc-hint">Ignoriert kurze Preisfehler (Feed-Glitches) bei Ø-Preis &amp; Rekord.</div>`;
-    bindOutlierControls(wrapper);
-    return wrapper;
-  }
-
-  function paintOutlierDim() {
-    const dim = CONFIG.OUTLIER_REJECTION_ENABLED === false;
-    for (const id of ['tp-bar-outlier-band-wrapper', 'tp-bar-outlier-hours-wrapper']) {
-      const wrap = document.getElementById(id);
-      if (wrap) wrap.classList.toggle('tp-tool-dim', dim);
-    }
-  }
-
-  function buildOutlierBandWrapper() {
-    const cur = typeof CONFIG.OUTLIER_DEVIATION_BAND === 'number' ? Math.round(CONFIG.OUTLIER_DEVIATION_BAND * 100) : 50;
-    const readBandPct = range => {
-      const raw = parseInt(range.value, 10);
-      return isNaN(raw) ? 50 : Math.min(50, Math.max(1, raw));
-    };
-    return createSliderWrapper({
-      id: 'tp-bar-outlier-band-wrapper',
-      extraClass: 'tp-deals-sep',
-      labelText: 'Glitch-Band',
-      hint: 'Ab dieser Abweichung vom lokalen Median gilt ein Sprung als Glitch.',
-      labelId: '#tp-bar-outlier-band-label',
-      rangeId: '#tp-bar-outlier-band-range',
-      min: 1, max: 50, step: 1, value: cur,
-      poles: ['±1 % (streng)', '±50 % (locker)'],
-      sliderConfig: {
-        read: readBandPct,
-        paint: (lbl, pct) => { lbl.textContent = `±${pct} %`; syncQualitySummary(); },
-        focus: 'band',
-        onCommit: (pct, isChange) => {
-          updateConfig('OUTLIER_DEVIATION_BAND', pct / 100, { skipRender: true });
-          recomputeCachedMedians(CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS);
-          triggerProcessListings();
-          if (isChange) showToast(`Ausreisser-Band: ±${pct} % — live aktualisiert`);
-        }
-      }
-    });
-  }
-
-  function buildOutlierHoursWrapper() {
-    const cur = typeof CONFIG.OUTLIER_MAX_GLITCH_HOURS === 'number' ? CONFIG.OUTLIER_MAX_GLITCH_HOURS : 48;
-    const readHours = range => {
-      const raw = parseInt(range.value, 10);
-      return isNaN(raw) ? 48 : Math.min(168, Math.max(24, raw));
-    };
-    return createSliderWrapper({
-      id: 'tp-bar-outlier-hours-wrapper',
-      extraClass: 'tp-deals-sep',
-      labelText: 'Glitch-Fenster',
-      hint: 'Maximale Dauer eines kurzen Ausreissers, bevor er als echter Preis zählt.',
-      labelId: '#tp-bar-outlier-hours-label',
-      rangeId: '#tp-bar-outlier-hours-range',
-      min: 24, max: 168, step: 24, value: cur,
-      poles: ['24 h', '168 h (7T)'],
-      sliderConfig: {
-        read: readHours,
-        paint: (lbl, hrs) => { lbl.textContent = `${hrs} h`; syncQualitySummary(); },
-        focus: 'band',
-        onCommit: (hrs, isChange) => {
-          updateConfig('OUTLIER_MAX_GLITCH_HOURS', hrs, { skipRender: true });
-          recomputeCachedMedians(CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS);
-          triggerProcessListings();
-          if (isChange) showToast(`Glitch-Fenster: ${hrs} h — live aktualisiert`);
-        }
-      }
-    });
-  }
-
   function buildCalcControls(popover, resetBtn) {
     if (!popover || !resetBtn) return;
     // Section 1: Deal-Formel (always visible)
@@ -25525,28 +25307,24 @@ const SHADOW_MODAL_STYLES = `
     formulaSec.appendChild(buildHorizonWrapper());
     popover.insertBefore(formulaSec, resetBtn);
 
-    // Section 2: Datenqualität & Ausreisser (collapsible, collapsed by default)
+    // Section 2: Mindestpunkte (collapsible, collapsed by default)
     const qualityDetails = document.createElement('details');
     qualityDetails.className = 'tp-calc-details';
     qualityDetails.id = 'tp-calc-quality-details';
     qualityDetails.innerHTML = `
       <summary class="tp-calc-details-summary">
-        <span class="tp-calc-details-title">Datenqualität &amp; Ausreisser</span>
+        <span class="tp-calc-details-title">Mindestpunkte</span>
         <span class="tp-calc-details-pill" id="tp-calc-quality-summary"></span>
       </summary>
       <div class="tp-calc-details-body"></div>`;
     const qBody = qualityDetails.querySelector('.tp-calc-details-body');
     qBody.appendChild(buildMinPointsWrapper());
-    qBody.appendChild(buildOutlierWrapper());
-    qBody.appendChild(buildOutlierBandWrapper());
-    qBody.appendChild(buildOutlierHoursWrapper());
     popover.insertBefore(qualityDetails, resetBtn);
 
     // Section 3: Live-Vorschau directly below controls
     popover.insertBefore(buildCalcPreview(), resetBtn);
 
-    // Preview follows slider drags via 120ms trailing debounce (avoids running rollingMedians
-    // on every pixel) and flushes immediately on change (release / chip click / toggle).
+    // Preview follows slider drags via 120ms trailing debounce and flushes immediately on change.
     let previewDeb;
     const schedulePreview = () => {
       clearTimeout(previewDeb);
@@ -25556,18 +25334,14 @@ const SHADOW_MODAL_STYLES = `
       clearTimeout(previewDeb);
       refreshCalcPreview();
     };
-    for (const id of ['tp-bar-weight-range', 'tp-bar-horizon-range', 'tp-bar-minpoints-range', 'tp-bar-outlier-toggle', 'tp-bar-outlier-band-range', 'tp-bar-outlier-hours-range']) {
+    for (const id of ['tp-bar-weight-range', 'tp-bar-horizon-range', 'tp-bar-minpoints-range']) {
       const el = popover.querySelector('#' + id);
       if (!el) continue;
-      if (el.type === 'checkbox') {
-        el.addEventListener('change', flushPreview);
-      } else {
-        el.addEventListener('input', schedulePreview);
-        el.addEventListener('change', flushPreview);
-      }
+      el.addEventListener('input', schedulePreview);
+      el.addEventListener('change', flushPreview);
     }
     resetBtn.onclick = () => {
-      updateConfigs({ BESTPREISE_WEIGHT_RECORD: 0.50, BESTPREISE_MEDIAN_HORIZON_DAYS: 365, BESTPREISE_MIN_POINTS: 5, OUTLIER_REJECTION_ENABLED: true, OUTLIER_DEVIATION_BAND: 0.50, OUTLIER_MAX_GLITCH_HOURS: 48 }, { skipRender: true });
+      updateConfigs({ BESTPREISE_WEIGHT_RECORD: 0.50, BESTPREISE_MEDIAN_HORIZON_DAYS: 365, BESTPREISE_MIN_POINTS: 5 }, { skipRender: true });
       recomputeCachedMedians(365);
       triggerProcessListings();
       const previewSel = document.getElementById('tp-preview-preset-select');
@@ -25578,7 +25352,6 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function syncCalcControls() {
-    syncMiniToggle(document.getElementById('tp-bar-outlier-toggle'), CONFIG.OUTLIER_REJECTION_ENABLED !== false, 'Ausreisser-Filter');
     // Strictness lives in the Tiefstpreise mode now — no separate toggle to sync.
     const curWeight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.50;
     const weightRange = document.getElementById('tp-bar-weight-range');
@@ -25601,21 +25374,6 @@ const SHADOW_MODAL_STYLES = `
         horizonLabel.textContent = horizonText(curHorizon);
       }
     }
-    const curBand = typeof CONFIG.OUTLIER_DEVIATION_BAND === 'number' ? CONFIG.OUTLIER_DEVIATION_BAND : 0.50;
-    const bandRange = document.getElementById('tp-bar-outlier-band-range');
-    if (bandRange && document.activeElement !== bandRange) {
-      bandRange.value = Math.round(curBand * 100);
-      const bandLabel = document.getElementById('tp-bar-outlier-band-label');
-      if (bandLabel) bandLabel.textContent = `±${Math.round(curBand * 100)} %`;
-    }
-    const curHours = typeof CONFIG.OUTLIER_MAX_GLITCH_HOURS === 'number' ? CONFIG.OUTLIER_MAX_GLITCH_HOURS : 48;
-    const hoursRange = document.getElementById('tp-bar-outlier-hours-range');
-    if (hoursRange && document.activeElement !== hoursRange) {
-      hoursRange.value = curHours;
-      const hoursLabel = document.getElementById('tp-bar-outlier-hours-label');
-      if (hoursLabel) hoursLabel.textContent = `${curHours} h`;
-    }
-    paintOutlierDim();
     syncQualitySummary();
     const calcSummary = document.getElementById('tp-bar-calc-summary');
     if (calcSummary) {
@@ -31118,7 +30876,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.632';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.633';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

@@ -175,7 +175,7 @@ describe('Price Domain Module', () => {
       assert.ok(result.cleanPoints.some(p => p[1] === 5000));
     });
 
-    it('honours OUTLIER_DEVIATION_BAND: 50% dip kept at 60%, filtered at 40%', () => {
+    it('honours band parameter: 50% dip kept at 60%, filtered at 40%', () => {
       const now = Date.now();
       const series = [
         [now - 9 * DAY, 100],
@@ -190,15 +190,15 @@ describe('Price Domain Module', () => {
         [now, 100]
       ];
 
-      const kept = withConfig('OUTLIER_DEVIATION_BAND', 0.60, () => sanitizeTimeSeries(series));
+      const kept = sanitizeTimeSeries(series, 0.60);
       assert.equal(kept.filteredOutliers.length, 0);
       assert.ok(kept.cleanPoints.some(p => p[1] === 150));
-      const dropped = withConfig('OUTLIER_DEVIATION_BAND', 0.40, () => sanitizeTimeSeries(series));
+      const dropped = sanitizeTimeSeries(series, 0.40);
       assert.equal(dropped.filteredOutliers.length, 1);
       assert.equal(dropped.filteredOutliers[0].price, 150);
     });
 
-    it('honours OUTLIER_MAX_GLITCH_HOURS on midpoint-bounded span: 120h run kept at 48h and 96h, filtered at 120h', () => {
+    it('honours maxGlitchHours on midpoint-bounded span: 120h run kept at 48h and 96h, filtered at 120h', () => {
       const now = Date.now();
       const series = [
         [now - 12 * DAY, 100],
@@ -215,15 +215,15 @@ describe('Price Domain Module', () => {
         [now - 1 * DAY, 100],
         [now, 100]
       ];
-      const kept = withConfig('OUTLIER_MAX_GLITCH_HOURS', 48, () => sanitizeTimeSeries(series, 0.20));
+      const kept = sanitizeTimeSeries(series, 0.20, 48);
       assert.equal(kept.filteredOutliers.length, 0);
       assert.equal(kept.cleanPoints.filter(p => p[1] === 200).length, 3);
       assert.equal(kept.cleanPoints.filter(p => p[1] === 140).length, 2);
-      const kept96 = withConfig('OUTLIER_MAX_GLITCH_HOURS', 96, () => sanitizeTimeSeries(series, 0.20));
+      const kept96 = sanitizeTimeSeries(series, 0.20, 96);
       assert.equal(kept96.filteredOutliers.length, 0);
       assert.equal(kept96.cleanPoints.filter(p => p[1] === 200).length, 3);
       assert.equal(kept96.cleanPoints.filter(p => p[1] === 140).length, 2);
-      const dropped = withConfig('OUTLIER_MAX_GLITCH_HOURS', 120, () => sanitizeTimeSeries(series, 0.20));
+      const dropped = sanitizeTimeSeries(series, 0.20, 120);
       assert.equal(dropped.filteredOutliers.length, 5);
 
     });
@@ -237,10 +237,10 @@ describe('Price Domain Module', () => {
         [now - 1 * DAY, 100],
         [now, 100]
       ];
-      const droppedSingle = withConfig('OUTLIER_MAX_GLITCH_HOURS', 24, () => sanitizeTimeSeries(single, 0.60));
+      const droppedSingle = sanitizeTimeSeries(single, 0.60, 24);
       assert.equal(droppedSingle.filteredOutliers.length, 1);
       assert.equal(droppedSingle.filteredOutliers[0].price, 20);
-      const keptSingle = withConfig('OUTLIER_MAX_GLITCH_HOURS', 12, () => sanitizeTimeSeries(single, 0.60));
+      const keptSingle = sanitizeTimeSeries(single, 0.60, 12);
       assert.equal(keptSingle.filteredOutliers.length, 0);
       const pair = [
         [now - 5 * DAY, 100],
@@ -250,9 +250,9 @@ describe('Price Domain Module', () => {
         [now - 1 * DAY, 100],
         [now, 100]
       ];
-      const droppedPair = withConfig('OUTLIER_MAX_GLITCH_HOURS', 48, () => sanitizeTimeSeries(pair, 0.60));
+      const droppedPair = sanitizeTimeSeries(pair, 0.60, 48);
       assert.equal(droppedPair.filteredOutliers.length, 2);
-      const keptPair = withConfig('OUTLIER_MAX_GLITCH_HOURS', 24, () => sanitizeTimeSeries(pair, 0.60));
+      const keptPair = sanitizeTimeSeries(pair, 0.60, 24);
       assert.equal(keptPair.filteredOutliers.length, 0);
       assert.equal(keptPair.cleanPoints.filter(p => p[1] === 20).length, 2);
     });
@@ -597,12 +597,13 @@ describe('Price Domain Module', () => {
         [now - 1 * DAY, 1050],
         [now, 999]
       ];
-      const hit = withConfig('OUTLIER_REJECTION_ENABLED', true, () => analyzePriceTimeSeries(glitchy));
+      const hit = analyzePriceTimeSeries(glitchy);
       assert.ok(hit);
       assert.equal(hit.filteredOutliers.length, 1);
       assert.ok(Array.isArray(hit.rawTimeSeries));
       assert.equal(hit.rawTimeSeries.length, glitchy.length);
-      const clean = withConfig('OUTLIER_REJECTION_ENABLED', false, () => analyzePriceTimeSeries(glitchy));
+      const cleanSeries = glitchy.filter(p => p[1] !== 15);
+      const clean = analyzePriceTimeSeries(cleanSeries);
       assert.ok(clean);
       assert.equal(clean.filteredOutliers.length, 0);
       assert.equal(clean.rawTimeSeries, undefined);

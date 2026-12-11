@@ -2946,40 +2946,6 @@ def test_calc_popover_open_close_and_reset(page: Page):
     assert 'tp-show' not in (popover.get_attribute('class') or '')
 
 
-def test_outlier_sliders_in_calc_popover(page: Page):
-    page.evaluate("""() => {
-        window.ToppreiseSuite.CONFIG.BESTPREISE_MODE_ACTIVE = true;
-        window.ToppreiseSuite.processListings();
-    }""")
-    page.locator('#tp-bar-calc-btn').click()
-    popover = page.locator('#tp-bar-calc-popover')
-    assert 'tp-show' in (popover.get_attribute('class') or '')
-    details = page.locator('#tp-calc-quality-details')
-    assert details.get_attribute('open') is None
-    assert 'Min. 5 Pkt' in page.locator('#tp-calc-quality-summary').inner_text()
-    page.locator('#tp-calc-quality-details > summary').click()
-    band = page.locator('#tp-bar-outlier-band-range')
-    hours = page.locator('#tp-bar-outlier-hours-range')
-    assert band.is_visible()
-    assert hours.is_visible()
-    page.evaluate("""() => {
-        const r = document.querySelector('#tp-bar-outlier-band-range');
-        r.value = '20';
-        r.dispatchEvent(new Event('input', {bubbles: true}));
-        r.dispatchEvent(new Event('change', {bubbles: true}));
-    }""")
-    page.wait_for_function("() => window.ToppreiseSuite.CONFIG.OUTLIER_DEVIATION_BAND === 0.2")
-    page.wait_for_function("() => document.getElementById('tp-bar-outlier-band-label')?.textContent?.includes('±20')")
-    toggle = page.locator('#tp-bar-outlier-toggle')
-    assert toggle.is_checked()
-    page.click('#tp-bar-outlier-toggle + .tp-mini-slider')
-    assert not toggle.is_checked()
-    assert 'tp-tool-dim' in (page.locator('#tp-bar-outlier-band-wrapper').get_attribute('class') or '')
-    assert 'tp-tool-dim' in (page.locator('#tp-bar-outlier-hours-wrapper').get_attribute('class') or '')
-    page.click('#tp-bar-calc-reset')
-    page.wait_for_function("() => window.ToppreiseSuite.CONFIG.OUTLIER_DEVIATION_BAND === 0.5 && window.ToppreiseSuite.CONFIG.OUTLIER_MAX_GLITCH_HOURS === 48 && window.ToppreiseSuite.CONFIG.OUTLIER_REJECTION_ENABLED === true")
-    assert toggle.is_checked()
-
 def test_calc_preview_live_in_calc_popover(page: Page):
     page.evaluate("""() => {
         window.ToppreiseSuite.CONFIG.BESTPREISE_MODE_ACTIVE = true;
@@ -2987,6 +2953,12 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     }""")
     page.locator('#tp-bar-calc-btn').click()
     assert 'tp-show' in (page.locator('#tp-bar-calc-popover').get_attribute('class') or '')
+    assert page.locator('#tp-bar-outlier-toggle').count() == 0
+    assert page.locator('#tp-bar-outlier-band-range').count() == 0
+    assert page.locator('#tp-bar-outlier-hours-range').count() == 0
+    details = page.locator('#tp-calc-quality-details')
+    assert details.get_attribute('open') is None
+    assert 'Min. 5 Pkt' in page.locator('#tp-calc-quality-summary').inner_text()
     page.locator('#tp-calc-quality-details > summary').click()
     preview = page.locator('#tp-calc-preview')
     assert preview.is_visible()
@@ -2995,13 +2967,6 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     page.select_option('#tp-preview-preset-select', 'r5')
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('29%')")
     page.wait_for_function("() => document.getElementById('tp-preview-status')?.textContent?.includes('2648')")
-    page.evaluate("""() => {
-        const r = document.querySelector('#tp-bar-outlier-band-range');
-        r.value = '40';
-        r.dispatchEvent(new Event('input', {bubbles: true}));
-        r.dispatchEvent(new Event('change', {bubbles: true}));
-    }""")
-    page.wait_for_function("() => document.getElementById('tp-preview-legend')?.textContent?.includes('0 Glitches')")
     page.select_option('#tp-preview-preset-select', 'ssd990')
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('37%')")
     page.evaluate("""() => {
@@ -3014,17 +2979,6 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     page.click('#tp-bar-calc-reset')
     page.wait_for_function("() => document.getElementById('tp-preview-preset-select')?.value === 's26'")
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('11%')")
-    page.select_option('#tp-preview-preset-select', 'synthetic')
-    page.click('#tp-bar-outlier-toggle + .tp-mini-slider')
-    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('kein Badge')")
-    assert 'Rohhistorie' in page.locator('#tp-preview-legend').inner_text()
-    page.evaluate("""() => {
-        const t = document.querySelector('#tp-bar-outlier-toggle');
-        t.checked = true;
-        t.dispatchEvent(new Event('input', {bubbles: true}));
-        t.dispatchEvent(new Event('change', {bubbles: true}));
-    }""")
-    page.wait_for_function("() => document.getElementById('tp-preview-legend')?.textContent?.includes('Glitches')")
     opaque = page.evaluate("""() => {
         const cs = getComputedStyle(document.getElementById('tp-bar-calc-popover'));
         return { bg: cs.backgroundColor, borderTop: cs.borderTopWidth };
@@ -3040,7 +2994,7 @@ def test_calc_preview_live_in_calc_popover(page: Page):
         r.dispatchEvent(new Event('input', {bubbles: true}));
         r.dispatchEvent(new Event('change', {bubbles: true}));
     }""")
-    page.wait_for_function("() => document.querySelector('#tp-preview-svg .tp-pv-main')?.getAttribute('stroke') === '#94a3b8'")
+    page.wait_for_function("() => document.getElementById('tp-calc-quality-summary')?.textContent?.includes('Min. 100 Pkt')")
     page.select_option('#tp-preview-preset-select', 's26')
     page.evaluate("""() => {
         const r = document.querySelector('#tp-bar-horizon-range');
@@ -3048,7 +3002,7 @@ def test_calc_preview_live_in_calc_popover(page: Page):
         r.dispatchEvent(new Event('input', {bubbles: true}));
         r.dispatchEvent(new Event('change', {bubbles: true}));
     }""")
-    page.wait_for_function("() => document.querySelectorAll('#tp-preview-svg polyline').length === 3")
+    page.wait_for_function("() => document.querySelectorAll('#tp-preview-svg polyline').length === 1")
     assert page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-main').points.numberOfItems") == 230
     assert page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-cut')") is not None
     page.evaluate("""() => {
@@ -3058,37 +3012,8 @@ def test_calc_preview_live_in_calc_popover(page: Page):
         r.dispatchEvent(new Event('change', {bubbles: true}));
     }""")
     page.wait_for_function("() => document.querySelector('#tp-preview-svg .tp-pv-rec')?.getAttribute('opacity') === '1'")
-    page.select_option('#tp-preview-preset-select', 'r5')
-    page.evaluate("""() => {
-        const r = document.querySelector('#tp-bar-outlier-band-range');
-        r.value = '40';
-        r.dispatchEvent(new Event('input', {bubbles: true}));
-        r.dispatchEvent(new Event('change', {bubbles: true}));
-    }""")
-    page.evaluate("""() => {
-        const r = document.querySelector('#tp-bar-horizon-range');
-        r.value = '30';
-        r.dispatchEvent(new Event('input', {bubbles: true}));
-        r.dispatchEvent(new Event('change', {bubbles: true}));
-    }""")
-    page.wait_for_function("() => document.getElementById('tp-preview-legend')?.textContent?.includes('0 Glitches')")
-    assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg text[fill=\"#f43f5e\"]').length") == 0
-    page.evaluate("() => document.getElementById('tp-bar-calc-reset').click()")
-    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('11%')")
-    page.evaluate("""() => {
-        const r = document.querySelector('#tp-bar-outlier-band-range');
-        r.value = '20';
-        r.dispatchEvent(new Event('input', {bubbles: true}));
-        r.dispatchEvent(new Event('change', {bubbles: true}));
-    }""")
-    page.wait_for_function("() => document.getElementById('tp-preview-legend')?.textContent?.includes('0 Glitches')")
-    page.wait_for_function("() => document.getElementById('tp-bar-outlier-band-label')?.textContent?.includes('±20 %')")
-    assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg .tp-pv-band').length") == 1
-    assert page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-band').tagName") == 'polygon'
-    assert page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-band').getAttribute('fill')") == '#3b82f6'
-    assert page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-band').points.numberOfItems") == 2 * page.evaluate("() => document.querySelector('#tp-preview-svg .tp-pv-main').points.numberOfItems")
-    assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg .tp-pv-kept').length") == 0
-    assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg text[fill=\"#f43f5e\"]').length") == 0
+    assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg .tp-pv-band').length") == 0
+    assert page.evaluate("() => document.querySelectorAll('#tp-preview-svg .tp-pv-x').length") == 0
 
 
 def test_calc_popover_no_horizontal_clipping_and_chips(page: Page):
@@ -4004,13 +3929,12 @@ def test_category_tree_toolbar_popovers_and_settings_target_geometry(page: Page,
     page.wait_for_selector('#tp-bar-calc-popover.tp-show')
     page.click('#tp-calc-quality-details > summary')
     calc_desk = page.evaluate("""() => {
-        const sw = document.querySelector('#tp-bar-calc-popover .tp-mini-switch').getBoundingClientRect();
         const rng = document.querySelector('#tp-bar-calc-popover input[type="range"]').getBoundingClientRect();
         const sel = document.querySelector('#tp-bar-calc-popover .tp-preview-select').getBoundingClientRect();
         const sum = document.querySelector('#tp-calc-quality-details > summary').getBoundingClientRect();
-        return { swW: sw.width, swH: sw.height, rngH: rng.height, selH: sel.height, sumH: sum.height };
+        return { rngH: rng.height, selH: sel.height, sumH: sum.height };
     }""")
-    assert calc_desk['swW'] >= 32 and calc_desk['swH'] >= 24 and calc_desk['rngH'] >= 24 and calc_desk['selH'] >= 24 and calc_desk['sumH'] >= 28
+    assert calc_desk['rngH'] >= 24 and calc_desk['selH'] >= 24 and calc_desk['sumH'] >= 28
 
     # Settings modal controls + dynamically added Discord channel remove button
     open_settings(page)

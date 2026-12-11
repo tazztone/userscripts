@@ -521,36 +521,6 @@ describe('Bounded Cache Module', () => {
       });
     });
 
-    it('restores filtered points via rawTimeSeries when rejection is off', () => {
-      const now = Date.now();
-      const glitchy = [
-        [now - 10 * DAY, 1300],
-        [now - 9 * DAY, 1250],
-        [now - 7 * DAY, 1200],
-        [now - 6 * DAY, 15],
-        [now - 5 * DAY, 1200],
-        [now - 4 * DAY, 1180],
-        [now - 3 * DAY, 1150],
-        [now - 2 * DAY, 1100],
-        [now - 1 * DAY, 1050],
-        [now, 999]
-      ];
-      const seed = withConfig('OUTLIER_REJECTION_ENABLED', true, () => analyzePriceTimeSeries(glitchy, null, 0));
-      assert.equal(seed.filteredOutliers.length, 1);
-      assert.ok(Array.isArray(seed.rawTimeSeries));
-      const fixedTime = now - HOUR;
-      setCachedPriceStats('raw1', seed, false, null);
-      memoryCache.get(statsKey('raw1')).time = fixedTime;
-      withConfig('OUTLIER_REJECTION_ENABLED', false, () => {
-        assert.equal(recomputeCachedMedians(0, null), 1);
-      });
-      const e = memoryCache.get(statsKey('raw1'));
-      assert.equal(e.filteredOutliers.length, 0);
-      assert.equal(e.timeSeries.length, glitchy.length);
-      assert.equal(e.time, fixedTime);
-      assert.ok(Array.isArray(e.rawTimeSeries));
-    });
-
     it('falls back to timeSeries for entries without rawTimeSeries', () => {
       const now = Date.now();
       const series = [
@@ -560,13 +530,11 @@ describe('Bounded Cache Module', () => {
         [now - 30 * DAY, 780],
         [now, 750]
       ];
-      withConfig('OUTLIER_REJECTION_ENABLED', false, () => {
-        const seed = analyzePriceTimeSeries(series, null, 0);
-        assert.equal(seed.rawTimeSeries, undefined);
-        setCachedPriceStats('legacy', seed, false, null);
-        assert.equal(recomputeCachedMedians(90, null), 1);
-        assert.equal(memoryCache.get(statsKey('legacy')).medianPrice, 780);
-      });
+      const seed = analyzePriceTimeSeries(series, null, 0);
+      assert.equal(seed.rawTimeSeries, undefined);
+      setCachedPriceStats('legacy', seed, false, null);
+      assert.equal(recomputeCachedMedians(90, null), 1);
+      assert.equal(memoryCache.get(statsKey('legacy')).medianPrice, 780);
     });
 
     it('recomputes both _s and _p cache entries regardless of active basis (F-07)', () => {

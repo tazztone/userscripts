@@ -445,31 +445,6 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
             }
             break;
           }
-          case 'OUTLIER_REJECTION_ENABLED': {
-            syncMiniToggle(bar.querySelector('#tp-bar-outlier-toggle'), val !== false, 'Ausreisser-Filter');
-            const dim = val === false;
-            for (const id of ['tp-bar-outlier-band-wrapper', 'tp-bar-outlier-hours-wrapper']) {
-              const wrap = bar.querySelector('#' + id);
-              if (wrap) wrap.classList.toggle('tp-tool-dim', dim);
-            }
-            break;
-          }
-          case 'OUTLIER_DEVIATION_BAND': {
-            const pct = Math.min(50, Math.max(1, Math.round((val ?? 0.5) * 100)));
-            const bandRange = bar.querySelector('#tp-bar-outlier-band-range');
-            if (bandRange && doc?.activeElement !== bandRange) bandRange.value = pct;
-            const bandLabel = bar.querySelector('#tp-bar-outlier-band-label');
-            if (bandLabel) bandLabel.textContent = `±${pct} %`;
-            break;
-          }
-          case 'OUTLIER_MAX_GLITCH_HOURS': {
-            const hrs = Math.min(168, Math.max(24, parseInt(val ?? 48, 10) || 48));
-            const hoursRange = bar.querySelector('#tp-bar-outlier-hours-range');
-            if (hoursRange && doc?.activeElement !== hoursRange) hoursRange.value = hrs;
-            const hoursLabel = bar.querySelector('#tp-bar-outlier-hours-label');
-            if (hoursLabel) hoursLabel.textContent = `${hrs} h`;
-            break;
-          }
           case 'FILTER_NEG_MODE':
           case 'FILTER_MIN_MODE':
           case 'FILTER_DEAL_DISCOUNT_MODE':

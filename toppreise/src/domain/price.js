@@ -262,7 +262,7 @@ function trailingPlateauLow(items, anchorCents, priceOf = x => x) {
   return m === Infinity ? null : m;
 }
 
-export function sanitizeTimeSeries(points, band = CONFIG.OUTLIER_DEVIATION_BAND, maxGlitchHours = CONFIG.OUTLIER_MAX_GLITCH_HOURS, currentPrice = null) {
+export function sanitizeTimeSeries(points, band = 0.50, maxGlitchHours = 48, currentPrice = null) {
   const isLiveAnchored = p => {
     if (typeof currentPrice !== 'number' || !(currentPrice > 0)) return false;
     if (priceToCents(p) === priceToCents(currentPrice)) return true;
@@ -383,10 +383,7 @@ export function analyzePriceTimeSeries(series, currentPrice = null, horizonOverr
   const normPoints = [...seen.entries()].sort((a, b) => a[0] - b[0]);
   if (normPoints.length === 0) return null;
 
-  const outlierRejectionEnabled = (CONFIG.OUTLIER_REJECTION_ENABLED !== false);
-  const sanitizeResult = outlierRejectionEnabled
-    ? sanitizeTimeSeries(normPoints, CONFIG.OUTLIER_DEVIATION_BAND, CONFIG.OUTLIER_MAX_GLITCH_HOURS, currentPrice)
-    : { cleanPoints: normPoints, filteredOutliers: [], rawMin: minOf(normPoints, p => p[1]) };
+  const sanitizeResult = sanitizeTimeSeries(normPoints, 0.50, 48, currentPrice);
 
   const points = sanitizeResult.cleanPoints;
   const filteredOutliers = sanitizeResult.filteredOutliers;

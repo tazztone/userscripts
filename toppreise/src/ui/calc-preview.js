@@ -1,4 +1,4 @@
-import { sanitizeTimeSeries, recordRefForPrice, pctDrop, priceToCents, parsePrice, rollingMedians, extractCanonicalPrice, computeHorizonMedian } from "../domain/price.js";
+import { sanitizeTimeSeries, recordRefForPrice, pctDrop, priceToCents, extractCanonicalPrice, computeHorizonMedian } from "../domain/price.js";
 import { computeDealScore } from "../domain/deal-score.js";
 import { getCardProductId, getCardStats } from "../page/cards.js";
 import { extractShareData } from "../page/product-offers.js";
@@ -13,9 +13,6 @@ export { DAY_MS, PRESET_DATA_S26, PRESET_DATA_R5, PRESET_DATA_SSD990, PRESET_DAT
 export const fmtPreviewMedian = v => String(Number(v.toFixed(2)));
 
 export function previewStats(points, o) {
-  const band = o?.band ?? 0.50;
-  const hours = o?.hours ?? 48;
-  const enabled = o?.enabled !== false;
   const horizonDays = o?.horizonDays ?? 365;
   const wRaw = o?.weightRecord ?? 0.50;
   const weightRecord = Math.max(0, Math.min(1, wRaw));
@@ -23,9 +20,7 @@ export function previewStats(points, o) {
   const cardPrice = o?.cardPrice ?? 0;
   const now = o?.now ?? Date.now();
 
-  const san = enabled
-    ? sanitizeTimeSeries(points, band, hours, o?.cardPrice > 0 ? o.cardPrice : null)
-    : { cleanPoints: points || [], filteredOutliers: [] };
+  const san = sanitizeTimeSeries(points, 0.50, 48, cardPrice > 0 ? cardPrice : null);
   const clean = san.cleanPoints || [];
   const prices = clean.map(p => p[1]);
   const tiefstpreis = prices.length ? Math.min(...prices) : 0;
@@ -50,14 +45,7 @@ export function previewStats(points, o) {
     else if (tiefstpreis > 0 && cardPrice > 0 && priceToCents(cardPrice) > priceToCents(tiefstpreis)) failReason = 'above-low';
   }
 
-  return { median, medianFallback, windowCount, activeCount: clean.length, dropped: san.filteredOutliers || [], tiefstpreis, dMedian, dRecord, badge, qualifies, failReason, clean, localMedians: ((san.filteredOutliers || []).length === 0 && san.localMedians) ? san.localMedians : rollingMedians(clean), recordLow, cutoffTs, filterMedian: enabled ? (san.rawMedian || 0) : 0 };
-}
-
-export function cropPreviewWindow(clean, dropped, cutoffTs) {
-  if (cutoffTs === null || cutoffTs === undefined) return { visibleDropped: dropped || [] };
-  return {
-    visibleDropped: (dropped || []).filter(g => g.timestamp >= cutoffTs),
-  };
+  return { median, medianFallback, windowCount, activeCount: clean.length, tiefstpreis, dMedian, dRecord, badge, qualifies, failReason, clean, recordLow, cutoffTs };
 }
 
 const PV_MARGIN = { top: 8, right: 10, bottom: 16, left: 40 };
@@ -137,13 +125,9 @@ export function previewCoords(clean, o = {}) {
   const rawPts = clean || [];
   const keepIdx = o.maxPoints > 0 ? decimateIndices(rawPts, o.maxPoints) : null;
   const pts = keepIdx ? keepIdx.map(i => rawPts[i]) : rawPts;
-  const localMedians = (keepIdx && Array.isArray(o.localMedians) && o.localMedians.length === rawPts.length)
-    ? keepIdx.map(i => o.localMedians[i])
-    : o.localMedians;
   const n = pts.length;
   const prices = rawPts.map(p => p[1]);
   const vals = [...prices];
-  for (const g of (o.dropped || [])) if (typeof g.price === 'number' && g.price > 0) vals.push(g.price);
   if (typeof o.cardPrice === 'number' && o.cardPrice > 0) vals.push(o.cardPrice);
   if (typeof o.median === 'number' && o.median > 0) vals.push(o.median);
   let lo = vals.length ? Math.min(...vals) : 0;
@@ -158,20 +142,7 @@ export function previewCoords(clean, o = {}) {
   const pt = p => `${f1(fracX(p[0]))},${f1(y(p[1]))}`;
   const pointsAttr = pts.map(pt).join(' ');
   const recordY = (typeof o.recordLow === 'number' && o.recordLow > 0) ? y(o.recordLow) : null;
-  let ribbonAttr = null, ribbonTopAttr = null, ribbonBotAttr = null;
-  if (o.band > 0 && Array.isArray(localMedians) && localMedians.length === n && n > 0 && localMedians.every(v => v > 0)) {
-    const tops = [], bots = [];
-    for (let q = 0; q < n; q++) {
-      const med = localMedians[q];
-      tops.push(`${f1(fracX(pts[q][0]))},${f1(Math.max(m.top, Math.min(h - m.bottom, y(med * (1 + o.band)))))}`);
-      bots.push(`${f1(fracX(pts[q][0]))},${f1(Math.max(m.top, Math.min(h - m.bottom, y(med * (1 - o.band)))))}`);
-    }
-    ribbonTopAttr = tops.join(' ');
-    ribbonBotAttr = bots.join(' ');
-    ribbonAttr = ribbonTopAttr + ' ' + [...bots].reverse().join(' ');
-  }
   const medianY = o.median > 0 ? y(o.median) : null;
-  const glitchXY = (o.dropped || []).map(g => ({ x: fracX(g.timestamp), y: y(g.price) }));
   const anchor = (typeof o.cardPrice === 'number' && o.cardPrice > 0)
     ? { x: m.left + innerW, y: y(o.cardPrice) }
     : null;
@@ -180,13 +151,10 @@ export function previewCoords(clean, o = {}) {
     const y1 = y(pts[n - 1][1]);
     if (Math.abs(y1 - anchor.y) >= 0.5) anchorLink = { x1: anchor.x, y1, x2: anchor.x, y2: anchor.y };
   }
-  const rawIdx = (o.maxPoints > 0 && o.raw?.length > o.maxPoints) ? decimateIndices(o.raw, o.maxPoints) : null;
-  const rawPtsDraw = rawIdx ? rawIdx.map(i => o.raw[i]) : o.raw;
-  const rawAttr = rawPtsDraw?.length ? rawPtsDraw.map(p => `${f1(fracX(p[0]))},${f1(y(p[1]))}`).join(' ') : null;
   const ticks = [{ y: y(hi), label: fmtPreviewMedian(hi) }, { y: y(lo), label: fmtPreviewMedian(lo) }];
   if (o.median > 0) { const my = y(o.median); if (Math.abs(my - y(hi)) >= 10 && Math.abs(my - y(lo)) >= 10) ticks.splice(1, 0, { y: my, label: fmtPreviewMedian(o.median) }); }
   const xTicks = n >= 2 ? computeXAxisTicks(t0, t1, fracX) : [];
-  return { pointsAttr, ribbonAttr, ribbonTopAttr, ribbonBotAttr, medianY, glitchXY, anchor, anchorLink, ticks, xTicks, recordY, rawAttr, fracX };
+  return { pointsAttr, medianY, anchor, anchorLink, ticks, xTicks, recordY, fracX };
 }
 
 let activePresetId = 's26';
@@ -196,7 +164,7 @@ export function buildCalcPreview() {
   box.id = 'tp-calc-preview';
   const opts = `<optgroup label="Beispiel-Historien">${Object.values(PRESETS).map(p => `<option value="${p.id}"${p.id === 's26' ? ' selected' : ''}>${p.label}</option>`).join('')}</optgroup>`;
   box.innerHTML = `<div class="tp-preview-head"><span>Live-Vorschau</span><select id="tp-preview-preset-select" class="tp-preview-select" title="Beispiel-Historie für die Vorschau">${opts}</select></div>`
-    + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-band">▉</span> Band</span><span><span class="tp-pv-k-demo">···</span> Demo</span><span><span class="tp-pv-k-g">×</span> Glitch</span></div>`
+    + `<div id="tp-preview-key"><span><span class="tp-pv-k-main">—</span> Verlauf</span><span><span class="tp-pv-k-med">– –</span> Ø</span><span><span class="tp-pv-k-rec">····</span> Rekord</span><span><span class="tp-pv-k-demo">···</span> Demo</span></div>`
     + `<svg id="tp-preview-svg" viewBox="0 0 420 132" role="img" aria-label="Preisverlauf-Vorschau"></svg>`
     + `<div id="tp-preview-legend"></div><div id="tp-preview-blend"></div><div id="tp-preview-status"></div>`;
   const sel = box.querySelector('#tp-preview-preset-select');
@@ -284,23 +252,16 @@ export function refreshCalcPreview(opts = {}) {
   const horizonDays = horizonUiToStored(hRaw);
   const rangeEl = document.getElementById('tp-bar-minpoints-range');
   const minPoints = minPointsFromIndex(rangeEl ? rangeEl.value : undefined);
-  const toggle = document.getElementById('tp-bar-outlier-toggle');
-  const enabled = toggle ? toggle.checked : true;
-  const band = Math.min(50, Math.max(1, num('tp-bar-outlier-band-range', 50))) / 100;
-  const hours = Math.min(168, Math.max(24, num('tp-bar-outlier-hours-range', 48)));
-  const st = previewStats(points, { band, hours, enabled, horizonDays, weightRecord, minPoints, cardPrice, now });
-  const { visibleDropped } = cropPreviewWindow(st.clean, st.dropped, st.cutoffTs);
-  const visibleRaw = (enabled && visibleDropped.length > 0) ? (st.cutoffTs ? points.filter(p => p[0] >= st.cutoffTs) : points) : null;
+  const st = previewStats(points, { horizonDays, weightRecord, minPoints, cardPrice, now });
   const SVG_W = 420;
   const SVG_H = 132;
   const SVG_MR = 64;
   const plotRight = SVG_W - SVG_MR;
   const plotBottom = SVG_H - PV_MARGIN.bottom;
-  const co = previewCoords(st.clean, { w: SVG_W, h: SVG_H, marginRight: SVG_MR, median: st.median, localMedians: st.localMedians, band: enabled ? band : 0, cardPrice, dropped: visibleDropped, recordLow: st.recordLow, raw: visibleRaw, maxPoints: 400 });
+  const co = previewCoords(st.clean, { w: SVG_W, h: SVG_H, marginRight: SVG_MR, median: st.median, cardPrice, recordLow: st.recordLow, maxPoints: 400 });
   const f1 = v => v.toFixed(1);
   const mainStroke = st.activeCount < minPoints ? '#94a3b8' : '#3b82f6';
   let s = '';
-  if (co.rawAttr) s += `<polyline class="tp-pv-raw" points="${co.rawAttr}" fill="none" stroke="#94a3b8" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
   if (st.cutoffTs != null) {
     const cx = co.fracX(st.cutoffTs);
     s += `<rect x="${PV_MARGIN.left}" y="${PV_MARGIN.top}" width="${f1(Math.max(0, cx - PV_MARGIN.left))}" height="${plotBottom - PV_MARGIN.top}" fill="var(--tp-mut, #64748b)" opacity="0.22"/>`;
@@ -312,10 +273,6 @@ export function refreshCalcPreview(opts = {}) {
       s += `<line class="tp-pv-xgrid" x1="${f1(xt.x)}" x2="${f1(xt.x)}" y1="${PV_MARGIN.top}" y2="${plotBottom}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.22" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
       s += `<text class="tp-pv-xlabel" x="${f1(xt.x)}" y="${plotBottom + 11}" font-size="8.5" fill="var(--tp-mut, #64748b)" text-anchor="middle">${xt.label}</text>`;
     }
-  }
-  if (co.ribbonAttr != null) s += `<polygon class="tp-pv-band" points="${co.ribbonAttr}" fill="#3b82f6" opacity="0.08"/>`;
-  for (const edge of [co.ribbonTopAttr, co.ribbonBotAttr]) {
-    if (edge != null) s += `<polyline class="tp-pv-band-edge" points="${edge}" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.45" vector-effect="non-scaling-stroke"/>`;
   }
   for (const t of co.ticks) {
     s += `<line class="tp-pv-ygrid" x1="${PV_MARGIN.left}" x2="${plotRight}" y1="${f1(t.y)}" y2="${f1(t.y)}" stroke="var(--tp-txt-dim, #475569)" stroke-opacity="0.18" stroke-dasharray="2 2" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`;
@@ -329,9 +286,6 @@ export function refreshCalcPreview(opts = {}) {
   }
   if (co.pointsAttr) {
     s += `<polyline class="tp-pv-main" points="${co.pointsAttr}" fill="none" stroke="${mainStroke}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
-  }
-  for (const g of co.glitchXY) {
-    s += `<text class="tp-pv-x" x="${f1(g.x)}" y="${f1(g.y - 3)}" font-size="10" fill="#f43f5e" text-anchor="middle">×</text>`;
   }
   if (co.anchor) {
     if (co.anchorLink) s += `<line class="tp-pv-anchor-link" x1="${f1(co.anchorLink.x1)}" y1="${f1(co.anchorLink.y1)}" x2="${f1(co.anchorLink.x2)}" y2="${f1(co.anchorLink.y2)}" stroke="${mainStroke}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
@@ -369,12 +323,7 @@ export function refreshCalcPreview(opts = {}) {
     s += `<text class="tp-pv-glbl ${gl.cls}" x="${plotRight + 5}" y="${f1(gl.y + 3)}" font-size="8.5" font-weight="600" fill="${gl.fill}">${gl.text}</text>`;
   }
   svg.innerHTML = s;
-  const n = visibleDropped.length;
-  if (!enabled) {
-    legend.textContent = 'Ausreisser-Filter aus — Rohhistorie';
-  } else {
-    legend.innerHTML = `<span class="tp-pv-chip" data-term="band">🧹 ${n} Glitch${n === 1 ? '' : 'es'}</span><span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
-  }
+  legend.innerHTML = `<span class="tp-pv-chip">📊 ${st.windowCount} Pkt ${st.activeCount >= minPoints ? '✓' : '✗'}</span>`;
   if (st.qualifies) {
     const w = Math.round(weightRecord * 100);
     const wMed = 100 - w;

@@ -59,9 +59,6 @@ export const SETTING_SCHEMA = {
   BESTPREISE_WEIGHT_RECORD: { type: 'float', default: 0.50, min: 0, max: 1 },
   BESTPREISE_MIN_POINTS: { type: 'int', default: 5, min: 1, max: 100 },
   BESTPREISE_MEDIAN_HORIZON_DAYS: { type: 'int', default: 365, min: 0, max: 3650 },
-  OUTLIER_REJECTION_ENABLED: { type: 'bool', default: true },
-  OUTLIER_DEVIATION_BAND: { type: 'float', default: 0.50, min: 0.01, max: 0.50 },
-  OUTLIER_MAX_GLITCH_HOURS: { type: 'int', default: 48, min: 24, max: 168 },
   ENABLE_SPARKLINES: { type: 'bool', default: true },
   KEEPA_CHART_ENABLED: { type: 'bool', default: true },
   REVIEW_SEARCH_ENABLED: { type: 'bool', default: true },
@@ -187,8 +184,7 @@ export const RESET_GROUPS = Object.freeze({
     label: 'Berechnungsparameter & Analyse',
     keys: [
       'BESTPREISE_WEIGHT_RECORD', 'BESTPREISE_MIN_POINTS', 'BESTPREISE_MEDIAN_HORIZON_DAYS',
-      'REAL_DEAL_MIN_DISCOUNT', 'USE_SHIPPING_PRICE',
-      'OUTLIER_REJECTION_ENABLED', 'OUTLIER_DEVIATION_BAND', 'OUTLIER_MAX_GLITCH_HOURS'
+      'REAL_DEAL_MIN_DISCOUNT', 'USE_SHIPPING_PRICE'
     ]
   },
   cache: {

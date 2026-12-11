@@ -402,7 +402,7 @@ let cacheGeneration = 0;
 export const currentCacheGen = () => cacheGeneration;
 export const bumpCacheGeneration = () => { cacheGeneration++; };
 export function currentMedianSig(horizonDays = CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS) {
-  return `${horizonDays}|${CONFIG.OUTLIER_REJECTION_ENABLED ? 1 : 0}|${CONFIG.OUTLIER_DEVIATION_BAND}|${CONFIG.OUTLIER_MAX_GLITCH_HOURS}`;
+  return `${horizonDays}|v2`;
 }
 export function ensureFreshAnalysis(entry) {
   if (!entry || entry.unavailable || entry.medianSig === currentMedianSig()) return entry;
