@@ -280,9 +280,9 @@ export function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 
   const c = heatColor(d, intensity, BADGE_HEAT_STOPS, scale);
   if (!c) return null;
   const { acc, borderRgb, safeInt, t } = c;
-  const bgAlpha = (0.80 + 0.18 * t) * (provisional ? 0.58 : 1) * safeInt;
+  const bgAlpha = (0.98 + 0.02 * t) * (provisional ? 0.58 : 1) * safeInt;
   const borderAlpha = (0.20 + 0.78 * t) * safeInt;
-  const textAlpha = 0.88 + 0.12 * t;
+  const textAlpha = 0.98 + 0.02 * t;
   const dropY = (1 + 2 * t).toFixed(1);
   const dropBlur = Math.round(3 + 9 * t);
   const dropAlpha = (0.18 + 0.34 * t) * safeInt;

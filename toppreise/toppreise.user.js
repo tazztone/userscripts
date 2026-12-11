@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.635
+// @version      2.18.636
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -10923,9 +10923,9 @@ const SHADOW_MODAL_STYLES = `
     const c = heatColor(d, intensity, BADGE_HEAT_STOPS, scale);
     if (!c) return null;
     const { acc, borderRgb, safeInt, t } = c;
-    const bgAlpha = (0.80 + 0.18 * t) * (provisional ? 0.58 : 1) * safeInt;
+    const bgAlpha = (0.98 + 0.02 * t) * (provisional ? 0.58 : 1) * safeInt;
     const borderAlpha = (0.20 + 0.78 * t) * safeInt;
-    const textAlpha = 0.88 + 0.12 * t;
+    const textAlpha = 0.98 + 0.02 * t;
     const dropY = (1 + 2 * t).toFixed(1);
     const dropBlur = Math.round(3 + 9 * t);
     const dropAlpha = (0.18 + 0.34 * t) * safeInt;
@@ -31053,7 +31053,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.635';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.636';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

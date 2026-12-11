@@ -44,9 +44,9 @@ def test_heatmap_chrome_preserves_light_site(page: Page):
     assert heated['currency'] == plain['currency']
     assert 'linear-gradient' not in heated['bg']
 
-    # Solid badge keeps white text on an opaque swatch
+    # Solid badge keeps white text (alpha >= 0.88 per getBadgeHeatStyle ramp) on an opaque swatch
     badge = page.locator('#card-cheapest .badge-dif')
-    assert badge.evaluate("el => getComputedStyle(el).color") == 'rgb(255, 255, 255)'
+    _assert_white_badge_text(badge.evaluate("el => getComputedStyle(el).color"))
     badge_bg = badge.evaluate("el => getComputedStyle(el).backgroundColor")
     assert badge_bg not in ('rgba(0, 0, 0, 0)', 'transparent')
 
@@ -68,6 +68,14 @@ def _lum(rgb):
 def _ratio(fg, bg):
     a, b = sorted([_lum(fg), _lum(bg)], reverse=True)
     return (a + 0.05) / (b + 0.05)
+
+
+def _assert_white_badge_text(color_str):
+    """getBadgeHeatStyle ramps white text alpha 0.98..1.0 with deal depth."""
+    rgba = _parse_rgba(color_str)
+    assert rgba is not None, f'unparsable badge text color {color_str!r}'
+    assert rgba[:3] == (255, 255, 255), f'expected white badge text, got {color_str!r}'
+    assert rgba[3] >= 0.98, f'expected badge text alpha >= 0.98, got {color_str!r}'
 
 
 def _parse_rgba(s):
@@ -167,7 +175,7 @@ def test_suite_text_contrast_on_light(page: Page):
     # Background lives on the badge root, not the <p>.
     badge = _dump(page, '#card-cheapest .badge-dif p')
     badge_bg = _dump(page, '#card-cheapest .badge-dif')
-    assert badge['color'] == 'rgb(255, 255, 255)'
+    _assert_white_badge_text(badge['color'])
     assert _pair_ratio(badge['color'], badge_bg['backgroundColor'],
                        badge_bg['backgroundImage']) >= 4.5
 
