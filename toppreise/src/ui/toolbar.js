@@ -335,5 +335,8 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
     sep.style.display = between ? '' : 'none';
   }
 
-  if (document.getElementById('tp-bar-calc-popover')?.classList.contains('tp-show')) refreshCalcPreview({ refreshSelect: true });
+  const openCalcPop = document.getElementById('tp-bar-calc-popover');
+  if (openCalcPop?.classList.contains('tp-show')) {
+    refreshCalcPreview({ refreshSelect: !openCalcPop.contains(document.activeElement) });
+  }
 }

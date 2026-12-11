@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.631
+// @version      2.18.632
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -25258,13 +25258,19 @@ const SHADOW_MODAL_STYLES = `
     const doPaint = () => { if (label) paint(label, read(range)); };
     doPaint();
     let deb;
+    let dragging = false;
+    range.addEventListener('pointerdown', () => { dragging = true; clearTimeout(deb); });
+    const endDrag = () => { dragging = false; };
+    range.addEventListener('pointerup', endDrag);
+    range.addEventListener('pointercancel', endDrag);
     range.oninput = () => {
       doPaint();
       if (focus) pokePreviewFocus(focus);
       clearTimeout(deb);
-      deb = setTimeout(() => onCommit(read(range), false), 175);
+      if (!dragging) deb = setTimeout(() => onCommit(read(range), false), 450);
     };
     range.onchange = () => {
+      dragging = false;
       clearTimeout(deb);
       const v = read(range);
       doPaint();
@@ -25539,12 +25545,26 @@ const SHADOW_MODAL_STYLES = `
     // Section 3: Live-Vorschau directly below controls
     popover.insertBefore(buildCalcPreview(), resetBtn);
 
-    // Preview follows slider drags live (DOM values, not debounced CONFIG).
+    // Preview follows slider drags via 120ms trailing debounce (avoids running rollingMedians
+    // on every pixel) and flushes immediately on change (release / chip click / toggle).
+    let previewDeb;
+    const schedulePreview = () => {
+      clearTimeout(previewDeb);
+      previewDeb = setTimeout(() => refreshCalcPreview(), 120);
+    };
+    const flushPreview = () => {
+      clearTimeout(previewDeb);
+      refreshCalcPreview();
+    };
     for (const id of ['tp-bar-weight-range', 'tp-bar-horizon-range', 'tp-bar-minpoints-range', 'tp-bar-outlier-toggle', 'tp-bar-outlier-band-range', 'tp-bar-outlier-hours-range']) {
       const el = popover.querySelector('#' + id);
       if (!el) continue;
-      el.addEventListener('input', refreshCalcPreview);
-      el.addEventListener('change', refreshCalcPreview);
+      if (el.type === 'checkbox') {
+        el.addEventListener('change', flushPreview);
+      } else {
+        el.addEventListener('input', schedulePreview);
+        el.addEventListener('change', flushPreview);
+      }
     }
     resetBtn.onclick = () => {
       updateConfigs({ BESTPREISE_WEIGHT_RECORD: 0.50, BESTPREISE_MEDIAN_HORIZON_DAYS: 365, BESTPREISE_MIN_POINTS: 5, OUTLIER_REJECTION_ENABLED: true, OUTLIER_DEVIATION_BAND: 0.50, OUTLIER_MAX_GLITCH_HOURS: 48 }, { skipRender: true });
@@ -26243,7 +26263,10 @@ const SHADOW_MODAL_STYLES = `
       sep.style.display = between ? '' : 'none';
     }
 
-    if (document.getElementById('tp-bar-calc-popover')?.classList.contains('tp-show')) refreshCalcPreview({ refreshSelect: true });
+    const openCalcPop = document.getElementById('tp-bar-calc-popover');
+    if (openCalcPop?.classList.contains('tp-show')) {
+      refreshCalcPreview({ refreshSelect: !openCalcPop.contains(document.activeElement) });
+    }
   }
 
   // ─── MODULE: src/features/price-alarm.js ────────────────────────────────────
@@ -31095,7 +31118,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.631';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.632';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

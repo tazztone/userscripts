@@ -1542,8 +1542,8 @@ def test_gewichtete_differenz_weight_slider_in_filter_bar(page: Page):
 
     weight_label = page.locator('#tp-bar-weight-label')
     assert '50/50' in weight_label.inner_text()
-    # Plain-language hint: order + color emphasis, badge shows the blend
-    assert 'Gewichtete Differenz' in (weight_label.get_attribute('title') or '')
+    # Plain-language inline hint explains the blend
+    assert 'Ø-Preis' in weight_wrapper.locator('.tp-calc-hint').inner_text()
 
     weight_range = page.locator('#tp-bar-weight-range')
     # Continuous slider, tick marks removed (step UI stays at 5)
@@ -1582,14 +1582,14 @@ def test_minpoints_slider_in_filter_bar(page: Page):
     }""")
 
     page.click('#tp-bar-calc-btn')
+    page.click('#tp-calc-quality-details > summary')
     minpoints_wrapper = page.locator('#tp-bar-minpoints-wrapper')
     assert minpoints_wrapper.is_visible()
-    assert minpoints_wrapper.evaluate("e => e.closest('#tp-bar-calc-popover') !== null")
-    assert minpoints_wrapper.evaluate("e => e.previousElementSibling && e.previousElementSibling.id === 'tp-bar-horizon-wrapper'")
+    assert minpoints_wrapper.evaluate("e => e.closest('#tp-calc-quality-details') !== null")
 
     minpoints_label = page.locator('#tp-bar-minpoints-label')
     assert 'Pkt' in minpoints_label.inner_text()
-    assert 'Ø-Vergleich' in (minpoints_wrapper.get_attribute('title') or '')
+    assert 'Ø-Vergleich' in minpoints_wrapper.locator('.tp-calc-hint').inner_text()
 
     minpoints_range = page.locator('#tp-bar-minpoints-range')
     assert minpoints_range.get_attribute('min') == '0'
@@ -1638,7 +1638,7 @@ def test_horizon_select_in_filter_bar(page: Page):
     assert horizon_wrapper.is_visible()
     assert horizon_wrapper.evaluate("e => e.closest('#tp-bar-calc-popover') !== null")
     assert horizon_wrapper.evaluate("e => e.previousElementSibling && e.previousElementSibling.id === 'tp-bar-weight-wrapper'")
-    assert 'Ø-Zeitraum' in (horizon_wrapper.get_attribute('title') or '')
+    assert 'Median' in horizon_wrapper.locator('.tp-calc-hint').inner_text()
 
     horizon_range = page.locator('#tp-bar-horizon-range')
     assert horizon_range.get_attribute('min') == '30'
@@ -3143,6 +3143,25 @@ def test_calc_popover_no_horizontal_clipping_and_chips(page: Page):
     page.locator('#tp-bar-calc-btn').click()
     page.wait_for_selector('#tp-bar-calc-popover.tp-show')
     assert_no_clip()
+
+    # Dragging slider (pointerdown + rapid input) paints label immediately without mutating CONFIG until change
+    page.evaluate("""() => {
+        const r = document.getElementById('tp-bar-weight-range');
+        r.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        for (const v of ['20', '35', '60', '85']) {
+            r.value = v;
+            r.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }""")
+    assert '85% Rek' in page.locator('#tp-bar-weight-label').inner_text()
+    page.wait_for_timeout(200)
+    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD") == 0.75
+    page.evaluate("""() => {
+        const r = document.getElementById('tp-bar-weight-range');
+        r.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+        r.dispatchEvent(new Event('change', { bubbles: true }));
+    }""")
+    page.wait_for_function("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD === 0.85")
 
 
 def test_toolbar_single_row_sticky(page: Page):
