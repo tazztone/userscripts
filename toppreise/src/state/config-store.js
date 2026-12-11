@@ -39,6 +39,7 @@ export const SETTING_SCHEMA = {
   MARGIN_PERCENT: { type: 'float', default: 0.0, min: 0, max: 50 },
   DIM_OPACITY: { type: 'float', default: 0.25, min: 0.05, max: 1 },
   HIDE_ADS: { type: 'bool', default: true },
+  HIDE_PRICE_BADGES: { type: 'bool', default: true },
   USE_SHIPPING_PRICE: { type: 'bool', default: true },
   HEATMAP_ENABLED: { type: 'heatmap_mode', default: true },
   HEATMAP_INTENSITY: { type: 'float', default: 1.0, min: 0.2, max: 1 },
@@ -140,7 +141,7 @@ export const PAGE_SCOPED_KEYS = Object.freeze(new Set([
 export const RESET_GROUPS = Object.freeze({
   display: {
     label: 'Ansicht',
-    keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_ENABLED', 'HIDE_ADS', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
+    keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_ENABLED', 'HIDE_ADS', 'HIDE_PRICE_BADGES', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
   },
   review: {
     label: 'Web-Suche',

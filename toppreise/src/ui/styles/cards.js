@@ -31,9 +31,9 @@ export const STYLES_CARDS = `
     0%, 100% { outline-width: 2px; outline-color: var(--tp-acc); }
     50% { outline-width: 4px; outline-color: var(--tp-acc-deep); }
   }
-  /* Hide Toppreise's native promo ribbons (Top Deal / Beliebt / Tiefstpreis) on product cards */
-  .Plugin_Product .priceBadges,
-  .mixedBrowsingListProduct .priceBadges {
+  /* Hide Toppreise's native promo ribbons (Top Deal / Beliebt / Tiefstpreis) on product cards when enabled */
+  html.tp-hide-price-badges .Plugin_Product .priceBadges,
+  html.tp-hide-price-badges .mixedBrowsingListProduct .priceBadges {
     display: none !important;
   }
   /* Newly arrived card from in-place feed refresh */

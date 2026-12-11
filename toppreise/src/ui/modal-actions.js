@@ -204,7 +204,7 @@ export function wireModalActions(els) {
     ) {
       recomputeCachedMedians(CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS);
     }
-    if (!keys || keys.includes('DIM_OPACITY') || keys.includes('HIDE_ADS')) {
+    if (!keys || keys.includes('DIM_OPACITY') || keys.includes('HIDE_ADS') || keys.includes('HIDE_PRICE_BADGES')) {
       updateBodyClasses();
     }
     triggerProcessListings();
@@ -317,12 +317,16 @@ export function wireModalActions(els) {
     clearWebhookEditor();
     document.documentElement.style.setProperty('--tp-dim-opacity', CONFIG.DIM_OPACITY);
     document.documentElement.classList.toggle('tp-hide-ads', !!CONFIG.HIDE_ADS);
+    document.documentElement.classList.toggle('tp-hide-price-badges', !!CONFIG.HIDE_PRICE_BADGES);
   };
   els.dialog.addEventListener('cancel', resetOnDismiss);
   els.dialog.addEventListener('close', resetOnDismiss);
 
   els.hideAdsToggle?.addEventListener('change', e => {
     document.documentElement.classList.toggle('tp-hide-ads', e.target.checked);
+  });
+  els.hidePriceBadgesToggle?.addEventListener('change', e => {
+    document.documentElement.classList.toggle('tp-hide-price-badges', e.target.checked);
   });
 
   els.btnSave.addEventListener('click', () => {
@@ -373,6 +377,7 @@ export function wireModalActions(els) {
     if (els.cacheDiskVal) { const rawD = parseInt(els.cacheDiskVal.value, 10); updates.CACHE_DISK_LIMIT = isNaN(rawD) ? DEFAULTS.CACHE_DISK_LIMIT : rawD; }
     if (els.realDealMinVal) { const rawMin = parseInt(els.realDealMinVal.value, 10); updates.REAL_DEAL_MIN_DISCOUNT = Number.isFinite(rawMin) ? Math.max(0, Math.min(90, rawMin)) : 30; }
     if (els.hideAdsToggle) updates.HIDE_ADS = els.hideAdsToggle.checked;
+    if (els.hidePriceBadgesToggle) updates.HIDE_PRICE_BADGES = els.hidePriceBadgesToggle.checked;
     if (els.filterRememberPerPageTypeToggle) updates.FILTER_REMEMBER_PER_PAGE_TYPE = els.filterRememberPerPageTypeToggle.checked;
     if (els.sparklinesToggle) updates.ENABLE_SPARKLINES = els.sparklinesToggle.checked;
     if (els.keepaChartToggle) updates.KEEPA_CHART_ENABLED = els.keepaChartToggle.checked;

@@ -231,12 +231,13 @@ export function updateBodyClasses() {
   if (typeof document === 'undefined' || !document.body) return;
   document.documentElement.style.setProperty('--tp-dim-opacity', CONFIG.DIM_OPACITY);
   document.documentElement.classList.toggle('tp-hide-ads', !!CONFIG.HIDE_ADS);
+  document.documentElement.classList.toggle('tp-hide-price-badges', !!CONFIG.HIDE_PRICE_BADGES);
 }
 
 export { syncUiControl };
 
 // Keys that update chrome/css directly and skip a full processListings() re-render.
-const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'HIDE_ADS']);
+const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'HIDE_ADS', 'HIDE_PRICE_BADGES']);
 const CONFIG_BC_NAME = 'tp_suite_config_v1';
 let configChannel = null;
 
@@ -282,7 +283,7 @@ export function applyConfigBroadcast(msg) {
     if (clean === undefined || CONFIG[k] === clean) continue;
     CONFIG[k] = clean;
     syncUiControl(k, clean, { silent: true });
-    if (k === 'DIM_OPACITY' || k === 'HIDE_ADS') bodyChanged = true;
+    if (k === 'DIM_OPACITY' || k === 'HIDE_ADS' || k === 'HIDE_PRICE_BADGES') bodyChanged = true;
     if (k === 'CACHE_MEMORY_LIMIT') cacheLimitChanged = true;
     if (!FAST_SYNC_KEYS.has(k)) needsRender = true;
   }
@@ -327,7 +328,7 @@ export function updateConfig(key, val, options = {}) {
       }
     }
   }
-  if (key === 'DIM_OPACITY' || key === 'HIDE_ADS') {
+  if (key === 'DIM_OPACITY' || key === 'HIDE_ADS' || key === 'HIDE_PRICE_BADGES') {
     updateBodyClasses();
   }
   if (key === 'CACHE_MEMORY_LIMIT') {

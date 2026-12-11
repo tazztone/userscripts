@@ -47,6 +47,16 @@ export function ensureModalSection(shadow) {
         </div>
         <div class="tp-settings-group tp-switch-container">
           <div class="tp-switch-label">
+            <label title="Blendet native Toppreise-Aufkleber wie Top Deal, Beliebt oder Tiefstpreis auf Produktkarten aus">Toppreise-Badges ausblenden</label>
+            <span class="tp-switch-desc">Blendet native Aufkleber (Top Deal, Beliebt) auf Produktkarten aus</span>
+          </div>
+          <label class="tp-switch tp-purple">
+            <input type="checkbox" id="tp-hide-price-badges-toggle">
+            <span class="tp-slider"></span>
+          </label>
+        </div>
+        <div class="tp-settings-group tp-switch-container">
+          <div class="tp-switch-label">
             <label>Mini-Preiskurven (Sparklines) anzeigen</label>
             <span class="tp-switch-desc">Erfordert zusätzliche Server-Abfragen pro Produkt</span>
           </div>

@@ -310,14 +310,21 @@ def test_hides_native_price_badges_and_drops_corner_neu_pill(page: Page):
             card.classList.add('tp-deal-fresh');
             document.body.appendChild(card);
             const badges = card.querySelector('.priceBadges');
+            const defaultDisplay = getComputedStyle(badges).display;
+            const afterContent = getComputedStyle(card, '::after').content;
+            window.ToppreiseSuite.updateConfig('HIDE_PRICE_BADGES', false);
+            const shownDisplay = getComputedStyle(badges).display;
+            window.ToppreiseSuite.updateConfig('HIDE_PRICE_BADGES', true);
             return {
-                badgesDisplay: getComputedStyle(badges).display,
-                afterContent: getComputedStyle(card, '::after').content,
+                badgesDisplay: defaultDisplay,
+                shownDisplay,
+                afterContent,
             };
         }""",
         card_with_ribbon,
     )
     assert res["badgesDisplay"] == "none"
+    assert res["shownDisplay"] != "none"
     assert res["afterContent"] in ("none", "")
 
 

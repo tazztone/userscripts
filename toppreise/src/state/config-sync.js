@@ -117,6 +117,11 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
           if (toggle) toggle.checked = !!val;
           break;
         }
+        case 'HIDE_PRICE_BADGES': {
+          const toggle = shadow.getElementById('tp-hide-price-badges-toggle');
+          if (toggle) toggle.checked = !!val;
+          break;
+        }
         case 'FILTER_REMEMBER_PER_PAGE_TYPE': {
           const toggle = shadow.getElementById('tp-filter-remember-per-page-type-toggle');
           if (toggle) toggle.checked = !!val;

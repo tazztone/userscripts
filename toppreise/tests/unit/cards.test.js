@@ -1004,8 +1004,8 @@ describe('formatDimReasons & image-column badge cleanup', () => {
     );
   });
 
-  it('STYLES_CARDS hides native .priceBadges on cards and omits corner .tp-deal-fresh::after pill', () => {
-    assert.ok(STYLES_CARDS.includes('.Plugin_Product .priceBadges'));
+  it('STYLES_CARDS gates native .priceBadges hiding behind html.tp-hide-price-badges and omits corner .tp-deal-fresh::after pill', () => {
+    assert.ok(STYLES_CARDS.includes('html.tp-hide-price-badges .Plugin_Product .priceBadges'));
     assert.ok(STYLES_CARDS.includes('display: none !important'));
     assert.ok(!STYLES_CARDS.includes('.tp-deal-fresh::after'));
   });

@@ -144,6 +144,40 @@ def test_hide_ads_toggle_persists(page: Page):
     expect(ad_box).to_be_hidden()
 
 
+def test_hide_price_badges_toggle_persists(page: Page):
+    # Default is enabled: html has .tp-hide-price-badges
+    assert page.evaluate("() => document.documentElement.classList.contains('tp-hide-price-badges')")
+
+    open_settings(page)
+    toggle = page.locator('#tp-root >> #tp-hide-price-badges-toggle')
+    assert toggle.is_checked() is True
+
+    # Live preview removes class; closing without save reverts it
+    page.click('#tp-root >> #tp-hide-price-badges-toggle + .tp-slider')
+    assert toggle.is_checked() is False
+    assert not page.evaluate("() => document.documentElement.classList.contains('tp-hide-price-badges')")
+    page.click('#tp-root >> #tp-btn-close')
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
+    assert page.evaluate("() => document.documentElement.classList.contains('tp-hide-price-badges')")
+
+    # Turn off and save
+    open_settings(page)
+    page.click('#tp-root >> #tp-hide-price-badges-toggle + .tp-slider')
+    page.click('#tp-root >> #tp-btn-save')
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
+    assert page.evaluate("() => window.ToppreiseSuite?.CONFIG?.HIDE_PRICE_BADGES") is False
+    assert not page.evaluate("() => document.documentElement.classList.contains('tp-hide-price-badges')")
+
+    # Turn back on and save
+    open_settings(page)
+    assert page.locator('#tp-root >> #tp-hide-price-badges-toggle').is_checked() is False
+    page.click('#tp-root >> #tp-hide-price-badges-toggle + .tp-slider')
+    page.click('#tp-root >> #tp-btn-save')
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
+    assert page.evaluate("() => window.ToppreiseSuite?.CONFIG?.HIDE_PRICE_BADGES") is True
+    assert page.evaluate("() => document.documentElement.classList.contains('tp-hide-price-badges')")
+
+
 def test_escape_clears_webhook_editor(page: Page):
     open_settings(page)
     page.click('#tp-root >> #tp-discord-webhook-reveal')

@@ -180,9 +180,9 @@ const STYLES_CARDS = `
     0%, 100% { outline-width: 2px; outline-color: var(--tp-acc); }
     50% { outline-width: 4px; outline-color: var(--tp-acc-deep); }
   }
-  /* Hide Toppreise's native promo ribbons (Top Deal / Beliebt / Tiefstpreis) on product cards */
-  .Plugin_Product .priceBadges,
-  .mixedBrowsingListProduct .priceBadges {
+  /* Hide Toppreise's native promo ribbons (Top Deal / Beliebt / Tiefstpreis) on product cards when enabled */
+  html.tp-hide-price-badges .Plugin_Product .priceBadges,
+  html.tp-hide-price-badges .mixedBrowsingListProduct .priceBadges {
     display: none !important;
   }
   /* Newly arrived card from in-place feed refresh */
@@ -7749,6 +7749,7 @@ const SHADOW_MODAL_STYLES = `
     MARGIN_PERCENT: { type: 'float', default: 0.0, min: 0, max: 50 },
     DIM_OPACITY: { type: 'float', default: 0.25, min: 0.05, max: 1 },
     HIDE_ADS: { type: 'bool', default: true },
+    HIDE_PRICE_BADGES: { type: 'bool', default: true },
     USE_SHIPPING_PRICE: { type: 'bool', default: true },
     HEATMAP_ENABLED: { type: 'heatmap_mode', default: true },
     HEATMAP_INTENSITY: { type: 'float', default: 1.0, min: 0.2, max: 1 },
@@ -7850,7 +7851,7 @@ const SHADOW_MODAL_STYLES = `
   const RESET_GROUPS = Object.freeze({
     display: {
       label: 'Ansicht',
-      keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_ENABLED', 'HIDE_ADS', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
+      keys: ['DIM_OPACITY', 'HEATMAP_INTENSITY', 'HEATMAP_ENABLED', 'HIDE_ADS', 'HIDE_PRICE_BADGES', 'ENABLE_SPARKLINES', 'KEEPA_CHART_ENABLED']
     },
     review: {
       label: 'Web-Suche',
@@ -8360,11 +8361,12 @@ const SHADOW_MODAL_STYLES = `
     if (typeof document === 'undefined' || !document.body) return;
     document.documentElement.style.setProperty('--tp-dim-opacity', CONFIG.DIM_OPACITY);
     document.documentElement.classList.toggle('tp-hide-ads', !!CONFIG.HIDE_ADS);
+    document.documentElement.classList.toggle('tp-hide-price-badges', !!CONFIG.HIDE_PRICE_BADGES);
   }
 
 
   // Keys that update chrome/css directly and skip a full processListings() re-render.
-  const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'HIDE_ADS']);
+  const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'HIDE_ADS', 'HIDE_PRICE_BADGES']);
   const CONFIG_BC_NAME = 'tp_suite_config_v1';
   let configChannel = null;
 
@@ -8410,7 +8412,7 @@ const SHADOW_MODAL_STYLES = `
       if (clean === undefined || CONFIG[k] === clean) continue;
       CONFIG[k] = clean;
       syncUiControl(k, clean, { silent: true });
-      if (k === 'DIM_OPACITY' || k === 'HIDE_ADS') bodyChanged = true;
+      if (k === 'DIM_OPACITY' || k === 'HIDE_ADS' || k === 'HIDE_PRICE_BADGES') bodyChanged = true;
       if (k === 'CACHE_MEMORY_LIMIT') cacheLimitChanged = true;
       if (!FAST_SYNC_KEYS.has(k)) needsRender = true;
     }
@@ -8455,7 +8457,7 @@ const SHADOW_MODAL_STYLES = `
         }
       }
     }
-    if (key === 'DIM_OPACITY' || key === 'HIDE_ADS') {
+    if (key === 'DIM_OPACITY' || key === 'HIDE_ADS' || key === 'HIDE_PRICE_BADGES') {
       updateBodyClasses();
     }
     if (key === 'CACHE_MEMORY_LIMIT') {
@@ -8666,6 +8668,11 @@ const SHADOW_MODAL_STYLES = `
           }
           case 'HIDE_ADS': {
             const toggle = shadow.getElementById('tp-hide-ads-toggle');
+            if (toggle) toggle.checked = !!val;
+            break;
+          }
+          case 'HIDE_PRICE_BADGES': {
+            const toggle = shadow.getElementById('tp-hide-price-badges-toggle');
             if (toggle) toggle.checked = !!val;
             break;
           }
@@ -22831,6 +22838,16 @@ const SHADOW_MODAL_STYLES = `
           </div>
           <div class="tp-settings-group tp-switch-container">
             <div class="tp-switch-label">
+              <label title="Blendet native Toppreise-Aufkleber wie Top Deal, Beliebt oder Tiefstpreis auf Produktkarten aus">Toppreise-Badges ausblenden</label>
+              <span class="tp-switch-desc">Blendet native Aufkleber (Top Deal, Beliebt) auf Produktkarten aus</span>
+            </div>
+            <label class="tp-switch tp-purple">
+              <input type="checkbox" id="tp-hide-price-badges-toggle">
+              <span class="tp-slider"></span>
+            </label>
+          </div>
+          <div class="tp-settings-group tp-switch-container">
+            <div class="tp-switch-label">
               <label>Mini-Preiskurven (Sparklines) anzeigen</label>
               <span class="tp-switch-desc">Erfordert zusätzliche Server-Abfragen pro Produkt</span>
             </div>
@@ -23183,6 +23200,7 @@ const SHADOW_MODAL_STYLES = `
     const opacityRange = shadow.getElementById('tp-opacity-range');
     const opacityVal = shadow.getElementById('tp-opacity-val');
     const hideAdsToggle = shadow.getElementById('tp-hide-ads-toggle');
+    const hidePriceBadgesToggle = shadow.getElementById('tp-hide-price-badges-toggle');
     const shippingToggle = shadow.getElementById('tp-shipping-toggle');
     const sortNone = shadow.getElementById('tp-sort-none');
     const sortDesc = shadow.getElementById('tp-sort-desc');
@@ -23256,7 +23274,7 @@ const SHADOW_MODAL_STYLES = `
     const aboutVersion = shadow.getElementById('tp-about-version');
     const aboutHandler = shadow.getElementById('tp-about-handler');
     const aboutOpenDiagBtn = shadow.getElementById('tp-about-open-diag-btn');
-    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
+    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, hidePriceBadgesToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
   }
 
   // Built lazily (was setupUI-local): kompakt reads DEFAULT_LAYOUT, which
@@ -23681,7 +23699,7 @@ const SHADOW_MODAL_STYLES = `
       ) {
         recomputeCachedMedians(CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS);
       }
-      if (!keys || keys.includes('DIM_OPACITY') || keys.includes('HIDE_ADS')) {
+      if (!keys || keys.includes('DIM_OPACITY') || keys.includes('HIDE_ADS') || keys.includes('HIDE_PRICE_BADGES')) {
         updateBodyClasses();
       }
       triggerProcessListings();
@@ -23794,12 +23812,16 @@ const SHADOW_MODAL_STYLES = `
       clearWebhookEditor();
       document.documentElement.style.setProperty('--tp-dim-opacity', CONFIG.DIM_OPACITY);
       document.documentElement.classList.toggle('tp-hide-ads', !!CONFIG.HIDE_ADS);
+      document.documentElement.classList.toggle('tp-hide-price-badges', !!CONFIG.HIDE_PRICE_BADGES);
     };
     els.dialog.addEventListener('cancel', resetOnDismiss);
     els.dialog.addEventListener('close', resetOnDismiss);
 
     els.hideAdsToggle?.addEventListener('change', e => {
       document.documentElement.classList.toggle('tp-hide-ads', e.target.checked);
+    });
+    els.hidePriceBadgesToggle?.addEventListener('change', e => {
+      document.documentElement.classList.toggle('tp-hide-price-badges', e.target.checked);
     });
 
     els.btnSave.addEventListener('click', () => {
@@ -23850,6 +23872,7 @@ const SHADOW_MODAL_STYLES = `
       if (els.cacheDiskVal) { const rawD = parseInt(els.cacheDiskVal.value, 10); updates.CACHE_DISK_LIMIT = isNaN(rawD) ? DEFAULTS.CACHE_DISK_LIMIT : rawD; }
       if (els.realDealMinVal) { const rawMin = parseInt(els.realDealMinVal.value, 10); updates.REAL_DEAL_MIN_DISCOUNT = Number.isFinite(rawMin) ? Math.max(0, Math.min(90, rawMin)) : 30; }
       if (els.hideAdsToggle) updates.HIDE_ADS = els.hideAdsToggle.checked;
+      if (els.hidePriceBadgesToggle) updates.HIDE_PRICE_BADGES = els.hidePriceBadgesToggle.checked;
       if (els.filterRememberPerPageTypeToggle) updates.FILTER_REMEMBER_PER_PAGE_TYPE = els.filterRememberPerPageTypeToggle.checked;
       if (els.sparklinesToggle) updates.ENABLE_SPARKLINES = els.sparklinesToggle.checked;
       if (els.keepaChartToggle) updates.KEEPA_CHART_ENABLED = els.keepaChartToggle.checked;

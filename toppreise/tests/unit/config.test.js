@@ -293,6 +293,24 @@ describe('FILTER_CYCLE deal discount mapping', () => {
     assert.equal(sanitizeConfigValue('HIDE_ADS', 'foo'), false);
   });
 
+  it('HIDE_PRICE_BADGES defaults to true, validates via schema, and syncs modal toggle', () => {
+    assert.equal(DEFAULTS.HIDE_PRICE_BADGES, true);
+    assert.equal(sanitizeConfigValue('HIDE_PRICE_BADGES', true), true);
+    assert.equal(sanitizeConfigValue('HIDE_PRICE_BADGES', false), false);
+    assert.equal(sanitizeConfigValue('HIDE_PRICE_BADGES', 'foo'), false);
+    const shadow = {
+      getElementById(id) {
+        if (id === 'tp-hide-price-badges-toggle') return this._toggle;
+        return null;
+      },
+      _toggle: { checked: false }
+    };
+    syncUiControl('HIDE_PRICE_BADGES', true, {}, shadow);
+    assert.equal(shadow._toggle.checked, true);
+    syncUiControl('HIDE_PRICE_BADGES', false, {}, shadow);
+    assert.equal(shadow._toggle.checked, false);
+  });
+
   it('syncUiControl synchronizes DISCORD_FORUM_TITLE checkbox', () => {
     const shadow = {
       getElementById(id) {
