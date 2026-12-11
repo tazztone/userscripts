@@ -53,6 +53,26 @@ describe('Gewichtete Differenz Domain Module', () => {
     it('returns null when historical price variance is <= 2%', () => {
       const flatStats = { ...validStats, tiefstpreis: 100, hoechstpreis: 101, dataPointCount: 10 };
       assert.equal(computeDealScore(flatStats, 100), null);
+      // Sub-2% live dip off flat history still stays Fallback-Tief (span 1.51% < 2%).
+      assert.equal(computeDealScore(flatStats, 99.5), null);
+    });
+
+    it('qualifies a fresh live drop off a flat historical baseline (lagging daily series)', () => {
+      // p868442: 161 days flat at 1477.65..1485.00 (0.50% variance), then live drop to 999.00.
+      const flatBaseline = {
+        tiefstpreis: 1477.65,
+        hoechstpreis: 1485.00,
+        previousLow: 1477.65,
+        medianPrice: 1484.70,
+        isNewAllTimeLow: true,
+        dataPointCount: 161
+      };
+      const result = computeDealScore(flatBaseline, 999.00, { weightRecord: 0.50 });
+      assert.ok(result);
+      assert.equal(result.isNewRecord, true);
+      assert.equal(result.dRecord, 32);
+      assert.equal(result.dMedian, 33);
+      assert.equal(result.weightedDiff, 33);
     });
 
     it('returns null when cardPrice is above tiefstpreis (non-bestpreis)', () => {

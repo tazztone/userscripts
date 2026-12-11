@@ -32,8 +32,9 @@ export function computeDealScore(stats, cardPrice, opts = {}) {
 
   const pointsCount = stats.dataPointCount ?? (Array.isArray(stats.timeSeries) ? stats.timeSeries.length : 5);
   if (pointsCount < minPoints) return null;
-  if (stats.hoechstpreis && stats.tiefstpreis > 0 &&
-      ((stats.hoechstpreis - stats.tiefstpreis) / stats.tiefstpreis) < 0.02) {
+  const effectiveLow = Math.min(stats.tiefstpreis, cardPrice);
+  if (stats.hoechstpreis && effectiveLow > 0 &&
+      ((stats.hoechstpreis - effectiveLow) / effectiveLow) < 0.02) {
     return null;
   }
 
