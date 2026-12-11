@@ -20,8 +20,7 @@ export const STYLES_CARDS = `
     box-shadow: var(--tp-heat-glow, 0 2px 8px rgba(0,0,0,0.25)) !important;
   }
   /* Fresh-deal glow (session-scoped, post-verification): outline-only so the
-  heat box-shadow underneath keeps showing the deal color. "Neu" pill is a
-  pseudo-element — zero DOM bookkeeping; the class lives until reload. */
+  heat box-shadow underneath keeps showing the deal color. */
   html body .tp-deal-fresh {
     position: relative;
     outline: 2px solid var(--tp-acc);
@@ -32,25 +31,10 @@ export const STYLES_CARDS = `
     0%, 100% { outline-width: 2px; outline-color: var(--tp-acc); }
     50% { outline-width: 4px; outline-color: var(--tp-acc-deep); }
   }
-  .tp-deal-fresh::after {
-    content: "Neu";
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    background: var(--tp-grad-acc);
-    color: #fff;
-    font: 700 var(--tp-fs-xs)/1.4 var(--tp-font);
-    padding: 2px 8px;
-    border-radius: var(--tp-r-pill);
-    pointer-events: none;
-    z-index: 5;
-  }
-  /* Avoid overlapping Toppreise's native top-left .priceBadges ribbon (Deal/Tiefstpreis/Beliebt) */
-  .Plugin_Product:has(.priceBadges).tp-deal-fresh::after,
-  .mixedBrowsingListProduct:has(.priceBadges).tp-deal-fresh::after {
-    top: auto;
-    bottom: 7px;
-    left: 38px;
+  /* Hide Toppreise's native promo ribbons (Top Deal / Beliebt / Tiefstpreis) on product cards */
+  .Plugin_Product .priceBadges,
+  .mixedBrowsingListProduct .priceBadges {
+    display: none !important;
   }
   /* Newly arrived card from in-place feed refresh */
   .tp-fresh-arrival {

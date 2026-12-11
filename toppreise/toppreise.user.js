@@ -169,8 +169,7 @@ const STYLES_CARDS = `
     box-shadow: var(--tp-heat-glow, 0 2px 8px rgba(0,0,0,0.25)) !important;
   }
   /* Fresh-deal glow (session-scoped, post-verification): outline-only so the
-  heat box-shadow underneath keeps showing the deal color. "Neu" pill is a
-  pseudo-element — zero DOM bookkeeping; the class lives until reload. */
+  heat box-shadow underneath keeps showing the deal color. */
   html body .tp-deal-fresh {
     position: relative;
     outline: 2px solid var(--tp-acc);
@@ -181,25 +180,10 @@ const STYLES_CARDS = `
     0%, 100% { outline-width: 2px; outline-color: var(--tp-acc); }
     50% { outline-width: 4px; outline-color: var(--tp-acc-deep); }
   }
-  .tp-deal-fresh::after {
-    content: "Neu";
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    background: var(--tp-grad-acc);
-    color: #fff;
-    font: 700 var(--tp-fs-xs)/1.4 var(--tp-font);
-    padding: 2px 8px;
-    border-radius: var(--tp-r-pill);
-    pointer-events: none;
-    z-index: 5;
-  }
-  /* Avoid overlapping Toppreise's native top-left .priceBadges ribbon (Deal/Tiefstpreis/Beliebt) */
-  .Plugin_Product:has(.priceBadges).tp-deal-fresh::after,
-  .mixedBrowsingListProduct:has(.priceBadges).tp-deal-fresh::after {
-    top: auto;
-    bottom: 7px;
-    left: 38px;
+  /* Hide Toppreise's native promo ribbons (Top Deal / Beliebt / Tiefstpreis) on product cards */
+  .Plugin_Product .priceBadges,
+  .mixedBrowsingListProduct .priceBadges {
+    display: none !important;
   }
   /* Newly arrived card from in-place feed refresh */
   .tp-fresh-arrival {
@@ -10792,8 +10776,8 @@ const SHADOW_MODAL_STYLES = `
     return clone.textContent || '';
   }
 
-  function matchesNegativeTerms(card, termsList) {
-    if (!termsList || termsList.length === 0) return false;
+  function findMatchedNegativeTerm(card, termsList) {
+    if (!termsList || termsList.length === 0) return null;
     let text = card._tpTextLower;
     if (text === undefined) {
       const nodes = card.querySelectorAll?.('.bold, .product-name, .productDetails, .Plugin_ProductHeading');
@@ -10807,15 +10791,20 @@ const SHADOW_MODAL_STYLES = `
       }
       card._tpTextLower = text;
     }
-    return termsList.some(entry => {
-      if (!entry) return false;
-      const re = typeof entry === 'string' ? null : entry.re;
-      if (re) return re.test(text);
+    for (const entry of termsList) {
+      if (!entry) continue;
       const term = typeof entry === 'string' ? entry : entry.term;
-      if (!term) return false;
-      if (term.length <= 3) return shortTermRe(term).test(text);
-      return text.includes(term);
-    });
+      if (!term) continue;
+      const re = typeof entry === 'string' ? null : entry.re;
+      if (re ? re.test(text) : (term.length <= 3 ? shortTermRe(term).test(text) : text.includes(term))) {
+        return term;
+      }
+    }
+    return null;
+  }
+
+  function matchesNegativeTerms(card, termsList) {
+    return findMatchedNegativeTerm(card, termsList) !== null;
   }
 
   let _negCacheRaw = null;
@@ -10830,7 +10819,8 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function applyCardFilters(cd, termsList, minOffers, pageHasOffers) {
-    const isNeg = CONFIG.FILTER_NEG_ENABLED ? matchesNegativeTerms(cd.card, termsList) : false;
+    const negTerm = CONFIG.FILTER_NEG_ENABLED ? findMatchedNegativeTerm(cd.card, termsList) : null;
+    const isNeg = negTerm !== null;
     const isLowOffers = CONFIG.FILTER_MIN_ENABLED ? !!(pageHasOffers && minOffers > 0 && cd.offerCount < minOffers) : false;
     const kind = cd.displayDelta?.kind;
     const isVortief = !cd.dealScore && (kind === 'at-low' || kind === 'new-low');
@@ -10838,7 +10828,8 @@ const SHADOW_MODAL_STYLES = `
     const stats = cd.verifiedStats !== undefined ? cd.verifiedStats : cd.stats;
     const isVerified = !!cd.dealScore || hasUsablePriceStats(stats);
     const isUnchecked = CONFIG.BESTPREISE_HIDE_UNCHECKED === true && !hasUsablePriceStats(stats);
-    const isBelowMinDiscount = CONFIG.FILTER_DEAL_DISCOUNT_ENABLED && CONFIG.MIN_DEAL_DISCOUNT > 0 && isVerified && getCardEffectiveDiscount(cd) < CONFIG.MIN_DEAL_DISCOUNT;
+    const effectiveDiscount = isVerified ? getCardEffectiveDiscount(cd) : null;
+    const isBelowMinDiscount = CONFIG.FILTER_DEAL_DISCOUNT_ENABLED && CONFIG.MIN_DEAL_DISCOUNT > 0 && isVerified && effectiveDiscount < CONFIG.MIN_DEAL_DISCOUNT;
     const price = cd.cardPrice || 0;
     const minP = CONFIG.FILTER_PRICE_MIN || 0;
     const maxP = CONFIG.FILTER_PRICE_MAX || 0;
@@ -10846,10 +10837,15 @@ const SHADOW_MODAL_STYLES = `
       (minP > 0 && price < minP) || (maxP > 0 && price > maxP)
     );
     const minS = CONFIG.FILTER_SAVINGS_MIN || 0;
-    const savings = cd.savingsChf ?? computeSavingsChf(cd.cardPrice, getCardEffectiveDiscount(cd));
+    const savings = cd.savingsChf ?? computeSavingsChf(cd.cardPrice, isVerified ? effectiveDiscount : getCardEffectiveDiscount(cd));
     const isBelowMinSavings = CONFIG.FILTER_SAVINGS_ENABLED && isVerified && minS > 0 && savings < minS;
     const isDealerLoser = false;
-    return { isNeg, isLowOffers, isBelowMinDiscount, isOutOfPriceRange, isBelowMinSavings, isVortiefExcluded, isUnchecked, isDealerLoser };
+    const res = { isNeg, isLowOffers, isBelowMinDiscount, isOutOfPriceRange, isBelowMinSavings, isVortiefExcluded, isUnchecked, isDealerLoser };
+    Object.defineProperty(res, '_detail', {
+      value: { negTerm, offerCount: cd.offerCount, effectiveDiscount, cardPrice: price, savingsChf: isVerified ? savings : null },
+      enumerable: false
+    });
+    return res;
   }
 
   function dealerLoserFor(card, activeStores) {
@@ -10890,6 +10886,59 @@ const SHADOW_MODAL_STYLES = `
     { flag: 'isUnchecked', modeKey: 'HIDE_UNCHECKED_MODE', enableKey: 'BESTPREISE_HIDE_UNCHECKED', scanExempt: true },
     { flag: 'isVortiefExcluded', modeKey: 'VORTIEF_MODE', enableKey: 'BESTPREISE_INCLUDE_VORTIEF', scanExempt: false, resetVal: true },
   ];
+
+  function formatDimReasons(filters, cfg = CONFIG, cardPrice = 0) {
+    if (!filters) return '';
+    const d = filters._detail || filters;
+    const reasons = [];
+    for (const def of FILTER_CAUSE_DEFS) {
+      if (!filters[def.flag] || cfg[def.modeKey] !== 'dim') continue;
+      switch (def.flag) {
+        case 'isNeg':
+          reasons.push(d.negTerm ? `Begriff: „${d.negTerm}“` : 'Begriff');
+          break;
+        case 'isLowOffers': {
+          const min = cfg.MIN_OFFERS || 0;
+          const cur = Number.isFinite(d.offerCount) ? d.offerCount : null;
+          reasons.push(cur !== null && min > 0 ? `Min-Angebote (${cur} < ${min})` : (min > 0 ? `Min-Angebote (< ${min})` : 'Min-Angebote'));
+          break;
+        }
+        case 'isDealerLoser':
+          reasons.push('Händler (nicht günstigster)');
+          break;
+        case 'isBelowMinDiscount': {
+          const min = cfg.MIN_DEAL_DISCOUNT || 0;
+          const eff = Number.isFinite(d.effectiveDiscount) ? Math.round(d.effectiveDiscount) : null;
+          if (eff !== null && eff < 0) reasons.push(`Min-Rabatt (+${Math.abs(eff)}% Aufschlag)`);
+          else if (eff !== null && min > 0) reasons.push(`Min-Rabatt (${eff}% < ${min}%)`);
+          else reasons.push(min > 0 ? `Min-Rabatt (< ${min}%)` : 'Min-Rabatt');
+          break;
+        }
+        case 'isOutOfPriceRange': {
+          const price = d.cardPrice > 0 ? d.cardPrice : (cardPrice > 0 ? cardPrice : 0);
+          const minP = cfg.FILTER_PRICE_MIN || 0;
+          const maxP = cfg.FILTER_PRICE_MAX || 0;
+          if (price > 0 && minP > 0 && price < minP) reasons.push(`Preis (< CHF ${minP})`);
+          else if (price > 0 && maxP > 0 && price > maxP) reasons.push(`Preis (> CHF ${maxP})`);
+          else reasons.push('Preis');
+          break;
+        }
+        case 'isBelowMinSavings': {
+          const minS = cfg.FILTER_SAVINGS_MIN || 0;
+          const cur = Number.isFinite(d.savingsChf) ? Math.round(d.savingsChf) : null;
+          reasons.push(cur !== null && minS > 0 ? `Min-Ersparnis (CHF ${cur} < ${minS})` : (minS > 0 ? `Min-Ersparnis (< CHF ${minS})` : 'Min-Ersparnis'));
+          break;
+        }
+        case 'isUnchecked':
+          reasons.push('Ungeprüft');
+          break;
+        case 'isVortiefExcluded':
+          reasons.push('Fallback-Tief');
+          break;
+      }
+    }
+    return reasons.length ? `Gedimmt: ${reasons.join(' · ')}` : '';
+  }
 
   function isCardFilteredOut(card, filters = null, opts = null) {
     if (!card) return true;
@@ -19215,6 +19264,25 @@ const SHADOW_MODAL_STYLES = `
     card.classList.toggle('tp-filtered', hide);
     card.classList.toggle('tp-dimmed', dim);
     card.classList.toggle('tp-highlighted', highlight);
+    if (dim) {
+      const dimTitle = formatDimReasons(filters, CONFIG, cardPrice);
+      if (dimTitle) {
+        if (card._tpOrigTitle === undefined) {
+          card._tpOrigTitle = typeof card.hasAttribute === 'function'
+            ? (card.hasAttribute('title') ? (card.getAttribute('title') ?? '') : null)
+            : (card.title || null);
+        }
+        setTitleIfChanged(card, dimTitle);
+      }
+    } else if (card._tpOrigTitle !== undefined) {
+      if (card._tpOrigTitle === null) {
+        if (typeof card.removeAttribute === 'function') card.removeAttribute('title');
+        else card.title = '';
+      } else {
+        setTitleIfChanged(card, card._tpOrigTitle);
+      }
+      delete card._tpOrigTitle;
+    }
     const sortUnit = getCardSortableUnit(card);
     if (sortUnit && sortUnit !== card) sortUnit.classList.toggle('tp-col-filtered', hide);
   }

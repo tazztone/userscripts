@@ -489,7 +489,10 @@ def test_fallback_row_badge_counts_hidden_and_dimmed(page: Page):
     assert page.locator('[data-row-count="vortief"]').evaluate('el => getComputedStyle(el).display') != 'none'
     assert 'tp-dimmed' in (page.locator('#card-cheapest').get_attribute('class') or '')
     assert page.locator('#card-cheapest').is_visible()
+    assert page.locator('#card-cheapest').get_attribute('title') == 'Gedimmt: Fallback-Tief'
     page.evaluate("() => { window.ToppreiseSuite.updateConfig('BESTPREISE_INCLUDE_VORTIEF', true); window.ToppreiseSuite.updateConfig('VORTIEF_MODE', 'dim'); }")
+    page.wait_for_function("() => !document.querySelector('#card-cheapest')?.classList.contains('tp-dimmed')", timeout=5000)
+    assert page.locator('#card-cheapest').get_attribute('title') is None
 
 
 def test_filter_popover_dim_mode(page: Page):
@@ -530,11 +533,13 @@ def test_filter_popover_dim_mode(page: Page):
     assert page.locator('#tp-filter-count').evaluate('el => getComputedStyle(el).display') == 'none'
     assert page.locator('#tp-filter-dim-count').inner_text() == '1'
     assert page.locator('#tp-filter-dim-count').is_visible()
+    assert page.locator('#card-negative').get_attribute('title') == 'Gedimmt: Begriff: „silikon“'
     # Dimmen -> Verbergen: direct switch back on the same row
     mode_btn.select_option('hide')
     assert mode_btn.input_value() == 'hide'
     page.wait_for_selector('#card-negative.tp-filtered', state='attached')
     assert 'tp-filtered' in (page.locator('#card-negative').get_attribute('class') or '')
+    assert page.locator('#card-negative').get_attribute('title') is None
     assert page.locator('#tp-filter-count').inner_text() == '1'
     page.evaluate("() => { window.ToppreiseSuite.updateConfig('NEGATIVE_TERMS', ''); window.ToppreiseSuite.updateConfig('FILTER_NEG_MODE', 'hide'); window.ToppreiseSuite.updateConfig('FILTER_NEG_ENABLED', false); }")
 

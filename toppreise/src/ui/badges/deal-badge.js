@@ -8,7 +8,7 @@
 
 import { CONFIG } from '../../state/config.js';
 import { getBadgeHeatStyle, getInsetHeatStyle, getCardDealerRows, extractCardDiscount, getCardProductId, getCardStats } from '../../page/cards.js';
-import { dealerLoserFor, FILTER_CAUSE_DEFS } from '../../page/card-filters.js';
+import { dealerLoserFor, FILTER_CAUSE_DEFS, formatDimReasons } from '../../page/card-filters.js';
 import { getCardSortableUnit } from '../../page/sort.js';
 import { extractCanonicalPrice, parsePrice, priceToCents } from '../../domain/price.js';
 import { fetchSingleProductPriceStats } from '../../scanner/scanner.js';
@@ -17,7 +17,7 @@ import { isShippingPriceActive, triggerProcessListings, runWithDomMutationLock }
 import { markFreshVerified } from '../fresh-glow.js';
 import { scanState, isScanningPid } from '../../state/store.js';
 import { logActivity } from '../../state/activity-log.js';
-import { setHtmlIfChanged } from './dom-helpers.js';
+import { setHtmlIfChanged, setTitleIfChanged } from './dom-helpers.js';
 
 // Single-product verify flow. Reads price at click time and re-verifies it
 // after fetch so a stale or swapped card never paints another product's stats.
@@ -262,6 +262,25 @@ export function renderFilterVerdict(ctx, filters, activeStores) {
   card.classList.toggle('tp-filtered', hide);
   card.classList.toggle('tp-dimmed', dim);
   card.classList.toggle('tp-highlighted', highlight);
+  if (dim) {
+    const dimTitle = formatDimReasons(filters, CONFIG, cardPrice);
+    if (dimTitle) {
+      if (card._tpOrigTitle === undefined) {
+        card._tpOrigTitle = typeof card.hasAttribute === 'function'
+          ? (card.hasAttribute('title') ? (card.getAttribute('title') ?? '') : null)
+          : (card.title || null);
+      }
+      setTitleIfChanged(card, dimTitle);
+    }
+  } else if (card._tpOrigTitle !== undefined) {
+    if (card._tpOrigTitle === null) {
+      if (typeof card.removeAttribute === 'function') card.removeAttribute('title');
+      else card.title = '';
+    } else {
+      setTitleIfChanged(card, card._tpOrigTitle);
+    }
+    delete card._tpOrigTitle;
+  }
   const sortUnit = getCardSortableUnit(card);
   if (sortUnit && sortUnit !== card) sortUnit.classList.toggle('tp-col-filtered', hide);
 }

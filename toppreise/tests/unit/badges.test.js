@@ -1044,4 +1044,51 @@ describe('dom-helpers setHtmlIfChanged / setTextIfChanged', () => {
     renderDealVerdict({ ...ctxBase, stats: { unavailable: true, noShippingSeries: true, time: Date.now() } }, {}, true, b2, false, '-20%', 20, false);
     assert.ok(b2.title.includes('Keine Versandpreis-Historie verfügbar'));
   });
+
+  it('renderFilterVerdict sets detailed dim tooltip on dimmed cards and restores host title on undim', async () => {
+    const { renderFilterVerdict } = await import('../../src/ui/badges/deal-badge.js');
+    const { withConfigs } = await import('./helpers.js');
+
+    const makeCard = (initialTitle = null) => {
+      const classes = new Set();
+      let titleAttr = initialTitle;
+      return {
+        get title() { return titleAttr ?? ''; },
+        set title(v) { titleAttr = v; },
+        hasAttribute(k) { return k === 'title' && titleAttr !== null; },
+        getAttribute(k) { return k === 'title' ? titleAttr : null; },
+        removeAttribute(k) { if (k === 'title') titleAttr = null; },
+        classList: {
+          toggle: (cls, on) => (on ? classes.add(cls) : classes.delete(cls)),
+          add: cls => classes.add(cls),
+          remove: (...cs) => cs.forEach(c => classes.delete(c)),
+          contains: cls => classes.has(cls)
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        closest: () => null
+      };
+    };
+
+    withConfigs({ FILTERS_ENABLED: true, FILTER_NEG_MODE: 'dim', VORTIEF_MODE: 'dim' }, () => {
+      const plain = makeCard(null);
+      const filters = { isNeg: true, negTerm: 'asus', isVortiefExcluded: true };
+      renderFilterVerdict({ card: plain, stats: null, cardPrice: 999 }, filters, []);
+      assert.equal(plain.classList.contains('tp-dimmed'), true);
+      assert.equal(plain.title, 'Gedimmt: Begriff: „asus“ · Fallback-Tief');
+
+      // Undimming removes title attribute when card originally had none
+      renderFilterVerdict({ card: plain, stats: null, cardPrice: 999 }, { isNeg: false, isVortiefExcluded: false }, []);
+      assert.equal(plain.classList.contains('tp-dimmed'), false);
+      assert.equal(plain.hasAttribute('title'), false);
+
+      // Card with existing host title restores original title on undim
+      const withHost = makeCard('Original Host Title');
+      renderFilterVerdict({ card: withHost, stats: null, cardPrice: 999 }, { isVortiefExcluded: true }, []);
+      assert.equal(withHost.title, 'Gedimmt: Fallback-Tief');
+      renderFilterVerdict({ card: withHost, stats: null, cardPrice: 999 }, { isVortiefExcluded: false }, []);
+      assert.equal(withHost.title, 'Original Host Title');
+    });
+  });
 });
+

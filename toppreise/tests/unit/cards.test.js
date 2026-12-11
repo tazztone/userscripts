@@ -1,7 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getDistinctProductIds, extractCardDiff, extractCardDiscount, getInsetHeatStyle, getBadgeHeatStyle, extractOfferCount, extractCardData, scanEligibility, getCardEffectiveDiscount } from '../../src/page/cards.js';
-import { applyCardFilters, isCardFilteredOut, parseNegativeTerms, matchesNegativeTerms, dealerLoserFor, FILTER_CAUSE_DEFS } from '../../src/page/card-filters.js';
+import { applyCardFilters, isCardFilteredOut, parseNegativeTerms, matchesNegativeTerms, findMatchedNegativeTerm, formatDimReasons, dealerLoserFor, FILTER_CAUSE_DEFS } from '../../src/page/card-filters.js';
 import { STYLES_CARDS } from '../../src/ui/styles/cards.js';
 import { STYLES_BADGES } from '../../src/ui/styles/badges.js';
 import { setCachedPriceStats, memoryCache, statsKey } from '../../src/scanner/cache.js';
@@ -935,3 +935,79 @@ describe('extractCardData single cache probe', () => {
     assert.equal(card.dataset.tpDiffPid, 'p2');
   });
 });
+
+describe('formatDimReasons & image-column badge cleanup', () => {
+  it('captures matched negative term via findMatchedNegativeTerm and formats specific dim reasons', () => {
+    const card = {
+      querySelectorAll: () => [{ textContent: 'ASUS ZenBook A16 OLED' }]
+    };
+    const terms = parseNegativeTerms('acer, asus, lenovo');
+    assert.equal(findMatchedNegativeTerm(card, terms), 'asus');
+
+    const cfg = {
+      FILTER_NEG_MODE: 'dim',
+      FILTER_MIN_MODE: 'dim',
+      DEALER_MODE: 'dim',
+      FILTER_DEAL_DISCOUNT_MODE: 'dim',
+      FILTER_PRICE_MODE: 'dim',
+      FILTER_SAVINGS_MODE: 'dim',
+      HIDE_UNCHECKED_MODE: 'dim',
+      VORTIEF_MODE: 'dim',
+      MIN_OFFERS: 5,
+      MIN_DEAL_DISCOUNT: 30,
+      FILTER_PRICE_MIN: 50,
+      FILTER_PRICE_MAX: 500,
+      FILTER_SAVINGS_MIN: 40
+    };
+
+    assert.equal(
+      formatDimReasons({ isNeg: true, negTerm: 'asus', isVortiefExcluded: true }, cfg),
+      'Gedimmt: Begriff: „asus“ · Fallback-Tief'
+    );
+    assert.equal(
+      formatDimReasons({ isLowOffers: true, offerCount: 2 }, cfg),
+      'Gedimmt: Min-Angebote (2 < 5)'
+    );
+    assert.equal(
+      formatDimReasons({ isBelowMinDiscount: true, effectiveDiscount: 18 }, cfg),
+      'Gedimmt: Min-Rabatt (18% < 30%)'
+    );
+    assert.equal(
+      formatDimReasons({ isBelowMinDiscount: true, effectiveDiscount: -12 }, cfg),
+      'Gedimmt: Min-Rabatt (+12% Aufschlag)'
+    );
+    assert.equal(
+      formatDimReasons({ isOutOfPriceRange: true, cardPrice: 35 }, cfg),
+      'Gedimmt: Preis (< CHF 50)'
+    );
+    assert.equal(
+      formatDimReasons({ isOutOfPriceRange: true, cardPrice: 620 }, cfg),
+      'Gedimmt: Preis (> CHF 500)'
+    );
+    assert.equal(
+      formatDimReasons({ isBelowMinSavings: true, savingsChf: 15 }, cfg),
+      'Gedimmt: Min-Ersparnis (CHF 15 < 40)'
+    );
+    assert.equal(
+      formatDimReasons({ isDealerLoser: true, isUnchecked: true }, cfg),
+      'Gedimmt: Händler (nicht günstigster) · Ungeprüft'
+    );
+    // Partial filter object without detail fields falls back cleanly
+    assert.equal(
+      formatDimReasons({ isNeg: true, isBelowMinDiscount: true }, cfg),
+      'Gedimmt: Begriff · Min-Rabatt (< 30%)'
+    );
+    // Non-dim mode causes are excluded
+    assert.equal(
+      formatDimReasons({ isNeg: true, negTerm: 'asus', isVortiefExcluded: true }, { ...cfg, FILTER_NEG_MODE: 'hide' }),
+      'Gedimmt: Fallback-Tief'
+    );
+  });
+
+  it('STYLES_CARDS hides native .priceBadges on cards and omits corner .tp-deal-fresh::after pill', () => {
+    assert.ok(STYLES_CARDS.includes('.Plugin_Product .priceBadges'));
+    assert.ok(STYLES_CARDS.includes('display: none !important'));
+    assert.ok(!STYLES_CARDS.includes('.tp-deal-fresh::after'));
+  });
+});
+

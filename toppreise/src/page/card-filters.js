@@ -35,8 +35,8 @@ function stripTpText(el) {
   return clone.textContent || '';
 }
 
-export function matchesNegativeTerms(card, termsList) {
-  if (!termsList || termsList.length === 0) return false;
+export function findMatchedNegativeTerm(card, termsList) {
+  if (!termsList || termsList.length === 0) return null;
   let text = card._tpTextLower;
   if (text === undefined) {
     const nodes = card.querySelectorAll?.('.bold, .product-name, .productDetails, .Plugin_ProductHeading');
@@ -50,15 +50,20 @@ export function matchesNegativeTerms(card, termsList) {
     }
     card._tpTextLower = text;
   }
-  return termsList.some(entry => {
-    if (!entry) return false;
-    const re = typeof entry === 'string' ? null : entry.re;
-    if (re) return re.test(text);
+  for (const entry of termsList) {
+    if (!entry) continue;
     const term = typeof entry === 'string' ? entry : entry.term;
-    if (!term) return false;
-    if (term.length <= 3) return shortTermRe(term).test(text);
-    return text.includes(term);
-  });
+    if (!term) continue;
+    const re = typeof entry === 'string' ? null : entry.re;
+    if (re ? re.test(text) : (term.length <= 3 ? shortTermRe(term).test(text) : text.includes(term))) {
+      return term;
+    }
+  }
+  return null;
+}
+
+export function matchesNegativeTerms(card, termsList) {
+  return findMatchedNegativeTerm(card, termsList) !== null;
 }
 
 let _negCacheRaw = null;
@@ -73,7 +78,8 @@ export function parseNegativeTerms(rawTerms = CONFIG.NEGATIVE_TERMS || '') {
 }
 
 export function applyCardFilters(cd, termsList, minOffers, pageHasOffers) {
-  const isNeg = CONFIG.FILTER_NEG_ENABLED ? matchesNegativeTerms(cd.card, termsList) : false;
+  const negTerm = CONFIG.FILTER_NEG_ENABLED ? findMatchedNegativeTerm(cd.card, termsList) : null;
+  const isNeg = negTerm !== null;
   const isLowOffers = CONFIG.FILTER_MIN_ENABLED ? !!(pageHasOffers && minOffers > 0 && cd.offerCount < minOffers) : false;
   const kind = cd.displayDelta?.kind;
   const isVortief = !cd.dealScore && (kind === 'at-low' || kind === 'new-low');
@@ -81,7 +87,8 @@ export function applyCardFilters(cd, termsList, minOffers, pageHasOffers) {
   const stats = cd.verifiedStats !== undefined ? cd.verifiedStats : cd.stats;
   const isVerified = !!cd.dealScore || hasUsablePriceStats(stats);
   const isUnchecked = CONFIG.BESTPREISE_HIDE_UNCHECKED === true && !hasUsablePriceStats(stats);
-  const isBelowMinDiscount = CONFIG.FILTER_DEAL_DISCOUNT_ENABLED && CONFIG.MIN_DEAL_DISCOUNT > 0 && isVerified && getCardEffectiveDiscount(cd) < CONFIG.MIN_DEAL_DISCOUNT;
+  const effectiveDiscount = isVerified ? getCardEffectiveDiscount(cd) : null;
+  const isBelowMinDiscount = CONFIG.FILTER_DEAL_DISCOUNT_ENABLED && CONFIG.MIN_DEAL_DISCOUNT > 0 && isVerified && effectiveDiscount < CONFIG.MIN_DEAL_DISCOUNT;
   const price = cd.cardPrice || 0;
   const minP = CONFIG.FILTER_PRICE_MIN || 0;
   const maxP = CONFIG.FILTER_PRICE_MAX || 0;
@@ -89,10 +96,15 @@ export function applyCardFilters(cd, termsList, minOffers, pageHasOffers) {
     (minP > 0 && price < minP) || (maxP > 0 && price > maxP)
   );
   const minS = CONFIG.FILTER_SAVINGS_MIN || 0;
-  const savings = cd.savingsChf ?? computeSavingsChf(cd.cardPrice, getCardEffectiveDiscount(cd));
+  const savings = cd.savingsChf ?? computeSavingsChf(cd.cardPrice, isVerified ? effectiveDiscount : getCardEffectiveDiscount(cd));
   const isBelowMinSavings = CONFIG.FILTER_SAVINGS_ENABLED && isVerified && minS > 0 && savings < minS;
   const isDealerLoser = false;
-  return { isNeg, isLowOffers, isBelowMinDiscount, isOutOfPriceRange, isBelowMinSavings, isVortiefExcluded, isUnchecked, isDealerLoser };
+  const res = { isNeg, isLowOffers, isBelowMinDiscount, isOutOfPriceRange, isBelowMinSavings, isVortiefExcluded, isUnchecked, isDealerLoser };
+  Object.defineProperty(res, '_detail', {
+    value: { negTerm, offerCount: cd.offerCount, effectiveDiscount, cardPrice: price, savingsChf: isVerified ? savings : null },
+    enumerable: false
+  });
+  return res;
 }
 
 export function dealerLoserFor(card, activeStores) {
@@ -133,6 +145,59 @@ export const FILTER_CAUSE_DEFS = [
   { flag: 'isUnchecked', modeKey: 'HIDE_UNCHECKED_MODE', enableKey: 'BESTPREISE_HIDE_UNCHECKED', scanExempt: true },
   { flag: 'isVortiefExcluded', modeKey: 'VORTIEF_MODE', enableKey: 'BESTPREISE_INCLUDE_VORTIEF', scanExempt: false, resetVal: true },
 ];
+
+export function formatDimReasons(filters, cfg = CONFIG, cardPrice = 0) {
+  if (!filters) return '';
+  const d = filters._detail || filters;
+  const reasons = [];
+  for (const def of FILTER_CAUSE_DEFS) {
+    if (!filters[def.flag] || cfg[def.modeKey] !== 'dim') continue;
+    switch (def.flag) {
+      case 'isNeg':
+        reasons.push(d.negTerm ? `Begriff: „${d.negTerm}“` : 'Begriff');
+        break;
+      case 'isLowOffers': {
+        const min = cfg.MIN_OFFERS || 0;
+        const cur = Number.isFinite(d.offerCount) ? d.offerCount : null;
+        reasons.push(cur !== null && min > 0 ? `Min-Angebote (${cur} < ${min})` : (min > 0 ? `Min-Angebote (< ${min})` : 'Min-Angebote'));
+        break;
+      }
+      case 'isDealerLoser':
+        reasons.push('Händler (nicht günstigster)');
+        break;
+      case 'isBelowMinDiscount': {
+        const min = cfg.MIN_DEAL_DISCOUNT || 0;
+        const eff = Number.isFinite(d.effectiveDiscount) ? Math.round(d.effectiveDiscount) : null;
+        if (eff !== null && eff < 0) reasons.push(`Min-Rabatt (+${Math.abs(eff)}% Aufschlag)`);
+        else if (eff !== null && min > 0) reasons.push(`Min-Rabatt (${eff}% < ${min}%)`);
+        else reasons.push(min > 0 ? `Min-Rabatt (< ${min}%)` : 'Min-Rabatt');
+        break;
+      }
+      case 'isOutOfPriceRange': {
+        const price = d.cardPrice > 0 ? d.cardPrice : (cardPrice > 0 ? cardPrice : 0);
+        const minP = cfg.FILTER_PRICE_MIN || 0;
+        const maxP = cfg.FILTER_PRICE_MAX || 0;
+        if (price > 0 && minP > 0 && price < minP) reasons.push(`Preis (< CHF ${minP})`);
+        else if (price > 0 && maxP > 0 && price > maxP) reasons.push(`Preis (> CHF ${maxP})`);
+        else reasons.push('Preis');
+        break;
+      }
+      case 'isBelowMinSavings': {
+        const minS = cfg.FILTER_SAVINGS_MIN || 0;
+        const cur = Number.isFinite(d.savingsChf) ? Math.round(d.savingsChf) : null;
+        reasons.push(cur !== null && minS > 0 ? `Min-Ersparnis (CHF ${cur} < ${minS})` : (minS > 0 ? `Min-Ersparnis (< CHF ${minS})` : 'Min-Ersparnis'));
+        break;
+      }
+      case 'isUnchecked':
+        reasons.push('Ungeprüft');
+        break;
+      case 'isVortiefExcluded':
+        reasons.push('Fallback-Tief');
+        break;
+    }
+  }
+  return reasons.length ? `Gedimmt: ${reasons.join(' · ')}` : '';
+}
 
 export function isCardFilteredOut(card, filters = null, opts = null) {
   if (!card) return true;

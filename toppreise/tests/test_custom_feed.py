@@ -293,29 +293,32 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     assert not page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
 
-def test_neu_badge_clears_native_price_badges_ribbon(page: Page):
-    """On cards containing Toppreise's native .priceBadges ribbon, .tp-deal-fresh::after
-    shifts to bottom-left (bottom: 7px, left: 38px) instead of overlapping top-left."""
+def test_hides_native_price_badges_and_drops_corner_neu_pill(page: Page):
+    """Toppreise's native .priceBadges ribbon is hidden on cards and .tp-deal-fresh::after
+    no longer renders a floating corner Neu pill (outline pulse stays active)."""
     card_with_ribbon = _card_html(
         "909",
         "Ribbon Product",
         "99.00",
         badges='<div class="priceBadges"><span class="priceBadge topDealBadge">Top Deal</span></div>',
     )
-    style = page.evaluate(
+    res = page.evaluate(
         """(html) => {
             const wrap = document.createElement('div');
             wrap.innerHTML = html;
             const card = wrap.firstElementChild;
             card.classList.add('tp-deal-fresh');
             document.body.appendChild(card);
-            const cs = getComputedStyle(card, '::after');
-            return { bottom: cs.bottom, left: cs.left };
+            const badges = card.querySelector('.priceBadges');
+            return {
+                badgesDisplay: getComputedStyle(badges).display,
+                afterContent: getComputedStyle(card, '::after').content,
+            };
         }""",
         card_with_ribbon,
     )
-    assert style["bottom"] == "7px"
-    assert style["left"] == "38px"
+    assert res["badgesDisplay"] == "none"
+    assert res["afterContent"] in ("none", "")
 
 
 def test_custom_feed_alarm_bell_and_hash_links_keep_feed_mounted(page: Page):
