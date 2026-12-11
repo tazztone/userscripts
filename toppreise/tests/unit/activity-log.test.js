@@ -13,6 +13,19 @@ import {
 } from '../../src/state/activity-log.js';
 import { fetchWithTimeout, gmRequestWithTimeout } from '../../src/state/net.js';
 
+let origConsoleWarn;
+let origConsoleError;
+beforeEach(() => {
+  origConsoleWarn = console.warn;
+  origConsoleError = console.error;
+  console.warn = () => {};
+  console.error = () => {};
+});
+afterEach(() => {
+  console.warn = origConsoleWarn;
+  console.error = origConsoleError;
+});
+
 describe('activity-log', () => {
   beforeEach(() => {
     clearActivityLog();

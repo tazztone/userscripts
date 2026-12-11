@@ -184,17 +184,25 @@ describe('tavily-search: cache layer', () => {
 describe('tavily-search: fetchTavilySummary', () => {
   let origFetch;
   let origGM;
+  let origWarn;
+  let origError;
 
   beforeEach(() => {
     clearTavilyCache();
     origFetch = globalThis.fetch;
     origGM = globalThis.GM_xmlhttpRequest;
+    origWarn = console.warn;
+    origError = console.error;
+    console.warn = () => {};
+    console.error = () => {};
     delete globalThis.GM_xmlhttpRequest;
   });
 
   afterEach(() => {
     clearTavilyCache();
     globalThis.fetch = origFetch;
+    console.warn = origWarn;
+    console.error = origError;
     if (origGM !== undefined) globalThis.GM_xmlhttpRequest = origGM;
     else delete globalThis.GM_xmlhttpRequest;
   });

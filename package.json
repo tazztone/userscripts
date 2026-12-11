@@ -20,6 +20,7 @@
     "check": "npm --prefix toppreise run check && npm run dev:check",
     "lint": "npm --prefix toppreise run lint",
     "test": "node --test toppreise/tests/unit/*.test.js huggingface/tests/test_logic.js tools/tests/dev-server.test.mjs",
+    "test:py": "venv/bin/pytest",
     "test:smoke": "npm test && venv/bin/pytest toppreise/tests/test_lifecycle.py",
     "fixtures:update": "npm --prefix toppreise run fixtures:update",
     "fixtures:check": "npm --prefix toppreise run fixtures:check"

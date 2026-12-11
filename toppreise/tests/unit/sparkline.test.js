@@ -290,6 +290,8 @@ describe('Interactive SVG Sparkline Component', () => {
   it('copyKeepaChartToClipboard falls back to URL copy when imgEl has 0x0 natural size', async () => {
     const { copyKeepaChartToClipboard } = await import('../../src/ui/sparkline.js');
     const prevNav = globalThis.navigator;
+    const origDebug = console.debug;
+    console.debug = () => {};
     let copiedText = '';
     Object.defineProperty(globalThis, 'navigator', {
       configurable: true,
@@ -300,6 +302,7 @@ describe('Interactive SVG Sparkline Component', () => {
       assert.equal(ok, true);
       assert.equal(copiedText, 'https://graph.keepa.com/x.png');
     } finally {
+      console.debug = origDebug;
       if (prevNav === undefined) delete globalThis.navigator;
       else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
     }
