@@ -49,13 +49,158 @@ const LINK_SELECTORS = [
 ];
 
 const IMG_SELECTORS = [
+  '#gallery img.rsImg',
+  '.royalSlider img.rsImg',
+  '.product-image img.Plugin_Image',
+  '.product-image img:not(.overlay)',
   '.product-image img',
+  '.productImage img:not(.overlay)',
   '.productImage img',
+  '.image_container img:not(.overlay)',
   '.image_container img',
+  '.image img:not(.overlay)',
   '.image img',
+  'img.Plugin_Image',
+  '.Plugin_Product img:not(.overlay)',
   '.Plugin_Product img',
   'img',
 ];
+
+const DETAIL_IMG_SELECTORS = [
+  '#gallery img.rsImg',
+  '.royalSlider img.rsImg',
+  '.Plugin_ProductDetailsInfo img.rsImg',
+  '.Plugin_ProductDetailsInfo .f_imageContainer img:not(.overlay)',
+  '.Plugin_ProductDetailsInfo img.Plugin_Image',
+];
+
+const PLACEHOLDER_IMG_RE = /(?:^\s*(?:data|blob):|\/img\/0(?:\/|$|\?)|\/prod_badges\/)/i;
+
+export function isPlaceholderImageUrl(raw) {
+  if (!raw || typeof raw !== 'string') return true;
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  return PLACEHOLDER_IMG_RE.test(trimmed);
+}
+
+export function parseBestSrcsetUrl(srcset) {
+  if (!srcset || typeof srcset !== 'string') return '';
+  let bestUrl = '';
+  let bestScore = -1;
+  for (const rawEntry of srcset.split(',')) {
+    const entry = rawEntry.trim();
+    if (!entry) continue;
+    const parts = entry.split(/\s+/);
+    const url = parts[0];
+    if (!url || isPlaceholderImageUrl(url)) continue;
+    const desc = parts[1] || '';
+    let score = 1;
+    if (/^\d+(?:\.\d+)?x$/i.test(desc)) score = parseFloat(desc) * 1000;
+    else if (/^\d+w$/i.test(desc)) score = parseInt(desc, 10);
+    if (score > bestScore) {
+      bestScore = score;
+      bestUrl = url;
+    }
+  }
+  return bestUrl;
+}
+
+function isOverlayImg(imgEl) {
+  if (!imgEl) return false;
+  if (imgEl.classList?.contains?.('overlay')) return true;
+  const cls = imgEl.getAttribute?.('class');
+  return typeof cls === 'string' && /\boverlay\b/.test(cls);
+}
+
+function extractUrlFromImgEl(imgEl) {
+  if (!imgEl || isOverlayImg(imgEl)) return '';
+  const attr = name => imgEl.getAttribute?.(name) || '';
+  const candidates = [
+    attr('data-rsbigimg') || attr('data-rsBigImg'),
+    parseBestSrcsetUrl(attr('data-srcset')),
+    parseBestSrcsetUrl(attr('srcset') || imgEl.srcset || ''),
+    attr('data-src'),
+    attr('data-original'),
+    imgEl.currentSrc || '',
+    attr('src') || imgEl.src || '',
+  ];
+  for (const raw of candidates) {
+    if (!raw || isPlaceholderImageUrl(raw)) continue;
+    const resolved = resolveHttpUrl(raw);
+    if (resolved && !isPlaceholderImageUrl(resolved)) return resolved;
+  }
+  return '';
+}
+
+function queryMatches(root, sel) {
+  if (!root) return [];
+  if (typeof root.querySelectorAll === 'function') {
+    try {
+      const list = Array.from(root.querySelectorAll(sel) || []);
+      if (list.length) return list;
+    } catch { /* ignore unsupported selector on stub */ }
+  }
+  if (typeof root.querySelector === 'function') {
+    try {
+      const one = root.querySelector(sel);
+      if (one) return [one];
+    } catch { /* ignore */ }
+  }
+  return [];
+}
+
+function extractImageUrlFromRoot(root, selectors = IMG_SELECTORS) {
+  if (!root) return '';
+  const seen = new Set();
+  for (const sel of selectors) {
+    for (const imgEl of queryMatches(root, sel)) {
+      if (!imgEl || seen.has(imgEl)) continue;
+      seen.add(imgEl);
+      const found = extractUrlFromImgEl(imgEl);
+      if (found) return found;
+    }
+  }
+  return '';
+}
+
+function extractJsonLdImage(json) {
+  const roots = Array.isArray(json) ? json : [json];
+  for (const root of roots) {
+    const items = Array.isArray(root?.['@graph']) ? root['@graph'] : [root];
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
+      if (!types.includes('Product')) continue;
+      const rawImgs = Array.isArray(item.image) ? item.image : (item.image ? [item.image] : []);
+      for (const entry of rawImgs) {
+        const rawUrl = typeof entry === 'string' ? entry : (entry?.url || '');
+        if (!rawUrl || isPlaceholderImageUrl(rawUrl)) continue;
+        const resolved = resolveHttpUrl(rawUrl);
+        if (resolved && !isPlaceholderImageUrl(resolved)) return resolved;
+      }
+    }
+  }
+  return '';
+}
+
+export function extractDetailImageUrl(doc = (typeof document !== 'undefined' ? document : null)) {
+  if (!doc) return '';
+  const galleryUrl = extractImageUrlFromRoot(doc, DETAIL_IMG_SELECTORS);
+  if (galleryUrl) return galleryUrl;
+  const metaEl = doc.querySelector?.('meta[property="og:image"], meta[name="twitter:image"]');
+  const metaRaw = metaEl?.getAttribute?.('content') || metaEl?.content || '';
+  if (metaRaw && !isPlaceholderImageUrl(metaRaw)) {
+    const resolved = resolveHttpUrl(metaRaw);
+    if (resolved && !isPlaceholderImageUrl(resolved)) return resolved;
+  }
+  for (const s of queryMatches(doc, 'script[type="application/ld+json"]')) {
+    try {
+      const ldImg = extractJsonLdImage(JSON.parse(s.textContent));
+      if (ldImg) return ldImg;
+    } catch { /* ignore malformed JSON-LD */ }
+  }
+  return '';
+}
 
 export function queryFirst(root, selectors) {
   if (!root?.querySelector) return null;
@@ -73,13 +218,25 @@ export function findCardTitleElement(card) {
 }
 
 // Titel + Produktlink aus der Karte oder Produktseite ziehen (tolerant, Layout-wechsel-sicher).
-export function extractShareData(card) {
+export function extractShareData(card, { freshImage = false } = {}) {
   if (!card?.querySelector) return { title: '', url: '', imageUrl: '' };
   const isMemoizableCard = Boolean(
     card.classList?.contains?.('Plugin_Product') ||
     card.classList?.contains?.('mixedBrowsingListProduct')
   );
-  if (isMemoizableCard && card._tpShareData) return card._tpShareData;
+  if (isMemoizableCard && card._tpShareData) {
+    const cachedImg = card._tpShareData.imageUrl;
+    if (!freshImage && cachedImg && !isPlaceholderImageUrl(cachedImg)) {
+      return card._tpShareData;
+    }
+    const imageUrl = extractImageUrlFromRoot(card);
+    if (imageUrl && imageUrl !== cachedImg) {
+      card._tpShareData = { ...card._tpShareData, imageUrl };
+    } else if (!imageUrl && isPlaceholderImageUrl(cachedImg)) {
+      card._tpShareData = { ...card._tpShareData, imageUrl: '' };
+    }
+    return card._tpShareData;
+  }
   const titleEl = findCardTitleElement(card);
   // Review-Button / Badges (Schritt 9) hängen im Titel-Element: für Titelzwecke ausblenden,
   // sonst fressen sie sich bei jedem Re-Render in Titel, Query und Share-Text.
@@ -105,17 +262,7 @@ export function extractShareData(card) {
   if (url) {
     url = resolveHttpUrl(url);
   }
-  const imgEl = queryFirst(card, IMG_SELECTORS);
-  const candidates = [
-    imgEl?.currentSrc,
-    imgEl?.src,
-    imgEl?.getAttribute?.('data-src'),
-    imgEl?.getAttribute?.('data-original'),
-  ];
-  let imageUrl = candidates.find(u => u && !/^\s*data:/i.test(u)) || '';
-  if (imageUrl) {
-    imageUrl = resolveHttpUrl(imageUrl);
-  }
+  const imageUrl = extractImageUrlFromRoot(card);
   if (url && !isToppreiseProductUrl(url)) url = '';
   const res = { title, url, imageUrl };
   if (isMemoizableCard) card._tpShareData = res;

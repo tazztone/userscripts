@@ -10,6 +10,10 @@ import {
   isForumThreadError,
   discordForumFlagKey,
   fetchImageBlob,
+  fetchCachedImageBlob,
+  clearImageBlobCache,
+  evictCachedImageBlob,
+  productImageFilename,
 } from '../../src/features/share-discord.js';
 import {
   commentOverflows,
@@ -934,6 +938,46 @@ describe('postDealImageToDiscord', () => {
     assert.ok(seen.data.get('files[2]') instanceof Blob);
     assert.equal(seen.data.get('file'), null);
   });
+
+  it('uses MIME-accurate product filename and uploads product image even without a price chart', async () => {
+    let seen = null;
+    globalThis.GM_xmlhttpRequest = opts => {
+      seen = opts;
+      opts.onload({ status: 200 });
+    };
+    const jpgBlob = new Blob(['jpeg-bytes'], { type: 'image/jpeg' });
+    assert.equal(productImageFilename(jpgBlob), 'produkt.jpg');
+    assert.equal(productImageFilename(new Blob(['w'], { type: 'image/webp' })), 'produkt.webp');
+
+    await postDealImageToDiscord(HOOK, 'hi', null, { productImageBlob: jpgBlob });
+    assert.deepEqual(JSON.parse(seen.data.get('payload_json')), {
+      content: 'hi',
+      allowed_mentions: { parse: [] }
+    });
+    const uploaded = seen.data.get('file');
+    assert.ok(uploaded instanceof Blob);
+    assert.equal(uploaded.name, 'produkt.jpg');
+
+    await postDealImageToDiscord(HOOK, 'hi', new Blob(['chart']), { productImageBlob: jpgBlob });
+    assert.deepEqual(JSON.parse(seen.data.get('payload_json')), {
+      content: 'hi',
+      allowed_mentions: { parse: [] },
+      embeds: [
+        { image: { url: 'attachment://produkt.jpg' } },
+        { image: { url: 'attachment://preisverlauf.png' } }
+      ]
+    });
+  });
+
+  it('strips placeholder productImageUrl from postDealToDiscord embeds', async () => {
+    let seen = null;
+    globalThis.GM_xmlhttpRequest = opts => {
+      seen = opts;
+      opts.onload({ status: 200 });
+    };
+    await postDealToDiscord(HOOK, 'hi', { productImageUrl: 'https://imgsrv.toppreise.ch/img/0/128' });
+    assert.deepEqual(JSON.parse(seen.data), { content: 'hi', allowed_mentions: { parse: [] } });
+  });
 });
 
 
@@ -1004,6 +1048,63 @@ describe('fetchImageBlob', () => {
     };
     const blob = await fetchImageBlob('https://graph.keepa.com/pricehistory.png?asin=B0TEST123&domain=de');
     assert.ok(blob instanceof Blob);
+  });
+
+  it('rejects SVG blobs and Toppreise /img/0/ placeholder URLs, sends Accept + Referer', async () => {
+    await assert.rejects(fetchImageBlob('https://imgsrv.toppreise.ch/img/0/128'), /Ungültige Bild-URL/);
+    let seenHeaders = null;
+    globalThis.GM_xmlhttpRequest = opts => {
+      seenHeaders = opts.headers;
+      opts.onload({ status: 200, response: new Blob(['<svg/>'], { type: 'image/svg+xml' }) });
+    };
+    await assert.rejects(fetchImageBlob('https://imgsrv.toppreise.ch/img/818061/160-abc'), /Ungültiges Bild/);
+    assert.ok(seenHeaders?.Accept?.includes('image/png'));
+    assert.equal(seenHeaders?.Referer, 'https://www.toppreise.ch/');
+  });
+
+  it('retries once on transient 503 or network error and resolves on retry', async () => {
+    let calls = 0;
+    globalThis.GM_xmlhttpRequest = opts => {
+      calls++;
+      if (calls === 1) opts.onload({ status: 503, response: null });
+      else opts.onload({ status: 200, response: new Blob(['ok'], { type: 'image/png' }) });
+    };
+    const blob = await fetchImageBlob('https://imgsrv.toppreise.ch/img/818061/160-retry', 5000, { retryDelayMs: 5 });
+    assert.ok(blob instanceof Blob);
+    assert.equal(calls, 2);
+  });
+
+  it('fetchCachedImageBlob caches hits, dedupes in-flight, bypasses on forceRefresh, and never caches errors', async () => {
+    clearImageBlobCache();
+    let calls = 0;
+    globalThis.GM_xmlhttpRequest = opts => {
+      calls++;
+      setTimeout(() => opts.onload({ status: 200, response: new Blob([`img-${calls}`], { type: 'image/jpeg' }) }), 10);
+    };
+    const url = 'https://imgsrv.toppreise.ch/img/818061/160-cache';
+    const [b1, b2] = await Promise.all([fetchCachedImageBlob(url), fetchCachedImageBlob(url)]);
+    assert.equal(calls, 1, 'concurrent callers share one download');
+    assert.equal(b1, b2);
+
+    const b3 = await fetchCachedImageBlob(url);
+    assert.equal(calls, 1, 'cached hit avoids network');
+    assert.equal(b3, b1);
+
+    const b4 = await fetchCachedImageBlob(url, { forceRefresh: true });
+    assert.equal(calls, 2, 'forceRefresh re-downloads');
+    assert.notEqual(b4, b1);
+
+    evictCachedImageBlob(url);
+    await fetchCachedImageBlob(url);
+    assert.equal(calls, 3, 'evicted URL re-downloads');
+
+    const failUrl = 'https://imgsrv.toppreise.ch/img/818061/160-fail';
+    globalThis.GM_xmlhttpRequest = opts => opts.onload({ status: 404, response: null });
+    await assert.rejects(fetchCachedImageBlob(failUrl), /Bild-Download 404/);
+    globalThis.GM_xmlhttpRequest = opts => opts.onload({ status: 200, response: new Blob(['recovered'], { type: 'image/png' }) });
+    const recovered = await fetchCachedImageBlob(failUrl);
+    assert.ok(recovered instanceof Blob, 'failures are never cached');
+    clearImageBlobCache();
   });
 });
 

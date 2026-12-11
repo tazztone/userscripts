@@ -535,6 +535,77 @@ describe('Verdict badges F-03 & F-04', () => {
       CONFIG.HEATMAP_ENABLED = prevHeat;
     }
   });
+
+  it('renderHeat scales verified badge fill, border, text color, and glow shadow with deal strength', async () => {
+    const { renderHeat } = await import('../../src/ui/badges/deal-badge.js');
+    const { CONFIG } = await import('../../src/state/config.js');
+    const prevHeat = CONFIG.HEATMAP_ENABLED;
+    const prevInt = CONFIG.HEATMAP_INTENSITY;
+    const createStyle = () => {
+      const props = {};
+      return {
+        props,
+        get background() { return props.background || ''; },
+        setProperty(k, v) { props[k] = v; },
+        removeProperty(k) { delete props[k]; }
+      };
+    };
+    const createMockCardWithBadge = () => {
+      const classes = new Set();
+      const badge = { style: createStyle() };
+      return {
+        badge,
+        card: {
+          dataset: {},
+          style: createStyle(),
+          classList: {
+            add: c => classes.add(c),
+            remove: (...cs) => cs.forEach(c => classes.delete(c)),
+            toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (force ? classes.add(c) : classes.delete(c))),
+            contains: c => classes.has(c)
+          },
+          querySelector: sel => (sel.includes('badge-dif') ? badge : null)
+        }
+      };
+    };
+
+    try {
+      CONFIG.HEATMAP_ENABLED = true;
+      CONFIG.HEATMAP_INTENSITY = 1.0;
+      const verifiedStats = { tiefstpreis: 100, medianPrice: 200 };
+      const low = createMockCardWithBadge();
+      const high = createMockCardWithBadge();
+
+      renderHeat({
+        card: low.card, pid: 'low-1', stats: verifiedStats,
+        heatInfo: { pct: 1, kind: 'blend' }, effectiveDiff: -1, dealData: { weightedDiff: 1 }
+      });
+      renderHeat({
+        card: high.card, pid: 'high-100', stats: verifiedStats,
+        heatInfo: { pct: 100, kind: 'blend' }, effectiveDiff: -100, dealData: { weightedDiff: 100 }
+      });
+
+      assert.notEqual(low.badge.style.props['box-shadow'], high.badge.style.props['box-shadow']);
+      assert.ok(!low.badge.style.props['box-shadow'].includes(', 0 0 '));
+      assert.ok(high.badge.style.props['box-shadow'].includes(', 0 0 16px rgba('));
+      assert.equal(high.badge.style.props.color, '#ffffff');
+      assert.notEqual(low.badge.style.props.color, '#ffffff');
+
+      // Disabling heatmap strips all four inline properties cleanly
+      CONFIG.HEATMAP_ENABLED = false;
+      renderHeat({
+        card: high.card, pid: 'high-100', stats: verifiedStats,
+        heatInfo: { pct: 100, kind: 'blend' }, effectiveDiff: -100, dealData: { weightedDiff: 100 }
+      });
+      assert.equal(high.badge.style.props.background, undefined);
+      assert.equal(high.badge.style.props['border-color'], undefined);
+      assert.equal(high.badge.style.props.color, undefined);
+      assert.equal(high.badge.style.props['box-shadow'], undefined);
+    } finally {
+      CONFIG.HEATMAP_ENABLED = prevHeat;
+      CONFIG.HEATMAP_INTENSITY = prevInt;
+    }
+  });
 });
 
 describe('renderShareButton UX and positioning', () => {

@@ -15,7 +15,7 @@ import { fetchProductInfoDetailed, extractDealer } from '../page/product-offers.
 import { getCachedDealer, setCachedDealer, getCachedPriceStats, getSharedDeal, setSharedDeal, fullSeries } from '../scanner/cache.js';
 import { priceToCents } from '../domain/price.js';
 import { formatDealMessage, forumRecipeFor, resolveShareFields } from './discord-recipe.js';
-import { withLivePrice, renderSparklinePng, fetchImageBlob, buildThreadName, isDiscordWebhookUrl } from './share-discord.js';
+import { withLivePrice, renderSparklinePng, fetchCachedImageBlob, buildThreadName, isDiscordWebhookUrl } from './share-discord.js';
 import { sendDealToChannel } from '../ui/badges/card-share.js';
 import { formatSearchQuery, buildTavilyQuery } from './tavily-search.js';
 import { fetchOpenRouterWebSearch, getCachedConfiguredAiSummary } from './openrouter-search.js';
@@ -366,7 +366,7 @@ export async function runBatchDiscordShare(items, channel, { onProgress, signal 
       const chartSeries = rawSeries ? withLivePrice(rawSeries, it.cardPrice) : null;
       const [png, productBlob] = await Promise.all([
         chartSeries ? renderSparklinePng(chartSeries, 360, 100, it.title).catch(() => null) : null,
-        it.imageUrl ? fetchImageBlob(it.imageUrl).catch(() => null) : null
+        it.imageUrl ? fetchCachedImageBlob(it.imageUrl).catch(() => null) : null
       ]);
       const productOpt = {
         ...(productBlob ? { productImageBlob: productBlob } : null),

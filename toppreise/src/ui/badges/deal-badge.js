@@ -147,26 +147,30 @@ export function renderHeat(ctx) {
   if (isHeatEnabled && effectiveDiff !== null && !isNaN(effectiveDiff)) {
     const heatKey = `${effectiveDiff}_${heatIntensity.toFixed(2)}`;
     if (card.dataset.tpAppliedHeat !== heatKey) {
-      card.dataset.tpAppliedHeat = heatKey;
       const heat = getInsetHeatStyle(heatInfo.pct, heatIntensity);
-      card.classList.toggle('tp-heat-blend', true);
-      card.style.setProperty('--tp-heat-glow', heat.glow);
-      card.style.setProperty('--tp-heat-color', heat.color);
-      card.style.setProperty('box-shadow', heat.glow, 'important');
+      if (heat) {
+        card.dataset.tpAppliedHeat = heatKey;
+        card.classList.toggle('tp-heat-blend', true);
+        card.style.setProperty('--tp-heat-glow', heat.glow);
+        card.style.setProperty('--tp-heat-color', heat.color);
+        card.style.setProperty('box-shadow', heat.glow, 'important');
+      }
     }
-    // Badge follows the card heat: same ramp, solid swatch. Synced on every
-    // render (not only on heatKey change) so re-rendered badge nodes can't
-    // desync from the card. Verified-only: unverified cards keep the striped
-    // `.tp-is-unverified` cue on the badge while the card body still glows.
+    // Badge follows the card heat with deal-strength scaled fill, border, text,
+    // and glow shadow. Synced on every render (not only on heatKey change) so
+    // re-rendered badge nodes can't desync from the card. Verified-only:
+    // unverified cards keep the striped `.tp-is-unverified` cue on the badge
+    // while the card body still glows.
     const heatBadgeEl = card.querySelector('.badge-dif, [class*="badge-dif"]');
-    if (heatBadgeEl && hasUsablePriceStats(stats)) {
-      const badgeHeat = getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY);
+    const badgeHeat = (heatBadgeEl && hasUsablePriceStats(stats))
+      ? getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY)
+      : null;
+    if (heatBadgeEl && badgeHeat) {
       heatBadgeEl.style.setProperty('background', badgeHeat.background, 'important');
       heatBadgeEl.style.setProperty('border-color', badgeHeat.border, 'important');
-      heatBadgeEl.style.setProperty('color', '#ffffff', 'important');
-      heatBadgeEl.style.setProperty('box-shadow', '0 2px 10px rgba(0,0,0,0.45)', 'important');
-    }
-    else if (heatBadgeEl) {
+      heatBadgeEl.style.setProperty('color', badgeHeat.color, 'important');
+      heatBadgeEl.style.setProperty('box-shadow', badgeHeat.shadow, 'important');
+    } else if (heatBadgeEl) {
       heatBadgeEl.style.removeProperty('background');
       heatBadgeEl.style.removeProperty('border-color');
       heatBadgeEl.style.removeProperty('color');

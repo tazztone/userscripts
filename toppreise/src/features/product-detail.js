@@ -17,7 +17,7 @@ import { formatSearchQuery, formatReviewTooltip } from './tavily-search.js';
 import { openAiPopover } from '../ui/badges/card-ai-popover.js';
 import { openAiLauncherPopover } from '../ui/ai-launcher-popover.js';
 import { openSparklinePopout, renderSparkline } from '../ui/sparkline.js';
-import { extractShareData, parseProductOffers, pickCheapestOffer, jsonLdOfferTotal, isAllowedAmazonUrl, parseAmazonAsin } from '../page/product-offers.js';
+import { extractShareData, extractDetailImageUrl, parseProductOffers, pickCheapestOffer, jsonLdOfferTotal, isAllowedAmazonUrl, parseAmazonAsin } from '../page/product-offers.js';
 import { triggerDiscordShare } from '../ui/badges/card-share.js';
 import { getSharedDeal, fullSeries, isPriceCacheHydrated, ensurePriceCacheHydrated, setCachedDealer, setCachedAsin } from '../scanner/cache.js';
 import { isIdbAvailable } from '../state/idb.js';
@@ -489,7 +489,7 @@ export async function processProductDetailPage(domLock = fn => fn(), retryDepth 
   const shareData = extractShareData(shareScope);
   const title = shareData.title || primaryHeading.textContent?.trim() || '';
   const url = shareData.url || (typeof location !== 'undefined' ? location.href : '');
-  const imageUrl = shareData.imageUrl || '';
+  const imageUrl = extractDetailImageUrl(document) || shareData.imageUrl || '';
 
   // Render Web Search / AI Review next to each H1 title
   domLock(() => {

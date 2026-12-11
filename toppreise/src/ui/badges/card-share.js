@@ -23,7 +23,8 @@ import {
   isForumThreadError,
   isAttachmentRejection,
   discordForumFlagKey,
-  fetchImageBlob
+  fetchCachedImageBlob,
+  evictCachedImageBlob
 } from '../../features/share-discord.js';
 import {
   commentOverflows,
@@ -43,6 +44,8 @@ function buildCommentOverflowState(fields, commentText, recipe) {
 }
 import {
   extractShareData,
+  extractDetailImageUrl,
+  isPlaceholderImageUrl,
   extractDealer,
   extractDealerUrl,
   fetchProductInfoDetailed,
@@ -65,9 +68,15 @@ export async function sendDealToChannel(channel, payload, stillFresh) {
   const postText = withThread => postDealToDiscord(hook, withThread ? forumContent : content, { ...(withThread ? { threadName } : null), ...(productOpt || {}) });
   const postImage = withThread => postDealImageToDiscord(hook, withThread ? forumContent : content, png, { ...(withThread ? { threadName } : null), ...(productOpt || {}) });
 
+  const hasAttachment = Boolean(
+    png instanceof Blob
+    || productOpt?.productImageBlob instanceof Blob
+    || productOpt?.keepaImageBlob instanceof Blob
+  );
+
   const tryRound = async withThread => {
     if (!stillFresh()) throw Object.assign(new Error('stale-before-post'), { stale: true });
-    if (png) {
+    if (hasAttachment) {
       try {
         return await postImage(withThread);
       } catch (imgErr) {
@@ -173,10 +182,16 @@ export async function triggerDiscordShare({
   let readyPayload = null;
   let userComment = '';
 
-  const shareData = extractShareData(card || document.body);
+  const shareScope = card
+    || (isDetailPage ? document.querySelector?.('.Plugin_ProductDetailsInfo') : null)
+    || document.body;
+  const shareData = extractShareData(shareScope, { freshImage: true });
   const title = overrideTitle || shareData.title || '';
   const url = overrideUrl || shareData.url || (typeof location !== 'undefined' ? location.href : '');
-  const imageUrl = overrideImageUrl || shareData.imageUrl || '';
+  const cleanOverrideImg = (overrideImageUrl && !isPlaceholderImageUrl(overrideImageUrl)) ? overrideImageUrl : '';
+  const imageUrl = cleanOverrideImg
+    || (isDetailPage ? extractDetailImageUrl(document) : shareData.imageUrl)
+    || '';
   const priceText = cardPrice > 0 ? `CHF ${cardPrice.toFixed(2)}` : '';
   const useShipping = snap.basis ? snap.basis === 'shipping' : isShippingPriceActive(card);
   let dealer = overrideDealer || extractDealer(card || document.body, useShipping);
@@ -302,8 +317,12 @@ export async function triggerDiscordShare({
   // Background asset preparation runs in parallel with preview display
   (async () => {
     try {
-      const productDl = imageUrl ? fetchImageBlob(imageUrl).catch(() => null) : null;
-      let aiPromise = null;
+      const productDl = imageUrl ? fetchCachedImageBlob(imageUrl).catch(() => null) : Promise.resolve(null);
+
+      const series = fullSeries(stats) || stats?.timeSeries || [];
+      const pngPromise = renderSparklinePng(withLivePrice(series, cardPrice), 360, 100, title).catch(() => null);
+
+      let aiPromise = Promise.resolve('');
       if (isConfiguredAiActive(CONFIG) && String(CONFIG.DISCORD_LAYOUT || '').includes('{ai}')) {
         const cached = getCachedConfiguredAiSummary(title, CONFIG.REVIEW_SEARCH_KEYWORD, priceText);
         if (cached?.answer) {
@@ -314,12 +333,15 @@ export async function triggerDiscordShare({
             .catch(() => '');
         }
       }
-      if ((!dealer || !dealerUrl || !offers) && url) {
-        const res = await fetchProductInfoDetailed(url, undefined, useShipping).catch(() => null);
+
+      const dealerPromise = ((!dealer || !dealerUrl || !offers) && url)
+        ? fetchProductInfoDetailed(url, undefined, useShipping).catch(() => null)
+        : Promise.resolve(null);
+
+      const keepaPromise = dealerPromise.then(async res => {
+        if (cancelled) return null;
         const info = res?.info;
         const altInfo = res?.altInfo;
-        if (cancelled) return;
-        if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
         if (altInfo?.dealer) {
           const altShipping = !useShipping;
           const altKey = `${snap.pid}:${altShipping ? 's' : 'p'}`;
@@ -338,27 +360,23 @@ export async function triggerDiscordShare({
             setCachedDealer(snap.pid, useShipping, info.dealer, info.dealerUrl || '', undefined, loadedOffers, totalOffers);
           }
         }
-      }
-      const isAmazon = ((dealer && /amazon/i.test(dealer)) || (dealerUrl && /amazon\./i.test(dealerUrl))) && CONFIG.KEEPA_CHART_ENABLED !== false;
-      let keepaDl = null;
-      if (isAmazon) {
-        keepaDl = (async () => {
-          const asin = await resolveAmazonAsin(dealerUrl, snap.pid).catch(() => null);
-          if (!asin) return null;
-          const keepaUrl = buildKeepaUrl(asin);
-          return keepaUrl ? fetchImageBlob(keepaUrl).catch(() => null) : null;
-        })();
-      }
-      const series = fullSeries(stats) || stats?.timeSeries || [];
-      const png = await renderSparklinePng(withLivePrice(series, cardPrice), 360, 100, title).catch(() => null);
+        const isAmazon = ((dealer && /amazon/i.test(dealer)) || (dealerUrl && /amazon\./i.test(dealerUrl))) && CONFIG.KEEPA_CHART_ENABLED !== false;
+        if (!isAmazon) return null;
+        const asin = await resolveAmazonAsin(dealerUrl, snap.pid).catch(() => null);
+        if (!asin || cancelled) return null;
+        const keepaUrl = buildKeepaUrl(asin);
+        return keepaUrl ? fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+      });
+
+      const [png, productBlob, keepaBlob, aiText] = await Promise.all([
+        pngPromise,
+        productDl,
+        keepaPromise,
+        aiPromise
+      ]);
       if (cancelled) return;
       if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
-      const keepaBlob = keepaDl ? await keepaDl : null;
-      if (cancelled) return;
-      if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
-      const aiText = aiPromise ? (await aiPromise) : '';
-      if (cancelled) return;
-      if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
+
       currentFields = {
         ...currentFields,
         dealer, dealerUrl, offerCount: offers,
@@ -372,9 +390,7 @@ export async function triggerDiscordShare({
       const content = formatDealMessage(previewFields, CONFIG.DISCORD_LAYOUT);
       const forumContent = CONFIG.DISCORD_FORUM_TITLE ? content : formatDealMessage({ ...previewFields, forceLink: true }, forumRecipeFor(CONFIG.DISCORD_LAYOUT));
       const threadName = buildThreadName(title);
-      const productBlob = (png && productDl) ? await productDl : null;
-      if (cancelled) return;
-      if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
+
       const productOpt = {
         ...(productBlob ? { productImageBlob: productBlob } : null),
         ...(imageUrl ? { productImageUrl: imageUrl } : null),
@@ -389,11 +405,41 @@ export async function triggerDiscordShare({
         keepaBlob,
         productOpt
       };
+
+      const onRetryProductImage = imageUrl
+        ? async () => {
+            if (cancelled) return null;
+            const retryBlob = await fetchCachedImageBlob(imageUrl, { forceRefresh: true }).catch(() => null);
+            if (cancelled || !(retryBlob instanceof Blob)) return null;
+            if (readyPayload) {
+              readyPayload.productBlob = retryBlob;
+              readyPayload.productOpt = {
+                ...readyPayload.productOpt,
+                productImageBlob: retryBlob
+              };
+            }
+            return retryBlob;
+          }
+        : null;
+
+      const onProductImageDecodeError = () => {
+        if (imageUrl) evictCachedImageBlob(imageUrl);
+        if (!readyPayload) return;
+        readyPayload.productBlob = null;
+        if (readyPayload.productOpt) {
+          const { productImageBlob: _drop, ...rest } = readyPayload.productOpt;
+          readyPayload.productOpt = rest;
+        }
+      };
+
       preview?.updateContent({
         formattedContent: content,
         chartBlob: png,
         productBlob,
-        keepaBlob
+        keepaBlob,
+        productImageFailed: Boolean(imageUrl && !productBlob),
+        onRetryProductImage,
+        onProductImageDecodeError
       });
     } catch (err) {
       if (!cancelled) preview?.setError('Vorbereitung fehlgeschlagen');

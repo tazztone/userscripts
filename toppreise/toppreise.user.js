@@ -4508,6 +4508,26 @@ const SHADOW_SECTION_STYLES = `
     object-fit: contain;
     background: #fff;
   }
+  .tp-share-img-retry-chip {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px dashed var(--tp-line-soft);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 12px;
+  }
+  .tp-share-img-retry-label {
+    color: var(--tp-warn-txt, #f59e0b);
+    font-weight: 500;
+  }
+  .tp-share-img-retry-btn {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
   .tp-share-preview-footer {
     display: flex;
     justify-content: space-between;
@@ -10507,25 +10527,33 @@ const SHADOW_MODAL_STYLES = `
     return diff === null ? null : (diff === 0 ? 0 : -diff);
   }
 
-  // Deal-Intensität ramp: warm amber (-1% entry discount) -> coral/vermilion
-  // (-40% mid discount) -> deep ruby/red (-100% max savings).
+  // Card Deal-Intensität ramp: warm amber (-1%) -> coral/vermilion (-40%) -> blazing ruby (-100%).
   // Markups and 0% deals return null (transparent / no heat effect).
   const HEAT_STOPS = [
-    { t: 0.00, acc: [180, 83, 9],  border: [245, 158, 11, 0.75] }, // Warm Amber (-1%)
-    { t: 0.40, acc: [200, 50, 15], border: [234, 88, 12, 0.85] },  // Coral / Vermilion (-40%)
-    { t: 1.00, acc: [215, 25, 55], border: [244, 63, 94, 0.95] }   // Blazing Ruby/Red (-100%)
+    { t: 0.00, acc: [180, 83, 9],  border: [245, 158, 11] }, // Warm Amber (-1%)
+    { t: 0.40, acc: [200, 50, 15], border: [234, 88, 12] },  // Coral / Vermilion (-40%)
+    { t: 1.00, acc: [215, 25, 55], border: [244, 63, 94] }   // Blazing Ruby/Red (-100%)
   ];
 
-  function heatRamp(t) {
+  // Badge Deal-Intensität ramp: muted neutral slate at 0%/1% (ordinary look,
+  // readable in both dark and light themes) linearly ramping through warm amber
+  // and coral/vermilion to blazing ruby at 100%.
+  const BADGE_HEAT_STOPS = [
+    { t: 0.00, acc: [64, 72, 84],  border: [148, 163, 184] }, // Muted Neutral Slate
+    { t: 0.25, acc: [176, 92, 24], border: [245, 158, 11] },  // Warm Amber (-25%)
+    { t: 0.55, acc: [206, 52, 20], border: [249, 115, 22] },  // Coral / Vermilion (-55%)
+    { t: 1.00, acc: [225, 22, 58], border: [251, 113, 133] }  // Blazing Ruby/Red (-100%)
+  ];
+
+  function sampleHeatStops(stops, t) {
     const clampedT = Math.max(0, Math.min(1, t));
-    let i = HEAT_STOPS.findIndex((s, idx) => idx < HEAT_STOPS.length - 1 && clampedT >= s.t && clampedT <= HEAT_STOPS[idx + 1].t);
-    if (i < 0) i = HEAT_STOPS.length - 2;
-    const s0 = HEAT_STOPS[i], s1 = HEAT_STOPS[i + 1], factor = (clampedT - s0.t) / (s1.t - s0.t || 1);
+    let i = stops.findIndex((s, idx) => idx < stops.length - 1 && clampedT >= s.t && clampedT <= stops[idx + 1].t);
+    if (i < 0) i = stops.length - 2;
+    const s0 = stops[i], s1 = stops[i + 1], factor = (clampedT - s0.t) / (s1.t - s0.t || 1);
     const lerp = (a, b) => Math.round(a + (b - a) * factor);
     return {
       acc: [lerp(s0.acc[0], s1.acc[0]), lerp(s0.acc[1], s1.acc[1]), lerp(s0.acc[2], s1.acc[2])],
-      borderRgb: [lerp(s0.border[0], s1.border[0]), lerp(s0.border[1], s1.border[1]), lerp(s0.border[2], s1.border[2])],
-      borderAlpha: (s0.border[3] + (s1.border[3] - s0.border[3]) * factor)
+      borderRgb: [lerp(s0.border[0], s1.border[0]), lerp(s0.border[1], s1.border[1]), lerp(s0.border[2], s1.border[2])]
     };
   }
 
@@ -10536,43 +10564,61 @@ const SHADOW_MODAL_STYLES = `
     return Math.max(0, Math.min(1, -Math.min(0, Math.max(-100, diff)) / 100));
   }
 
-  const heatColor = (diff, intensity) => {
+  const heatColor = (diff, intensity, stops = HEAT_STOPS) => {
     const t = heatT(diff);
     if (t === null) return null;
-    return { t, ...heatRamp(t), safeInt: clampIntensity01(intensity) };
+    return { t, ...sampleHeatStops(stops, t), safeInt: clampIntensity01(intensity) };
   };
 
-  // Regular (verified blend) signal: prominent INSET wash, no background fill,
-  // no border. Inset (never outer): an outer box-shadow paints past the border
-  // box and bleeds onto neighboring cards — inset clips at the card's own edge
-  // by construction, no per-layout tuning.
+  // Regular (verified blend) signal: strictly inset multi-layer glow (crisp inner
+  // rim + expanding soft wash), no background fill, no CSS border. Inset clips at
+  // the card's own edge by construction so strong deals never bleed onto neighbors.
+  // All channels scale strictly linearly from t = 0 (ordinary) to t = 1 (100% pop).
   // Non-discounts (dropPct <= 0) return null (transparent / no heat).
   function getInsetHeatStyle(dropPct, intensity = 1.0) {
     const d = typeof dropPct === 'number' ? dropPct : parseFloat(dropPct);
     if (isNaN(d) || d <= 0) return null;
-    const c = heatColor(-Math.abs(d), intensity);
+    const c = heatColor(-Math.abs(d), intensity, HEAT_STOPS);
     if (!c) return null;
-    const { acc, safeInt, t } = c;
-    const alpha = (0.18 + 0.42 * t) * safeInt;
+    const { acc, borderRgb, safeInt, t } = c;
+    const rimWidth = (0.8 + 1.7 * t).toFixed(1);
+    const rimAlpha = (0.04 + 0.81 * t) * safeInt;
+    const washBlur = Math.round(6 + 32 * t);
+    const washSpread = Math.round(14 * t);
+    const washAlpha = (0.02 + 0.58 * t) * safeInt;
     return {
-      glow: `inset 0 0 30px 10px rgba(${acc.join(',')},${alpha.toFixed(2)})`,
+      glow: `inset 0 0 0 ${rimWidth}px rgba(${borderRgb.join(',')},${rimAlpha.toFixed(2)}), inset 0 0 ${washBlur}px ${washSpread}px rgba(${acc.join(',')},${washAlpha.toFixed(2)})`,
       color: `rgb(${acc.join(',')})`
     };
   }
 
-  // Badge reuses the card logic: solid swatch from the same ramp so the badge
-  // color always matches the card heat. Non-discounts (diffPercent >= 0)
-  // return null so badges remain transparent/colorless.
+  // Badge intensity scales strictly linearly with deal strength %: starts as a
+  // muted neutral-slate tint with restrained border/shadow at -1% (ordinary look)
+  // and ramps into vivid saturated ruby fill, bright border, crisp white text,
+  // and a radiant colored halo at -100%. Non-discounts (diffPercent >= 0) return null.
   function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 1.0) {
     const d = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
     if (isNaN(d) || d >= 0) return null;
-    const c = heatColor(d, intensity);
+    const c = heatColor(d, intensity, BADGE_HEAT_STOPS);
     if (!c) return null;
-    const { acc, borderRgb, borderAlpha, safeInt } = c;
-    const alpha = (provisional ? 0.55 : 0.95) * safeInt;
+    const { acc, borderRgb, safeInt, t } = c;
+    const bgAlpha = (0.80 + 0.18 * t) * (provisional ? 0.58 : 1) * safeInt;
+    const borderAlpha = (0.20 + 0.78 * t) * safeInt;
+    const textAlpha = 0.88 + 0.12 * t;
+    const dropY = (1 + 2 * t).toFixed(1);
+    const dropBlur = Math.round(3 + 9 * t);
+    const dropAlpha = (0.18 + 0.34 * t) * safeInt;
+    const glowBlur = Math.round(16 * t);
+    const glowAlpha = 0.58 * t * safeInt;
+    const baseShadow = `0 ${dropY}px ${dropBlur}px rgba(0,0,0,${dropAlpha.toFixed(2)})`;
+    const shadow = glowBlur > 0 && glowAlpha >= 0.02
+      ? `${baseShadow}, 0 0 ${glowBlur}px rgba(${borderRgb.join(',')},${glowAlpha.toFixed(2)})`
+      : baseShadow;
     return {
-      background: `rgba(${acc.join(',')},${alpha.toFixed(2)})`,
-      border: `rgba(${borderRgb.join(',')},${(borderAlpha * safeInt).toFixed(2)})`
+      background: `rgba(${acc.join(',')},${bgAlpha.toFixed(2)})`,
+      border: `rgba(${borderRgb.join(',')},${borderAlpha.toFixed(2)})`,
+      color: textAlpha >= 0.995 ? '#ffffff' : `rgba(255,255,255,${textAlpha.toFixed(2)})`,
+      shadow
     };
   }
 
@@ -10964,13 +11010,158 @@ const SHADOW_MODAL_STYLES = `
   ];
 
   const IMG_SELECTORS = [
+    '#gallery img.rsImg',
+    '.royalSlider img.rsImg',
+    '.product-image img.Plugin_Image',
+    '.product-image img:not(.overlay)',
     '.product-image img',
+    '.productImage img:not(.overlay)',
     '.productImage img',
+    '.image_container img:not(.overlay)',
     '.image_container img',
+    '.image img:not(.overlay)',
     '.image img',
+    'img.Plugin_Image',
+    '.Plugin_Product img:not(.overlay)',
     '.Plugin_Product img',
     'img',
   ];
+
+  const DETAIL_IMG_SELECTORS = [
+    '#gallery img.rsImg',
+    '.royalSlider img.rsImg',
+    '.Plugin_ProductDetailsInfo img.rsImg',
+    '.Plugin_ProductDetailsInfo .f_imageContainer img:not(.overlay)',
+    '.Plugin_ProductDetailsInfo img.Plugin_Image',
+  ];
+
+  const PLACEHOLDER_IMG_RE = /(?:^\s*(?:data|blob):|\/img\/0(?:\/|$|\?)|\/prod_badges\/)/i;
+
+  function isPlaceholderImageUrl(raw) {
+    if (!raw || typeof raw !== 'string') return true;
+    const trimmed = raw.trim();
+    if (!trimmed) return true;
+    return PLACEHOLDER_IMG_RE.test(trimmed);
+  }
+
+  function parseBestSrcsetUrl(srcset) {
+    if (!srcset || typeof srcset !== 'string') return '';
+    let bestUrl = '';
+    let bestScore = -1;
+    for (const rawEntry of srcset.split(',')) {
+      const entry = rawEntry.trim();
+      if (!entry) continue;
+      const parts = entry.split(/\s+/);
+      const url = parts[0];
+      if (!url || isPlaceholderImageUrl(url)) continue;
+      const desc = parts[1] || '';
+      let score = 1;
+      if (/^\d+(?:\.\d+)?x$/i.test(desc)) score = parseFloat(desc) * 1000;
+      else if (/^\d+w$/i.test(desc)) score = parseInt(desc, 10);
+      if (score > bestScore) {
+        bestScore = score;
+        bestUrl = url;
+      }
+    }
+    return bestUrl;
+  }
+
+  function isOverlayImg(imgEl) {
+    if (!imgEl) return false;
+    if (imgEl.classList?.contains?.('overlay')) return true;
+    const cls = imgEl.getAttribute?.('class');
+    return typeof cls === 'string' && /\boverlay\b/.test(cls);
+  }
+
+  function extractUrlFromImgEl(imgEl) {
+    if (!imgEl || isOverlayImg(imgEl)) return '';
+    const attr = name => imgEl.getAttribute?.(name) || '';
+    const candidates = [
+      attr('data-rsbigimg') || attr('data-rsBigImg'),
+      parseBestSrcsetUrl(attr('data-srcset')),
+      parseBestSrcsetUrl(attr('srcset') || imgEl.srcset || ''),
+      attr('data-src'),
+      attr('data-original'),
+      imgEl.currentSrc || '',
+      attr('src') || imgEl.src || '',
+    ];
+    for (const raw of candidates) {
+      if (!raw || isPlaceholderImageUrl(raw)) continue;
+      const resolved = resolveHttpUrl(raw);
+      if (resolved && !isPlaceholderImageUrl(resolved)) return resolved;
+    }
+    return '';
+  }
+
+  function queryMatches(root, sel) {
+    if (!root) return [];
+    if (typeof root.querySelectorAll === 'function') {
+      try {
+        const list = Array.from(root.querySelectorAll(sel) || []);
+        if (list.length) return list;
+      } catch { /* ignore unsupported selector on stub */ }
+    }
+    if (typeof root.querySelector === 'function') {
+      try {
+        const one = root.querySelector(sel);
+        if (one) return [one];
+      } catch { /* ignore */ }
+    }
+    return [];
+  }
+
+  function extractImageUrlFromRoot(root, selectors = IMG_SELECTORS) {
+    if (!root) return '';
+    const seen = new Set();
+    for (const sel of selectors) {
+      for (const imgEl of queryMatches(root, sel)) {
+        if (!imgEl || seen.has(imgEl)) continue;
+        seen.add(imgEl);
+        const found = extractUrlFromImgEl(imgEl);
+        if (found) return found;
+      }
+    }
+    return '';
+  }
+
+  function extractJsonLdImage(json) {
+    const roots = Array.isArray(json) ? json : [json];
+    for (const root of roots) {
+      const items = Array.isArray(root?.['@graph']) ? root['@graph'] : [root];
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
+        if (!types.includes('Product')) continue;
+        const rawImgs = Array.isArray(item.image) ? item.image : (item.image ? [item.image] : []);
+        for (const entry of rawImgs) {
+          const rawUrl = typeof entry === 'string' ? entry : (entry?.url || '');
+          if (!rawUrl || isPlaceholderImageUrl(rawUrl)) continue;
+          const resolved = resolveHttpUrl(rawUrl);
+          if (resolved && !isPlaceholderImageUrl(resolved)) return resolved;
+        }
+      }
+    }
+    return '';
+  }
+
+  function extractDetailImageUrl(doc = (typeof document !== 'undefined' ? document : null)) {
+    if (!doc) return '';
+    const galleryUrl = extractImageUrlFromRoot(doc, DETAIL_IMG_SELECTORS);
+    if (galleryUrl) return galleryUrl;
+    const metaEl = doc.querySelector?.('meta[property="og:image"], meta[name="twitter:image"]');
+    const metaRaw = metaEl?.getAttribute?.('content') || metaEl?.content || '';
+    if (metaRaw && !isPlaceholderImageUrl(metaRaw)) {
+      const resolved = resolveHttpUrl(metaRaw);
+      if (resolved && !isPlaceholderImageUrl(resolved)) return resolved;
+    }
+    for (const s of queryMatches(doc, 'script[type="application/ld+json"]')) {
+      try {
+        const ldImg = extractJsonLdImage(JSON.parse(s.textContent));
+        if (ldImg) return ldImg;
+      } catch { /* ignore malformed JSON-LD */ }
+    }
+    return '';
+  }
 
   function queryFirst(root, selectors) {
     if (!root?.querySelector) return null;
@@ -10988,13 +11179,25 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // Titel + Produktlink aus der Karte oder Produktseite ziehen (tolerant, Layout-wechsel-sicher).
-  function extractShareData(card) {
+  function extractShareData(card, { freshImage = false } = {}) {
     if (!card?.querySelector) return { title: '', url: '', imageUrl: '' };
     const isMemoizableCard = Boolean(
       card.classList?.contains?.('Plugin_Product') ||
       card.classList?.contains?.('mixedBrowsingListProduct')
     );
-    if (isMemoizableCard && card._tpShareData) return card._tpShareData;
+    if (isMemoizableCard && card._tpShareData) {
+      const cachedImg = card._tpShareData.imageUrl;
+      if (!freshImage && cachedImg && !isPlaceholderImageUrl(cachedImg)) {
+        return card._tpShareData;
+      }
+      const imageUrl = extractImageUrlFromRoot(card);
+      if (imageUrl && imageUrl !== cachedImg) {
+        card._tpShareData = { ...card._tpShareData, imageUrl };
+      } else if (!imageUrl && isPlaceholderImageUrl(cachedImg)) {
+        card._tpShareData = { ...card._tpShareData, imageUrl: '' };
+      }
+      return card._tpShareData;
+    }
     const titleEl = findCardTitleElement(card);
     // Review-Button / Badges (Schritt 9) hängen im Titel-Element: für Titelzwecke ausblenden,
     // sonst fressen sie sich bei jedem Re-Render in Titel, Query und Share-Text.
@@ -11020,17 +11223,7 @@ const SHADOW_MODAL_STYLES = `
     if (url) {
       url = resolveHttpUrl(url);
     }
-    const imgEl = queryFirst(card, IMG_SELECTORS);
-    const candidates = [
-      imgEl?.currentSrc,
-      imgEl?.src,
-      imgEl?.getAttribute?.('data-src'),
-      imgEl?.getAttribute?.('data-original'),
-    ];
-    let imageUrl = candidates.find(u => u && !/^\s*data:/i.test(u)) || '';
-    if (imageUrl) {
-      imageUrl = resolveHttpUrl(imageUrl);
-    }
+    const imageUrl = extractImageUrlFromRoot(card);
     if (url && !isToppreiseProductUrl(url)) url = '';
     const res = { title, url, imageUrl };
     if (isMemoizableCard) card._tpShareData = res;
@@ -14726,7 +14919,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function buildItemFromCard(card, cd, useShipping) {
-    const { title, url, imageUrl } = extractShareData(card);
+    const { title, url, imageUrl } = extractShareData(card, { freshImage: true });
     const priceText = cd.cardPrice > 0 ? `CHF ${cd.cardPrice.toFixed(2)}` : '';
     const cachedD = cd.pid ? getCachedDealer(cd.pid, useShipping) : null;
     const dealer = extractDealer(card, useShipping) || cachedD?.dealer || '';
@@ -15181,6 +15374,8 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
+
   const isDiscordWebhookUrl = url =>
     typeof url === 'string' &&
     /^https:\/\/(ptb\.|canary\.)?discord\.com\/api\/webhooks\/\d+\/[\w-]+(?:\?[^\s#]*)?$/.test(url.trim());
@@ -15236,12 +15431,30 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
+  const IMAGE_ACCEPT_HEADER = 'image/png,image/jpeg,image/webp,image/gif,*/*;q=0.5';
+  const IMAGE_MIME_EXT = {
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/png': 'png',
+  };
+
+  function productImageFilename(blob) {
+    const mime = String(blob?.type || '').toLowerCase().split(';')[0].trim();
+    return `produkt.${IMAGE_MIME_EXT[mime] || 'png'}`;
+  }
+
   const validateImageBlob = blob => {
     if (!blob?.size) throw new Error('Leeres Bild');
     if (blob.size > 8 * 1024 * 1024) throw new Error('Bild zu gross');
-    if (blob.type && !blob.type.startsWith('image/')) throw new Error('Ungültiges Bild');
+    if (blob.type && (!blob.type.startsWith('image/') || /^image\/svg/i.test(blob.type))) {
+      throw new Error('Ungültiges Bild');
+    }
     return blob;
   };
+
+  const isRetryableImageStatus = status => status === 429 || (status >= 500 && status < 600);
 
   // PNG als Attachment (multipart mit payload_json). Scheitert der Upload,
   // postet der Caller ohne Bild nach (Text-Sparkline trägt den Trend).
@@ -15249,40 +15462,130 @@ const SHADOW_MODAL_STYLES = `
   // Produkt-Bytes für den Upload holen (same-origin via GM-Transport, kein CORS-
   // Problem). URL-Embeds verlieren gegen Inline-Attachments in der Thread-
   // Vorschau — darum wird das Produkt als erste Attachment-Datei mitgeschickt.
-  function fetchImageBlob(imageUrl, timeoutMs = 10000) {
-    return new Promise((resolve, reject) => {
+  async function fetchImageBlob(imageUrl, timeoutMs = 10000, { maxRetries = 1, retryDelayMs = 300 } = {}) {
+    if (typeof imageUrl !== 'string' || !/^https?:\/\//i.test(imageUrl.trim())) {
+      throw new Error('Ungültige Bild-URL');
+    }
+    const url = imageUrl.trim();
+    if (isPlaceholderImageUrl(url)) {
+      throw new Error('Ungültige Bild-URL');
+    }
+    let isToppreiseHost = false;
+    try {
+      const h = new URL(url).hostname.toLowerCase();
+      const own = (typeof location !== 'undefined' && location.hostname ? location.hostname : 'www.toppreise.ch').toLowerCase();
+      isToppreiseHost = h === own || h === 'toppreise.ch' || h.endsWith('.toppreise.ch');
+      const isAllowedHost = isToppreiseHost || h === 'graph.keepa.com' || h.endsWith('.keepa.com');
+      if (!isAllowedHost) throw new Error('Ungültige Bild-URL');
+    } catch {
+      throw new Error('Ungültige Bild-URL');
+    }
+
+    const hasGm = typeof GM_xmlhttpRequest !== 'undefined';
+    const hasFetch = typeof fetch !== 'undefined';
+    if (!hasGm && !hasFetch) {
+      throw new Error('Kein HTTP-Transport verfügbar');
+    }
+
+    const startedAt = Date.now();
+    const attempts = Math.max(0, Number(maxRetries) || 0);
+    const gmHeaders = {
+      Accept: IMAGE_ACCEPT_HEADER,
+      ...(isToppreiseHost ? { Referer: 'https://www.toppreise.ch/' } : null),
+    };
+
+    for (let attempt = 0; attempt <= attempts; attempt++) {
+      const elapsed = Date.now() - startedAt;
+      const remainingMs = Math.max(1000, timeoutMs - elapsed);
+      const canRetry = attempt < attempts && elapsed < timeoutMs * 0.7;
+
       try {
-        if (typeof imageUrl !== 'string' || !/^https?:\/\//i.test(imageUrl.trim())) return reject(new Error('Ungültige Bild-URL'));
-        try {
-          const h = new URL(imageUrl.trim()).hostname.toLowerCase();
-          const own = (typeof location !== 'undefined' && location.hostname ? location.hostname : 'www.toppreise.ch').toLowerCase();
-          const isAllowedHost = h === own || h === 'toppreise.ch' || h.endsWith('.toppreise.ch') || h === 'graph.keepa.com' || h.endsWith('.keepa.com');
-          if (!isAllowedHost) return reject(new Error('Ungültige Bild-URL'));
-        } catch { return reject(new Error('Ungültige Bild-URL')); }
-        const url = imageUrl.trim();
-        if (typeof GM_xmlhttpRequest !== 'undefined') {
-          gmRequestWithTimeout({ method: 'GET', url, responseType: 'blob' }, { timeoutMs, source: 'discord', label: 'image' })
-            .then(res => {
-              if (res.status >= 200 && res.status < 300 && res?.response) {
-                const blob = res.response instanceof Blob ? res.response : new Blob([res.response]);
-                resolve(validateImageBlob(blob));
-              } else {
-                reject(new Error(`Bild-Download ${res.status}`));
-              }
-            })
-            .catch(err => reject(err?.message?.includes('Bild') ? err : new Error(err?.timeout ? 'Timeout' : 'Netzwerkfehler')));
-        } else if (typeof fetch !== 'undefined') {
-          fetchWithTimeout(url, {}, { timeoutMs, source: 'discord', label: 'image', readAs: 'blob' })
-            .then(({ res, body: blob }) => {
-              if (res.status >= 200 && res.status < 300) resolve(validateImageBlob(blob));
-              else reject(new Error(`Bild-Download ${res.status}`));
-            })
-            .catch(err => reject(err?.message?.includes('Bild') ? err : new Error(err?.timeout ? 'Timeout' : 'Netzwerkfehler')));
-        } else {
-          reject(new Error('Kein HTTP-Transport verfügbar'));
+        if (hasGm) {
+          const res = await gmRequestWithTimeout(
+            { method: 'GET', url, responseType: 'blob', headers: gmHeaders },
+            { timeoutMs: remainingMs, source: 'discord', label: 'image' }
+          );
+          if (res.status >= 200 && res.status < 300 && res?.response) {
+            const blob = res.response instanceof Blob ? res.response : new Blob([res.response]);
+            return validateImageBlob(blob);
+          }
+          if (canRetry && isRetryableImageStatus(res.status)) {
+            const retryHdr = discordHeaderVal(res?.responseHeaders, 'Retry-After');
+            const wait = Math.min(2500, parseRetryHeaderMs(retryHdr) ?? backoffMs(attempt, retryDelayMs));
+            await new Promise(r => setTimeout(r, wait));
+            continue;
+          }
+          throw new Error(`Bild-Download ${res.status}`);
         }
-      } catch (err) { reject(err); }
+        const { res, body: blob } = await fetchWithTimeout(
+          url,
+          { headers: { Accept: IMAGE_ACCEPT_HEADER } },
+          { timeoutMs: remainingMs, source: 'discord', label: 'image', readAs: 'blob' }
+        );
+        if (res.status >= 200 && res.status < 300) {
+          return validateImageBlob(blob);
+        }
+        if (canRetry && isRetryableImageStatus(res.status)) {
+          const retryHdr = discordHeaderVal(res?.headers, 'Retry-After');
+          const wait = Math.min(2500, parseRetryHeaderMs(retryHdr) ?? backoffMs(attempt, retryDelayMs));
+          await new Promise(r => setTimeout(r, wait));
+          continue;
+        }
+        throw new Error(`Bild-Download ${res.status}`);
+      } catch (err) {
+        if (err?.message?.includes('Bild')) throw err;
+        if (canRetry && !err?.cancelled) {
+          await new Promise(r => setTimeout(r, Math.min(2500, backoffMs(attempt, retryDelayMs))));
+          continue;
+        }
+        throw new Error(err?.timeout ? 'Timeout' : 'Netzwerkfehler');
+      }
+    }
+    throw new Error('Netzwerkfehler');
+  }
+
+  const IMAGE_BLOB_CACHE_MAX = 40;
+  const imageBlobCache = new Map();
+  const imageBlobInFlight = new Map();
+
+  function clearImageBlobCache() {
+    imageBlobCache.clear();
+    imageBlobInFlight.clear();
+  }
+
+  function evictCachedImageBlob(imageUrl) {
+    const url = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+    if (url) imageBlobCache.delete(url);
+  }
+
+  function fetchCachedImageBlob(imageUrl, { timeoutMs = 10000, forceRefresh = false } = {}) {
+    const url = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+    if (!url) return Promise.reject(new Error('Ungültige Bild-URL'));
+
+    if (forceRefresh) {
+      imageBlobCache.delete(url);
+    } else if (imageBlobCache.has(url)) {
+      const cached = imageBlobCache.get(url);
+      imageBlobCache.delete(url);
+      imageBlobCache.set(url, cached);
+      return Promise.resolve(cached);
+    }
+
+    if (!forceRefresh && imageBlobInFlight.has(url)) {
+      return imageBlobInFlight.get(url);
+    }
+
+    const req = fetchImageBlob(url, timeoutMs).then(blob => {
+      lruSet(imageBlobCache, url, blob, IMAGE_BLOB_CACHE_MAX);
+      return blob;
     });
+    const tracked = req.finally(() => {
+      if (imageBlobInFlight.get(url) === tracked) {
+        imageBlobInFlight.delete(url);
+      }
+    });
+    imageBlobInFlight.set(url, tracked);
+    return tracked;
   }
 
   // Enriched rejection: {status, body, retryAfterMs} let the caller tell a
@@ -15364,21 +15667,23 @@ const SHADOW_MODAL_STYLES = `
     return new Promise((resolve, reject) => {
       try {
         if (!isDiscordWebhookUrl(webhookUrl)) return reject(new Error('Ungültige Webhook-URL'));
-        if (!(pngBlob instanceof Blob)) return reject(new Error('Ungültige Bilddaten'));
         if (typeof FormData === 'undefined') return reject(new Error('Kein Multipart-Transport'));
-        const form = new FormData();
-        const body = { content, allowed_mentions: { parse: [] } };
         const productBlob = options.productImageBlob instanceof Blob ? options.productImageBlob : null;
+        const chartBlob = pngBlob instanceof Blob ? pngBlob : null;
         const keepaBlob = options.keepaImageBlob instanceof Blob ? options.keepaImageBlob : null;
 
         const files = [];
-        if (productBlob) files.push({ name: 'produkt.png', blob: productBlob });
-        files.push({ name: 'preisverlauf.png', blob: pngBlob });
+        if (productBlob) files.push({ name: productImageFilename(productBlob), blob: productBlob });
+        if (chartBlob) files.push({ name: 'preisverlauf.png', blob: chartBlob });
         if (keepaBlob) files.push({ name: 'keepa.png', blob: keepaBlob });
+        if (files.length === 0) return reject(new Error('Ungültige Bilddaten'));
+
+        const form = new FormData();
+        const body = { content, allowed_mentions: { parse: [] } };
 
         if (files.length > 1) {
           body.embeds = files.map(f => ({ image: { url: `attachment://${f.name}` } }));
-        } else if (typeof options.productImageUrl === 'string' && options.productImageUrl) {
+        } else if (chartBlob && typeof options.productImageUrl === 'string' && options.productImageUrl && !isPlaceholderImageUrl(options.productImageUrl)) {
           body.embeds = [{ image: { url: options.productImageUrl } }];
         }
         if (typeof options.threadName === 'string' && options.threadName) body.thread_name = options.threadName;
@@ -15386,7 +15691,7 @@ const SHADOW_MODAL_STYLES = `
         if (files.length > 1) {
           files.forEach((f, idx) => form.append(`files[${idx}]`, f.blob, f.name));
         } else {
-          form.append('file', pngBlob, 'preisverlauf.png');
+          form.append('file', files[0].blob, files[0].name);
         }
         discordPost({ url: withWaitQuery(webhookUrl), data: form, timeoutMs: 20000, label: 'multipart' })
           .then(resolve, err => reject(err?.message === 'Kein HTTP-Transport verfügbar' ? new Error('Kein Multipart-Transport') : err));
@@ -15397,7 +15702,9 @@ const SHADOW_MODAL_STYLES = `
   function postDealToDiscord(webhookUrl, content, options = {}) {
     if (!isDiscordWebhookUrl(webhookUrl)) return Promise.reject(new Error('Ungültige Webhook-URL'));
     const body = { content, allowed_mentions: { parse: [] } };
-    if (typeof options.productImageUrl === 'string' && options.productImageUrl) body.embeds = [{ image: { url: options.productImageUrl } }];
+    if (typeof options.productImageUrl === 'string' && options.productImageUrl && !isPlaceholderImageUrl(options.productImageUrl)) {
+      body.embeds = [{ image: { url: options.productImageUrl } }];
+    }
     if (typeof options.threadName === 'string' && options.threadName) body.thread_name = options.threadName;
     return discordPost({
       url: withWaitQuery(webhookUrl),
@@ -18793,26 +19100,30 @@ const SHADOW_MODAL_STYLES = `
     if (isHeatEnabled && effectiveDiff !== null && !isNaN(effectiveDiff)) {
       const heatKey = `${effectiveDiff}_${heatIntensity.toFixed(2)}`;
       if (card.dataset.tpAppliedHeat !== heatKey) {
-        card.dataset.tpAppliedHeat = heatKey;
         const heat = getInsetHeatStyle(heatInfo.pct, heatIntensity);
-        card.classList.toggle('tp-heat-blend', true);
-        card.style.setProperty('--tp-heat-glow', heat.glow);
-        card.style.setProperty('--tp-heat-color', heat.color);
-        card.style.setProperty('box-shadow', heat.glow, 'important');
+        if (heat) {
+          card.dataset.tpAppliedHeat = heatKey;
+          card.classList.toggle('tp-heat-blend', true);
+          card.style.setProperty('--tp-heat-glow', heat.glow);
+          card.style.setProperty('--tp-heat-color', heat.color);
+          card.style.setProperty('box-shadow', heat.glow, 'important');
+        }
       }
-      // Badge follows the card heat: same ramp, solid swatch. Synced on every
-      // render (not only on heatKey change) so re-rendered badge nodes can't
-      // desync from the card. Verified-only: unverified cards keep the striped
-      // `.tp-is-unverified` cue on the badge while the card body still glows.
+      // Badge follows the card heat with deal-strength scaled fill, border, text,
+      // and glow shadow. Synced on every render (not only on heatKey change) so
+      // re-rendered badge nodes can't desync from the card. Verified-only:
+      // unverified cards keep the striped `.tp-is-unverified` cue on the badge
+      // while the card body still glows.
       const heatBadgeEl = card.querySelector('.badge-dif, [class*="badge-dif"]');
-      if (heatBadgeEl && hasUsablePriceStats(stats)) {
-        const badgeHeat = getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY);
+      const badgeHeat = (heatBadgeEl && hasUsablePriceStats(stats))
+        ? getBadgeHeatStyle(effectiveDiff, false, CONFIG.HEATMAP_INTENSITY)
+        : null;
+      if (heatBadgeEl && badgeHeat) {
         heatBadgeEl.style.setProperty('background', badgeHeat.background, 'important');
         heatBadgeEl.style.setProperty('border-color', badgeHeat.border, 'important');
-        heatBadgeEl.style.setProperty('color', '#ffffff', 'important');
-        heatBadgeEl.style.setProperty('box-shadow', '0 2px 10px rgba(0,0,0,0.45)', 'important');
-      }
-      else if (heatBadgeEl) {
+        heatBadgeEl.style.setProperty('color', badgeHeat.color, 'important');
+        heatBadgeEl.style.setProperty('box-shadow', badgeHeat.shadow, 'important');
+      } else if (heatBadgeEl) {
         heatBadgeEl.style.removeProperty('background');
         heatBadgeEl.style.removeProperty('border-color');
         heatBadgeEl.style.removeProperty('color');
@@ -19240,9 +19551,15 @@ const SHADOW_MODAL_STYLES = `
     const postText = withThread => postDealToDiscord(hook, withThread ? forumContent : content, { ...(withThread ? { threadName } : null), ...(productOpt || {}) });
     const postImage = withThread => postDealImageToDiscord(hook, withThread ? forumContent : content, png, { ...(withThread ? { threadName } : null), ...(productOpt || {}) });
 
+    const hasAttachment = Boolean(
+      png instanceof Blob
+      || productOpt?.productImageBlob instanceof Blob
+      || productOpt?.keepaImageBlob instanceof Blob
+    );
+
     const tryRound = async withThread => {
       if (!stillFresh()) throw Object.assign(new Error('stale-before-post'), { stale: true });
-      if (png) {
+      if (hasAttachment) {
         try {
           return await postImage(withThread);
         } catch (imgErr) {
@@ -19348,10 +19665,16 @@ const SHADOW_MODAL_STYLES = `
     let readyPayload = null;
     let userComment = '';
 
-    const shareData = extractShareData(card || document.body);
+    const shareScope = card
+      || (isDetailPage ? document.querySelector?.('.Plugin_ProductDetailsInfo') : null)
+      || document.body;
+    const shareData = extractShareData(shareScope, { freshImage: true });
     const title = overrideTitle || shareData.title || '';
     const url = overrideUrl || shareData.url || (typeof location !== 'undefined' ? location.href : '');
-    const imageUrl = overrideImageUrl || shareData.imageUrl || '';
+    const cleanOverrideImg = (overrideImageUrl && !isPlaceholderImageUrl(overrideImageUrl)) ? overrideImageUrl : '';
+    const imageUrl = cleanOverrideImg
+      || (isDetailPage ? extractDetailImageUrl(document) : shareData.imageUrl)
+      || '';
     const priceText = cardPrice > 0 ? `CHF ${cardPrice.toFixed(2)}` : '';
     const useShipping = snap.basis ? snap.basis === 'shipping' : isShippingPriceActive(card);
     let dealer = overrideDealer || extractDealer(card || document.body, useShipping);
@@ -19477,8 +19800,12 @@ const SHADOW_MODAL_STYLES = `
     // Background asset preparation runs in parallel with preview display
     (async () => {
       try {
-        const productDl = imageUrl ? fetchImageBlob(imageUrl).catch(() => null) : null;
-        let aiPromise = null;
+        const productDl = imageUrl ? fetchCachedImageBlob(imageUrl).catch(() => null) : Promise.resolve(null);
+
+        const series = fullSeries(stats) || stats?.timeSeries || [];
+        const pngPromise = renderSparklinePng(withLivePrice(series, cardPrice), 360, 100, title).catch(() => null);
+
+        let aiPromise = Promise.resolve('');
         if (isConfiguredAiActive(CONFIG) && String(CONFIG.DISCORD_LAYOUT || '').includes('{ai}')) {
           const cached = getCachedConfiguredAiSummary(title, CONFIG.REVIEW_SEARCH_KEYWORD, priceText);
           if (cached?.answer) {
@@ -19489,12 +19816,15 @@ const SHADOW_MODAL_STYLES = `
               .catch(() => '');
           }
         }
-        if ((!dealer || !dealerUrl || !offers) && url) {
-          const res = await fetchProductInfoDetailed(url, undefined, useShipping).catch(() => null);
+
+        const dealerPromise = ((!dealer || !dealerUrl || !offers) && url)
+          ? fetchProductInfoDetailed(url, undefined, useShipping).catch(() => null)
+          : Promise.resolve(null);
+
+        const keepaPromise = dealerPromise.then(async res => {
+          if (cancelled) return null;
           const info = res?.info;
           const altInfo = res?.altInfo;
-          if (cancelled) return;
-          if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
           if (altInfo?.dealer) {
             const altShipping = !useShipping;
             const altKey = `${snap.pid}:${altShipping ? 's' : 'p'}`;
@@ -19513,27 +19843,23 @@ const SHADOW_MODAL_STYLES = `
               setCachedDealer(snap.pid, useShipping, info.dealer, info.dealerUrl || '', undefined, loadedOffers, totalOffers);
             }
           }
-        }
-        const isAmazon = ((dealer && /amazon/i.test(dealer)) || (dealerUrl && /amazon\./i.test(dealerUrl))) && CONFIG.KEEPA_CHART_ENABLED !== false;
-        let keepaDl = null;
-        if (isAmazon) {
-          keepaDl = (async () => {
-            const asin = await resolveAmazonAsin(dealerUrl, snap.pid).catch(() => null);
-            if (!asin) return null;
-            const keepaUrl = buildKeepaUrl(asin);
-            return keepaUrl ? fetchImageBlob(keepaUrl).catch(() => null) : null;
-          })();
-        }
-        const series = fullSeries(stats) || stats?.timeSeries || [];
-        const png = await renderSparklinePng(withLivePrice(series, cardPrice), 360, 100, title).catch(() => null);
+          const isAmazon = ((dealer && /amazon/i.test(dealer)) || (dealerUrl && /amazon\./i.test(dealerUrl))) && CONFIG.KEEPA_CHART_ENABLED !== false;
+          if (!isAmazon) return null;
+          const asin = await resolveAmazonAsin(dealerUrl, snap.pid).catch(() => null);
+          if (!asin || cancelled) return null;
+          const keepaUrl = buildKeepaUrl(asin);
+          return keepaUrl ? fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+        });
+
+        const [png, productBlob, keepaBlob, aiText] = await Promise.all([
+          pngPromise,
+          productDl,
+          keepaPromise,
+          aiPromise
+        ]);
         if (cancelled) return;
         if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
-        const keepaBlob = keepaDl ? await keepaDl : null;
-        if (cancelled) return;
-        if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
-        const aiText = aiPromise ? (await aiPromise) : '';
-        if (cancelled) return;
-        if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
+
         currentFields = {
           ...currentFields,
           dealer, dealerUrl, offerCount: offers,
@@ -19547,9 +19873,7 @@ const SHADOW_MODAL_STYLES = `
         const content = formatDealMessage(previewFields, CONFIG.DISCORD_LAYOUT);
         const forumContent = CONFIG.DISCORD_FORUM_TITLE ? content : formatDealMessage({ ...previewFields, forceLink: true }, forumRecipeFor(CONFIG.DISCORD_LAYOUT));
         const threadName = buildThreadName(title);
-        const productBlob = (png && productDl) ? await productDl : null;
-        if (cancelled) return;
-        if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
+
         const productOpt = {
           ...(productBlob ? { productImageBlob: productBlob } : null),
           ...(imageUrl ? { productImageUrl: imageUrl } : null),
@@ -19564,11 +19888,41 @@ const SHADOW_MODAL_STYLES = `
           keepaBlob,
           productOpt
         };
+
+        const onRetryProductImage = imageUrl
+          ? async () => {
+              if (cancelled) return null;
+              const retryBlob = await fetchCachedImageBlob(imageUrl, { forceRefresh: true }).catch(() => null);
+              if (cancelled || !(retryBlob instanceof Blob)) return null;
+              if (readyPayload) {
+                readyPayload.productBlob = retryBlob;
+                readyPayload.productOpt = {
+                  ...readyPayload.productOpt,
+                  productImageBlob: retryBlob
+                };
+              }
+              return retryBlob;
+            }
+          : null;
+
+        const onProductImageDecodeError = () => {
+          if (imageUrl) evictCachedImageBlob(imageUrl);
+          if (!readyPayload) return;
+          readyPayload.productBlob = null;
+          if (readyPayload.productOpt) {
+            const { productImageBlob: _drop, ...rest } = readyPayload.productOpt;
+            readyPayload.productOpt = rest;
+          }
+        };
+
         preview?.updateContent({
           formattedContent: content,
           chartBlob: png,
           productBlob,
-          keepaBlob
+          keepaBlob,
+          productImageFailed: Boolean(imageUrl && !productBlob),
+          onRetryProductImage,
+          onProductImageDecodeError
         });
       } catch (err) {
         if (!cancelled) preview?.setError('Vorbereitung fehlgeschlagen');
@@ -23753,7 +24107,15 @@ const SHADOW_MODAL_STYLES = `
       getComment() {
         return commentInput ? commentInput.value.trim() : '';
       },
-      updateContent({ formattedContent, chartBlob, productBlob, keepaBlob }) {
+      updateContent({
+        formattedContent,
+        chartBlob,
+        productBlob,
+        keepaBlob,
+        productImageFailed = false,
+        onRetryProductImage = null,
+        onProductImageDecodeError = null
+      }) {
         if (loadingEl) loadingEl.style.display = 'none';
         if (errorEl) errorEl.style.display = 'none';
 
@@ -23770,17 +24132,85 @@ const SHADOW_MODAL_STYLES = `
 
         if (imagesEl) {
           imagesEl.innerHTML = '';
-          if (productBlob instanceof Blob) {
+
+          const buildRetryChip = (labelText = '⚠️ Produktbild fehlgeschlagen') => {
+            const chip = document.createElement('div');
+            chip.id = 'tp-share-prod-retry-chip';
+            chip.className = 'tp-share-img-retry-chip';
+
+            const label = document.createElement('span');
+            label.className = 'tp-share-img-retry-label';
+            label.textContent = labelText;
+            chip.appendChild(label);
+
+            if (typeof onRetryProductImage === 'function') {
+              const retryBtn = document.createElement('button');
+              retryBtn.type = 'button';
+              retryBtn.id = 'tp-share-prod-retry-btn';
+              retryBtn.className = 'tp-btn tp-btn-secondary tp-share-img-retry-btn';
+              retryBtn.textContent = '🔄 Erneut laden';
+              let retrying = false;
+              retryBtn.addEventListener('click', async () => {
+                if (retrying || cancelledOrClosed || isSending) return;
+                retrying = true;
+                retryBtn.disabled = true;
+                retryBtn.textContent = '⏳ Laden…';
+                try {
+                  const retryBlob = await onRetryProductImage();
+                  if (cancelledOrClosed) return;
+                  if (retryBlob instanceof Blob) {
+                    const loadedEl = buildProductImgEl(retryBlob);
+                    if (loadedEl && (chip.parentNode || chip.parentElement)) {
+                      chip.replaceWith(loadedEl);
+                      return;
+                    }
+                  }
+                  label.textContent = '⚠️ Produktbild erneut fehlgeschlagen';
+                } catch {
+                  if (!cancelledOrClosed) label.textContent = '⚠️ Produktbild erneut fehlgeschlagen';
+                } finally {
+                  retrying = false;
+                  if (!cancelledOrClosed && retryBtn.isConnected) {
+                    retryBtn.disabled = false;
+                    retryBtn.textContent = '🔄 Erneut laden';
+                  }
+                }
+              });
+              chip.appendChild(retryBtn);
+            }
+
+            return chip;
+          };
+
+          const buildProductImgEl = blob => {
             try {
-              const prodUrl = URL.createObjectURL(productBlob);
+              const prodUrl = URL.createObjectURL(blob);
               createdUrls.push(prodUrl);
               const prodImg = document.createElement('img');
               prodImg.className = 'tp-share-preview-img tp-share-preview-prod-img';
               prodImg.src = prodUrl;
               prodImg.alt = 'Produktbild';
               prodImg.title = 'Produktbild (wird als Bildanhang gesendet)';
-              imagesEl.appendChild(prodImg);
-            } catch {}
+              prodImg.addEventListener('error', () => {
+                if (cancelledOrClosed) return;
+                try { URL.revokeObjectURL(prodUrl); } catch {}
+                onProductImageDecodeError?.();
+                if (prodImg.parentNode || prodImg.parentElement) {
+                  prodImg.replaceWith(buildRetryChip('⚠️ Produktbild unlesbar'));
+                }
+              }, { once: true });
+              return prodImg;
+            } catch {
+              return null;
+            }
+          };
+
+          if (productBlob instanceof Blob) {
+            const prodImg = buildProductImgEl(productBlob);
+            if (prodImg) imagesEl.appendChild(prodImg);
+            else if (productImageFailed) imagesEl.appendChild(buildRetryChip());
+          } else if (productImageFailed) {
+            imagesEl.appendChild(buildRetryChip());
           }
           if (chartBlob instanceof Blob) {
             try {
@@ -26157,7 +26587,7 @@ const SHADOW_MODAL_STYLES = `
         const chartSeries = rawSeries ? withLivePrice(rawSeries, it.cardPrice) : null;
         const [png, productBlob] = await Promise.all([
           chartSeries ? renderSparklinePng(chartSeries, 360, 100, it.title).catch(() => null) : null,
-          it.imageUrl ? fetchImageBlob(it.imageUrl).catch(() => null) : null
+          it.imageUrl ? fetchCachedImageBlob(it.imageUrl).catch(() => null) : null
         ]);
         const productOpt = {
           ...(productBlob ? { productImageBlob: productBlob } : null),
@@ -29963,7 +30393,7 @@ const SHADOW_MODAL_STYLES = `
     const shareData = extractShareData(shareScope);
     const title = shareData.title || primaryHeading.textContent?.trim() || '';
     const url = shareData.url || (typeof location !== 'undefined' ? location.href : '');
-    const imageUrl = shareData.imageUrl || '';
+    const imageUrl = extractDetailImageUrl(document) || shareData.imageUrl || '';
 
     // Render Web Search / AI Review next to each H1 title
     domLock(() => {

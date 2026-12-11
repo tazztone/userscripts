@@ -195,25 +195,33 @@ export function extractCardDiscount(card) {
   return diff === null ? null : (diff === 0 ? 0 : -diff);
 }
 
-// Deal-Intensität ramp: warm amber (-1% entry discount) -> coral/vermilion
-// (-40% mid discount) -> deep ruby/red (-100% max savings).
+// Card Deal-Intensität ramp: warm amber (-1%) -> coral/vermilion (-40%) -> blazing ruby (-100%).
 // Markups and 0% deals return null (transparent / no heat effect).
 const HEAT_STOPS = [
-  { t: 0.00, acc: [180, 83, 9],  border: [245, 158, 11, 0.75] }, // Warm Amber (-1%)
-  { t: 0.40, acc: [200, 50, 15], border: [234, 88, 12, 0.85] },  // Coral / Vermilion (-40%)
-  { t: 1.00, acc: [215, 25, 55], border: [244, 63, 94, 0.95] }   // Blazing Ruby/Red (-100%)
+  { t: 0.00, acc: [180, 83, 9],  border: [245, 158, 11] }, // Warm Amber (-1%)
+  { t: 0.40, acc: [200, 50, 15], border: [234, 88, 12] },  // Coral / Vermilion (-40%)
+  { t: 1.00, acc: [215, 25, 55], border: [244, 63, 94] }   // Blazing Ruby/Red (-100%)
 ];
 
-function heatRamp(t) {
+// Badge Deal-Intensität ramp: muted neutral slate at 0%/1% (ordinary look,
+// readable in both dark and light themes) linearly ramping through warm amber
+// and coral/vermilion to blazing ruby at 100%.
+const BADGE_HEAT_STOPS = [
+  { t: 0.00, acc: [64, 72, 84],  border: [148, 163, 184] }, // Muted Neutral Slate
+  { t: 0.25, acc: [176, 92, 24], border: [245, 158, 11] },  // Warm Amber (-25%)
+  { t: 0.55, acc: [206, 52, 20], border: [249, 115, 22] },  // Coral / Vermilion (-55%)
+  { t: 1.00, acc: [225, 22, 58], border: [251, 113, 133] }  // Blazing Ruby/Red (-100%)
+];
+
+function sampleHeatStops(stops, t) {
   const clampedT = Math.max(0, Math.min(1, t));
-  let i = HEAT_STOPS.findIndex((s, idx) => idx < HEAT_STOPS.length - 1 && clampedT >= s.t && clampedT <= HEAT_STOPS[idx + 1].t);
-  if (i < 0) i = HEAT_STOPS.length - 2;
-  const s0 = HEAT_STOPS[i], s1 = HEAT_STOPS[i + 1], factor = (clampedT - s0.t) / (s1.t - s0.t || 1);
+  let i = stops.findIndex((s, idx) => idx < stops.length - 1 && clampedT >= s.t && clampedT <= stops[idx + 1].t);
+  if (i < 0) i = stops.length - 2;
+  const s0 = stops[i], s1 = stops[i + 1], factor = (clampedT - s0.t) / (s1.t - s0.t || 1);
   const lerp = (a, b) => Math.round(a + (b - a) * factor);
   return {
     acc: [lerp(s0.acc[0], s1.acc[0]), lerp(s0.acc[1], s1.acc[1]), lerp(s0.acc[2], s1.acc[2])],
-    borderRgb: [lerp(s0.border[0], s1.border[0]), lerp(s0.border[1], s1.border[1]), lerp(s0.border[2], s1.border[2])],
-    borderAlpha: (s0.border[3] + (s1.border[3] - s0.border[3]) * factor)
+    borderRgb: [lerp(s0.border[0], s1.border[0]), lerp(s0.border[1], s1.border[1]), lerp(s0.border[2], s1.border[2])]
   };
 }
 
@@ -224,43 +232,61 @@ function heatT(diffPercent) {
   return Math.max(0, Math.min(1, -Math.min(0, Math.max(-100, diff)) / 100));
 }
 
-const heatColor = (diff, intensity) => {
+const heatColor = (diff, intensity, stops = HEAT_STOPS) => {
   const t = heatT(diff);
   if (t === null) return null;
-  return { t, ...heatRamp(t), safeInt: clampIntensity01(intensity) };
+  return { t, ...sampleHeatStops(stops, t), safeInt: clampIntensity01(intensity) };
 };
 
-// Regular (verified blend) signal: prominent INSET wash, no background fill,
-// no border. Inset (never outer): an outer box-shadow paints past the border
-// box and bleeds onto neighboring cards — inset clips at the card's own edge
-// by construction, no per-layout tuning.
+// Regular (verified blend) signal: strictly inset multi-layer glow (crisp inner
+// rim + expanding soft wash), no background fill, no CSS border. Inset clips at
+// the card's own edge by construction so strong deals never bleed onto neighbors.
+// All channels scale strictly linearly from t = 0 (ordinary) to t = 1 (100% pop).
 // Non-discounts (dropPct <= 0) return null (transparent / no heat).
 export function getInsetHeatStyle(dropPct, intensity = 1.0) {
   const d = typeof dropPct === 'number' ? dropPct : parseFloat(dropPct);
   if (isNaN(d) || d <= 0) return null;
-  const c = heatColor(-Math.abs(d), intensity);
+  const c = heatColor(-Math.abs(d), intensity, HEAT_STOPS);
   if (!c) return null;
-  const { acc, safeInt, t } = c;
-  const alpha = (0.18 + 0.42 * t) * safeInt;
+  const { acc, borderRgb, safeInt, t } = c;
+  const rimWidth = (0.8 + 1.7 * t).toFixed(1);
+  const rimAlpha = (0.04 + 0.81 * t) * safeInt;
+  const washBlur = Math.round(6 + 32 * t);
+  const washSpread = Math.round(14 * t);
+  const washAlpha = (0.02 + 0.58 * t) * safeInt;
   return {
-    glow: `inset 0 0 30px 10px rgba(${acc.join(',')},${alpha.toFixed(2)})`,
+    glow: `inset 0 0 0 ${rimWidth}px rgba(${borderRgb.join(',')},${rimAlpha.toFixed(2)}), inset 0 0 ${washBlur}px ${washSpread}px rgba(${acc.join(',')},${washAlpha.toFixed(2)})`,
     color: `rgb(${acc.join(',')})`
   };
 }
 
-// Badge reuses the card logic: solid swatch from the same ramp so the badge
-// color always matches the card heat. Non-discounts (diffPercent >= 0)
-// return null so badges remain transparent/colorless.
+// Badge intensity scales strictly linearly with deal strength %: starts as a
+// muted neutral-slate tint with restrained border/shadow at -1% (ordinary look)
+// and ramps into vivid saturated ruby fill, bright border, crisp white text,
+// and a radiant colored halo at -100%. Non-discounts (diffPercent >= 0) return null.
 export function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 1.0) {
   const d = typeof diffPercent === 'number' ? diffPercent : parseFloat(diffPercent);
   if (isNaN(d) || d >= 0) return null;
-  const c = heatColor(d, intensity);
+  const c = heatColor(d, intensity, BADGE_HEAT_STOPS);
   if (!c) return null;
-  const { acc, borderRgb, borderAlpha, safeInt } = c;
-  const alpha = (provisional ? 0.55 : 0.95) * safeInt;
+  const { acc, borderRgb, safeInt, t } = c;
+  const bgAlpha = (0.80 + 0.18 * t) * (provisional ? 0.58 : 1) * safeInt;
+  const borderAlpha = (0.20 + 0.78 * t) * safeInt;
+  const textAlpha = 0.88 + 0.12 * t;
+  const dropY = (1 + 2 * t).toFixed(1);
+  const dropBlur = Math.round(3 + 9 * t);
+  const dropAlpha = (0.18 + 0.34 * t) * safeInt;
+  const glowBlur = Math.round(16 * t);
+  const glowAlpha = 0.58 * t * safeInt;
+  const baseShadow = `0 ${dropY}px ${dropBlur}px rgba(0,0,0,${dropAlpha.toFixed(2)})`;
+  const shadow = glowBlur > 0 && glowAlpha >= 0.02
+    ? `${baseShadow}, 0 0 ${glowBlur}px rgba(${borderRgb.join(',')},${glowAlpha.toFixed(2)})`
+    : baseShadow;
   return {
-    background: `rgba(${acc.join(',')},${alpha.toFixed(2)})`,
-    border: `rgba(${borderRgb.join(',')},${(borderAlpha * safeInt).toFixed(2)})`
+    background: `rgba(${acc.join(',')},${bgAlpha.toFixed(2)})`,
+    border: `rgba(${borderRgb.join(',')},${borderAlpha.toFixed(2)})`,
+    color: textAlpha >= 0.995 ? '#ffffff' : `rgba(255,255,255,${textAlpha.toFixed(2)})`,
+    shadow
   };
 }
 

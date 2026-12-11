@@ -187,7 +187,16 @@ export function openSharePreviewModal({ channels = [], onSend, onCancel, onComme
     getComment() {
       return commentInput ? commentInput.value.trim() : '';
     },
-    updateContent({ formattedContent, chartBlob, productBlob, keepaBlob }) {
+    updateContent(opts = {}) {
+      const {
+        formattedContent,
+        chartBlob,
+        productBlob,
+        keepaBlob,
+        productImageFailed = false,
+        onRetryProductImage = null,
+        onProductImageDecodeError = null
+      } = opts;
       if (loadingEl) loadingEl.style.display = 'none';
       if (errorEl) errorEl.style.display = 'none';
 
@@ -204,17 +213,85 @@ export function openSharePreviewModal({ channels = [], onSend, onCancel, onComme
 
       if (imagesEl) {
         imagesEl.innerHTML = '';
-        if (productBlob instanceof Blob) {
+
+        const buildRetryChip = (labelText = '⚠️ Produktbild fehlgeschlagen') => {
+          const chip = document.createElement('div');
+          chip.id = 'tp-share-prod-retry-chip';
+          chip.className = 'tp-share-img-retry-chip';
+
+          const label = document.createElement('span');
+          label.className = 'tp-share-img-retry-label';
+          label.textContent = labelText;
+          chip.appendChild(label);
+
+          if (typeof onRetryProductImage === 'function') {
+            const retryBtn = document.createElement('button');
+            retryBtn.type = 'button';
+            retryBtn.id = 'tp-share-prod-retry-btn';
+            retryBtn.className = 'tp-btn tp-btn-secondary tp-share-img-retry-btn';
+            retryBtn.textContent = '🔄 Erneut laden';
+            let retrying = false;
+            retryBtn.addEventListener('click', async () => {
+              if (retrying || cancelledOrClosed || isSending) return;
+              retrying = true;
+              retryBtn.disabled = true;
+              retryBtn.textContent = '⏳ Laden…';
+              try {
+                const retryBlob = await onRetryProductImage();
+                if (cancelledOrClosed) return;
+                if (retryBlob instanceof Blob) {
+                  const loadedEl = buildProductImgEl(retryBlob);
+                  if (loadedEl && (chip.parentNode || chip.parentElement)) {
+                    chip.replaceWith(loadedEl);
+                    return;
+                  }
+                }
+                label.textContent = '⚠️ Produktbild erneut fehlgeschlagen';
+              } catch {
+                if (!cancelledOrClosed) label.textContent = '⚠️ Produktbild erneut fehlgeschlagen';
+              } finally {
+                retrying = false;
+                if (!cancelledOrClosed && retryBtn.isConnected) {
+                  retryBtn.disabled = false;
+                  retryBtn.textContent = '🔄 Erneut laden';
+                }
+              }
+            });
+            chip.appendChild(retryBtn);
+          }
+
+          return chip;
+        };
+
+        const buildProductImgEl = blob => {
           try {
-            const prodUrl = URL.createObjectURL(productBlob);
+            const prodUrl = URL.createObjectURL(blob);
             createdUrls.push(prodUrl);
             const prodImg = document.createElement('img');
             prodImg.className = 'tp-share-preview-img tp-share-preview-prod-img';
             prodImg.src = prodUrl;
             prodImg.alt = 'Produktbild';
             prodImg.title = 'Produktbild (wird als Bildanhang gesendet)';
-            imagesEl.appendChild(prodImg);
-          } catch {}
+            prodImg.addEventListener('error', () => {
+              if (cancelledOrClosed) return;
+              try { URL.revokeObjectURL(prodUrl); } catch {}
+              onProductImageDecodeError?.();
+              if (prodImg.parentNode || prodImg.parentElement) {
+                prodImg.replaceWith(buildRetryChip('⚠️ Produktbild unlesbar'));
+              }
+            }, { once: true });
+            return prodImg;
+          } catch {
+            return null;
+          }
+        };
+
+        if (productBlob instanceof Blob) {
+          const prodImg = buildProductImgEl(productBlob);
+          if (prodImg) imagesEl.appendChild(prodImg);
+          else if (productImageFailed) imagesEl.appendChild(buildRetryChip());
+        } else if (productImageFailed) {
+          imagesEl.appendChild(buildRetryChip());
         }
         if (chartBlob instanceof Blob) {
           try {

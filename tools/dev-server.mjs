@@ -746,7 +746,11 @@ function main() {
     return;
   }
 
-  const { port, host, browser, targetScript, installRequested, cleanProfileRequested } = parseCliArgs(args);
+  const parsed = parseCliArgs(args);
+  const envDefaultPort = parseInt(process.env.DEFAULT_APP_PORT || '', 10);
+  const port = !args.includes('--port') && envDefaultPort > 0 ? envDefaultPort : parsed.port;
+  const host = !args.includes('--host') && envDefaultPort > 0 ? '0.0.0.0' : parsed.host;
+  const { browser, targetScript, installRequested, cleanProfileRequested } = parsed;
 
   const server = createDevServer({ host, port });
   let browserChild = null;

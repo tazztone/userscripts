@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractShareData,
+  extractDetailImageUrl,
+  isPlaceholderImageUrl,
+  parseBestSrcsetUrl,
   extractCheapestDealerRow,
   isAllowedAmazonUrl,
   resolveAmazonAsin,
@@ -309,3 +312,108 @@ describe('fetchProductInfoDetailed dual-basis & URL dedup', () => {
     }
   });
 });
+
+describe('product image extraction & placeholder safety', () => {
+  it('isPlaceholderImageUrl rejects blank /img/0/, data:, blob:, and prod_badges URLs', () => {
+    assert.equal(isPlaceholderImageUrl(''), true);
+    assert.equal(isPlaceholderImageUrl('data:image/svg+xml,<svg/>'), true);
+    assert.equal(isPlaceholderImageUrl('blob:https://www.toppreise.ch/123'), true);
+    assert.equal(isPlaceholderImageUrl('https://imgsrv.toppreise.ch/img/0/128'), true);
+    assert.equal(isPlaceholderImageUrl('//imgsrv.toppreise.ch/img/0/80'), true);
+    assert.equal(isPlaceholderImageUrl('https://www.toppreise.ch/files-34232123-/images/prod_badges/serie_48.png'), true);
+    assert.equal(isPlaceholderImageUrl('https://imgsrv.toppreise.ch/img/818061/160-abc123'), false);
+  });
+
+  it('parseBestSrcsetUrl chooses highest density descriptor and ignores placeholders', () => {
+    assert.equal(
+      parseBestSrcsetUrl('//imgsrv.toppreise.ch/img/807691/50-aaa 1x, //imgsrv.toppreise.ch/img/807691/100-aaa 2x'),
+      '//imgsrv.toppreise.ch/img/807691/100-aaa'
+    );
+    assert.equal(
+      parseBestSrcsetUrl('//imgsrv.toppreise.ch/img/807691/160-aaa 2x'),
+      '//imgsrv.toppreise.ch/img/807691/160-aaa'
+    );
+    assert.equal(parseBestSrcsetUrl('//imgsrv.toppreise.ch/img/0/128 2x'), '');
+  });
+
+  it('extractShareData ignores /img/0/ placeholder src and prefers 2x data-srcset', () => {
+    const imgEl = {
+      currentSrc: 'https://imgsrv.toppreise.ch/img/0/128',
+      src: 'https://imgsrv.toppreise.ch/img/0/128',
+      getAttribute: k => ({
+        'data-src': '//imgsrv.toppreise.ch/img/818061/80-abc123',
+        'data-srcset': '//imgsrv.toppreise.ch/img/818061/160-abc123 2x',
+      }[k] || null),
+    };
+    const card = {
+      querySelector: sel => (sel.includes('img') ? imgEl : null),
+      querySelectorAll: sel => (sel === '.product-image img.Plugin_Image' ? [imgEl] : []),
+    };
+    assert.equal(extractShareData(card).imageUrl, 'https://imgsrv.toppreise.ch/img/818061/160-abc123');
+  });
+
+  it('extractShareData skips .overlay serie_48.png badge and picks real sibling Plugin_Image', () => {
+    const overlayImg = {
+      classList: { contains: c => c === 'overlay' },
+      src: 'https://www.toppreise.ch/files-34232123-/images/prod_badges/serie_48.png',
+      getAttribute: k => (k === 'class' ? 'overlay' : null),
+    };
+    const realImg = {
+      classList: { contains: () => false },
+      src: 'data:image/svg+xml,<svg/>',
+      getAttribute: k => (k === 'data-srcset' ? '//imgsrv.toppreise.ch/img/779631/256-cbdbd7 2x' : null),
+    };
+    const card = {
+      querySelector: sel => (sel === '.product-image img' ? overlayImg : null),
+      querySelectorAll: sel => (sel === '.product-image img' ? [overlayImg, realImg] : []),
+    };
+    assert.equal(extractShareData(card).imageUrl, 'https://imgsrv.toppreise.ch/img/779631/256-cbdbd7');
+  });
+
+  it('extractShareData does not freeze empty imageUrl in card._tpShareData when image hydrates later', () => {
+    let hydrated = false;
+    const imgEl = {
+      get src() { return hydrated ? '//imgsrv.toppreise.ch/img/818061/80-abc' : 'https://imgsrv.toppreise.ch/img/0/128'; },
+      getAttribute: k => (hydrated && k === 'data-srcset' ? '//imgsrv.toppreise.ch/img/818061/160-abc 2x' : null),
+    };
+    const card = {
+      classList: { contains: c => c === 'Plugin_Product' },
+      querySelector: sel => (sel === 'img' ? imgEl : null),
+      querySelectorAll: sel => (sel === 'img' ? [imgEl] : []),
+    };
+    assert.equal(extractShareData(card).imageUrl, '');
+    hydrated = true;
+    assert.equal(extractShareData(card).imageUrl, 'https://imgsrv.toppreise.ch/img/818061/160-abc');
+  });
+
+  it('extractDetailImageUrl prefers gallery rsImg over empty hover img, with og:image and JSON-LD fallbacks', () => {
+    const hoverImg = { src: '', getAttribute: () => null };
+    const rsImg = {
+      src: '//imgsrv.toppreise.ch/img/818734/200-f3dabf',
+      getAttribute: k => ({
+        'srcset': '//imgsrv.toppreise.ch/img/818734/400-f3dabf 2x',
+        'data-rsBigImg': '//imgsrv.toppreise.ch/img/818734/720-f3dabf',
+      }[k] || null),
+    };
+    const docGallery = {
+      querySelectorAll: sel => (sel === '#gallery img.rsImg' ? [rsImg] : (sel === 'img' ? [hoverImg, rsImg] : [])),
+      querySelector: () => null,
+    };
+    assert.equal(extractDetailImageUrl(docGallery), 'https://imgsrv.toppreise.ch/img/818734/720-f3dabf');
+
+    const docOg = {
+      querySelectorAll: () => [],
+      querySelector: sel => (sel.includes('og:image') ? { getAttribute: () => 'https://imgsrv.toppreise.ch/img/818734/360-f3dabf' } : null),
+    };
+    assert.equal(extractDetailImageUrl(docOg), 'https://imgsrv.toppreise.ch/img/818734/360-f3dabf');
+
+    const docLd = {
+      querySelector: () => null,
+      querySelectorAll: sel => (sel === 'script[type="application/ld+json"]'
+        ? [{ textContent: JSON.stringify({ '@type': 'Product', image: ['https://imgsrv.toppreise.ch/img/818734/400-f3dabf'] }) }]
+        : []),
+    };
+    assert.equal(extractDetailImageUrl(docLd), 'https://imgsrv.toppreise.ch/img/818734/400-f3dabf');
+  });
+});
+

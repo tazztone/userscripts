@@ -110,6 +110,103 @@ describe('UI modal & controls', () => {
     }
   });
 
+  it('openSharePreviewModal shows inline retry chip on failed product image, keeps send enabled, and swaps in retried image', async () => {
+    const { openSharePreviewModal, closeSharePreviewModal } = await import('../../src/ui/modal-share-preview.js');
+    const prevDoc = globalThis.document;
+    const prevCreateObj = URL.createObjectURL;
+    const prevRevokeObj = URL.revokeObjectURL;
+    const body = createMockNode('body');
+    const head = createMockNode('head');
+    const docEl = createMockNode('html');
+    const elementsById = new Map();
+    const makeEl = (tag) => {
+      const node = createMockNode(tag);
+      node.isConnected = true;
+      node.replaceWith = (replacement) => {
+        const p = node.parentElement;
+        if (!p) return;
+        const idx = p.children.indexOf(node);
+        if (idx >= 0) {
+          p.children.splice(idx, 1, replacement);
+          replacement.parentElement = p;
+          node.parentElement = null;
+          node.isConnected = false;
+        }
+      };
+      let realId = '';
+      Object.defineProperty(node, 'id', {
+        get: () => realId,
+        set: v => {
+          if (realId) elementsById.delete(realId);
+          realId = v;
+          if (v) elementsById.set(v, node);
+        }
+      });
+      return node;
+    };
+    const imagesEl = makeEl('div');
+    const btn = makeEl('button');
+    btn.className = 'tp-share-channel-btn';
+    btn.dataset.channelId = 'c1';
+    btn.disabled = true;
+
+    globalThis.document = {
+      createElement: (tag) => {
+        const node = makeEl(tag);
+        if (tag === 'dialog') {
+          node.querySelector = (sel) => (sel === '#tp-share-preview-images' ? imagesEl : null);
+          node.querySelectorAll = (sel) => (sel === '.tp-share-channel-btn' ? [btn] : []);
+        }
+        return node;
+      },
+      getElementById: id => elementsById.get(id) || null,
+      body,
+      documentElement: docEl,
+      head,
+    };
+    URL.createObjectURL = () => 'blob:mock-prod';
+    URL.revokeObjectURL = () => {};
+    try {
+      const controller = openSharePreviewModal({
+        channels: [{ id: 'c1', name: 'Deals' }]
+      });
+      let retryCalls = 0;
+      let decodeErrCalls = 0;
+      controller.updateContent({
+        formattedContent: 'Deal ready',
+        productBlob: null,
+        productImageFailed: true,
+        onRetryProductImage: async () => {
+          retryCalls++;
+          return new Blob(['retried'], { type: 'image/jpeg' });
+        },
+        onProductImageDecodeError: () => {
+          decodeErrCalls++;
+        }
+      });
+      assert.equal(btn.disabled, false, 'send button remains enabled despite failed product image');
+      const retryChip = imagesEl.children[0];
+      assert.equal(retryChip?.id, 'tp-share-prod-retry-chip');
+      const retryBtn = retryChip.children.find(c => c.id === 'tp-share-prod-retry-btn');
+      assert.ok(retryBtn);
+
+      await retryBtn._listeners.click[0]();
+      assert.equal(retryCalls, 1);
+      const swappedImg = imagesEl.children[0];
+      assert.equal(swappedImg.tagName, 'IMG');
+      assert.equal(swappedImg.src, 'blob:mock-prod');
+
+      swappedImg._listeners.error[0]();
+      assert.equal(decodeErrCalls, 1);
+      assert.equal(imagesEl.children[0]?.id, 'tp-share-prod-retry-chip');
+    } finally {
+      closeSharePreviewModal();
+      URL.createObjectURL = prevCreateObj;
+      URL.revokeObjectURL = prevRevokeObj;
+      if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+    }
+  });
+
   it('mini-toggle syncMiniToggle and paintCycleButton update button state', async () => {
     const { syncMiniToggle, paintCycleButton } = await import('../../src/ui/mini-toggle.js');
     const stateEl = createMockNode('span');

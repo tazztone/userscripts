@@ -215,6 +215,26 @@ export const SHADOW_SECTION_STYLES = `
     object-fit: contain;
     background: #fff;
   }
+  .tp-share-img-retry-chip {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px dashed var(--tp-line-soft);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 12px;
+  }
+  .tp-share-img-retry-label {
+    color: var(--tp-warn-txt, #f59e0b);
+    font-weight: 500;
+  }
+  .tp-share-img-retry-btn {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
   .tp-share-preview-footer {
     display: flex;
     justify-content: space-between;

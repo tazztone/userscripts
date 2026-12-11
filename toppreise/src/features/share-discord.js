@@ -6,7 +6,9 @@
 
 import { renderDiscordChart, rasterizeSvgToPngBlob } from '../ui/sparkline.js';
 import { priceToCents } from '../domain/price.js';
-import { fetchWithTimeout, gmRequestWithTimeout, parseRetryHeaderMs } from '../state/net.js';
+import { fetchWithTimeout, gmRequestWithTimeout, parseRetryHeaderMs, backoffMs } from '../state/net.js';
+import { lruSet } from '../scanner/cache.js';
+import { isPlaceholderImageUrl } from '../page/product-offers.js';
 
 export const isDiscordWebhookUrl = url =>
   typeof url === 'string' &&
@@ -63,12 +65,30 @@ export function renderSparklinePng(timeSeries, width = 360, height = 100, title 
   }
 }
 
+const IMAGE_ACCEPT_HEADER = 'image/png,image/jpeg,image/webp,image/gif,*/*;q=0.5';
+const IMAGE_MIME_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/png': 'png',
+};
+
+export function productImageFilename(blob) {
+  const mime = String(blob?.type || '').toLowerCase().split(';')[0].trim();
+  return `produkt.${IMAGE_MIME_EXT[mime] || 'png'}`;
+}
+
 const validateImageBlob = blob => {
   if (!blob?.size) throw new Error('Leeres Bild');
   if (blob.size > 8 * 1024 * 1024) throw new Error('Bild zu gross');
-  if (blob.type && !blob.type.startsWith('image/')) throw new Error('Ungültiges Bild');
+  if (blob.type && (!blob.type.startsWith('image/') || /^image\/svg/i.test(blob.type))) {
+    throw new Error('Ungültiges Bild');
+  }
   return blob;
 };
+
+const isRetryableImageStatus = status => status === 429 || (status >= 500 && status < 600);
 
 // PNG als Attachment (multipart mit payload_json). Scheitert der Upload,
 // postet der Caller ohne Bild nach (Text-Sparkline trägt den Trend).
@@ -76,40 +96,130 @@ const validateImageBlob = blob => {
 // Produkt-Bytes für den Upload holen (same-origin via GM-Transport, kein CORS-
 // Problem). URL-Embeds verlieren gegen Inline-Attachments in der Thread-
 // Vorschau — darum wird das Produkt als erste Attachment-Datei mitgeschickt.
-export function fetchImageBlob(imageUrl, timeoutMs = 10000) {
-  return new Promise((resolve, reject) => {
+export async function fetchImageBlob(imageUrl, timeoutMs = 10000, { maxRetries = 1, retryDelayMs = 300 } = {}) {
+  if (typeof imageUrl !== 'string' || !/^https?:\/\//i.test(imageUrl.trim())) {
+    throw new Error('Ungültige Bild-URL');
+  }
+  const url = imageUrl.trim();
+  if (isPlaceholderImageUrl(url)) {
+    throw new Error('Ungültige Bild-URL');
+  }
+  let isToppreiseHost = false;
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    const own = (typeof location !== 'undefined' && location.hostname ? location.hostname : 'www.toppreise.ch').toLowerCase();
+    isToppreiseHost = h === own || h === 'toppreise.ch' || h.endsWith('.toppreise.ch');
+    const isAllowedHost = isToppreiseHost || h === 'graph.keepa.com' || h.endsWith('.keepa.com');
+    if (!isAllowedHost) throw new Error('Ungültige Bild-URL');
+  } catch {
+    throw new Error('Ungültige Bild-URL');
+  }
+
+  const hasGm = typeof GM_xmlhttpRequest !== 'undefined';
+  const hasFetch = typeof fetch !== 'undefined';
+  if (!hasGm && !hasFetch) {
+    throw new Error('Kein HTTP-Transport verfügbar');
+  }
+
+  const startedAt = Date.now();
+  const attempts = Math.max(0, Number(maxRetries) || 0);
+  const gmHeaders = {
+    Accept: IMAGE_ACCEPT_HEADER,
+    ...(isToppreiseHost ? { Referer: 'https://www.toppreise.ch/' } : null),
+  };
+
+  for (let attempt = 0; attempt <= attempts; attempt++) {
+    const elapsed = Date.now() - startedAt;
+    const remainingMs = Math.max(1000, timeoutMs - elapsed);
+    const canRetry = attempt < attempts && elapsed < timeoutMs * 0.7;
+
     try {
-      if (typeof imageUrl !== 'string' || !/^https?:\/\//i.test(imageUrl.trim())) return reject(new Error('Ungültige Bild-URL'));
-      try {
-        const h = new URL(imageUrl.trim()).hostname.toLowerCase();
-        const own = (typeof location !== 'undefined' && location.hostname ? location.hostname : 'www.toppreise.ch').toLowerCase();
-        const isAllowedHost = h === own || h === 'toppreise.ch' || h.endsWith('.toppreise.ch') || h === 'graph.keepa.com' || h.endsWith('.keepa.com');
-        if (!isAllowedHost) return reject(new Error('Ungültige Bild-URL'));
-      } catch { return reject(new Error('Ungültige Bild-URL')); }
-      const url = imageUrl.trim();
-      if (typeof GM_xmlhttpRequest !== 'undefined') {
-        gmRequestWithTimeout({ method: 'GET', url, responseType: 'blob' }, { timeoutMs, source: 'discord', label: 'image' })
-          .then(res => {
-            if (res.status >= 200 && res.status < 300 && res?.response) {
-              const blob = res.response instanceof Blob ? res.response : new Blob([res.response]);
-              resolve(validateImageBlob(blob));
-            } else {
-              reject(new Error(`Bild-Download ${res.status}`));
-            }
-          })
-          .catch(err => reject(err?.message?.includes('Bild') ? err : new Error(err?.timeout ? 'Timeout' : 'Netzwerkfehler')));
-      } else if (typeof fetch !== 'undefined') {
-        fetchWithTimeout(url, {}, { timeoutMs, source: 'discord', label: 'image', readAs: 'blob' })
-          .then(({ res, body: blob }) => {
-            if (res.status >= 200 && res.status < 300) resolve(validateImageBlob(blob));
-            else reject(new Error(`Bild-Download ${res.status}`));
-          })
-          .catch(err => reject(err?.message?.includes('Bild') ? err : new Error(err?.timeout ? 'Timeout' : 'Netzwerkfehler')));
-      } else {
-        reject(new Error('Kein HTTP-Transport verfügbar'));
+      if (hasGm) {
+        const res = await gmRequestWithTimeout(
+          { method: 'GET', url, responseType: 'blob', headers: gmHeaders },
+          { timeoutMs: remainingMs, source: 'discord', label: 'image' }
+        );
+        if (res.status >= 200 && res.status < 300 && res?.response) {
+          const blob = res.response instanceof Blob ? res.response : new Blob([res.response]);
+          return validateImageBlob(blob);
+        }
+        if (canRetry && isRetryableImageStatus(res.status)) {
+          const retryHdr = discordHeaderVal(res?.responseHeaders, 'Retry-After');
+          const wait = Math.min(2500, parseRetryHeaderMs(retryHdr) ?? backoffMs(attempt, retryDelayMs));
+          await new Promise(r => setTimeout(r, wait));
+          continue;
+        }
+        throw new Error(`Bild-Download ${res.status}`);
       }
-    } catch (err) { reject(err); }
+      const { res, body: blob } = await fetchWithTimeout(
+        url,
+        { headers: { Accept: IMAGE_ACCEPT_HEADER } },
+        { timeoutMs: remainingMs, source: 'discord', label: 'image', readAs: 'blob' }
+      );
+      if (res.status >= 200 && res.status < 300) {
+        return validateImageBlob(blob);
+      }
+      if (canRetry && isRetryableImageStatus(res.status)) {
+        const retryHdr = discordHeaderVal(res?.headers, 'Retry-After');
+        const wait = Math.min(2500, parseRetryHeaderMs(retryHdr) ?? backoffMs(attempt, retryDelayMs));
+        await new Promise(r => setTimeout(r, wait));
+        continue;
+      }
+      throw new Error(`Bild-Download ${res.status}`);
+    } catch (err) {
+      if (err?.message?.includes('Bild')) throw err;
+      if (canRetry && !err?.cancelled) {
+        await new Promise(r => setTimeout(r, Math.min(2500, backoffMs(attempt, retryDelayMs))));
+        continue;
+      }
+      throw new Error(err?.timeout ? 'Timeout' : 'Netzwerkfehler');
+    }
+  }
+  throw new Error('Netzwerkfehler');
+}
+
+const IMAGE_BLOB_CACHE_MAX = 40;
+const imageBlobCache = new Map();
+const imageBlobInFlight = new Map();
+
+export function clearImageBlobCache() {
+  imageBlobCache.clear();
+  imageBlobInFlight.clear();
+}
+
+export function evictCachedImageBlob(imageUrl) {
+  const url = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+  if (url) imageBlobCache.delete(url);
+}
+
+export function fetchCachedImageBlob(imageUrl, { timeoutMs = 10000, forceRefresh = false } = {}) {
+  const url = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+  if (!url) return Promise.reject(new Error('Ungültige Bild-URL'));
+
+  if (forceRefresh) {
+    imageBlobCache.delete(url);
+  } else if (imageBlobCache.has(url)) {
+    const cached = imageBlobCache.get(url);
+    imageBlobCache.delete(url);
+    imageBlobCache.set(url, cached);
+    return Promise.resolve(cached);
+  }
+
+  if (!forceRefresh && imageBlobInFlight.has(url)) {
+    return imageBlobInFlight.get(url);
+  }
+
+  const req = fetchImageBlob(url, timeoutMs).then(blob => {
+    lruSet(imageBlobCache, url, blob, IMAGE_BLOB_CACHE_MAX);
+    return blob;
   });
+  const tracked = req.finally(() => {
+    if (imageBlobInFlight.get(url) === tracked) {
+      imageBlobInFlight.delete(url);
+    }
+  });
+  imageBlobInFlight.set(url, tracked);
+  return tracked;
 }
 
 // Enriched rejection: {status, body, retryAfterMs} let the caller tell a
@@ -191,21 +301,23 @@ export function postDealImageToDiscord(webhookUrl, content, pngBlob, options = {
   return new Promise((resolve, reject) => {
     try {
       if (!isDiscordWebhookUrl(webhookUrl)) return reject(new Error('Ungültige Webhook-URL'));
-      if (!(pngBlob instanceof Blob)) return reject(new Error('Ungültige Bilddaten'));
       if (typeof FormData === 'undefined') return reject(new Error('Kein Multipart-Transport'));
-      const form = new FormData();
-      const body = { content, allowed_mentions: { parse: [] } };
       const productBlob = options.productImageBlob instanceof Blob ? options.productImageBlob : null;
+      const chartBlob = pngBlob instanceof Blob ? pngBlob : null;
       const keepaBlob = options.keepaImageBlob instanceof Blob ? options.keepaImageBlob : null;
 
       const files = [];
-      if (productBlob) files.push({ name: 'produkt.png', blob: productBlob });
-      files.push({ name: 'preisverlauf.png', blob: pngBlob });
+      if (productBlob) files.push({ name: productImageFilename(productBlob), blob: productBlob });
+      if (chartBlob) files.push({ name: 'preisverlauf.png', blob: chartBlob });
       if (keepaBlob) files.push({ name: 'keepa.png', blob: keepaBlob });
+      if (files.length === 0) return reject(new Error('Ungültige Bilddaten'));
+
+      const form = new FormData();
+      const body = { content, allowed_mentions: { parse: [] } };
 
       if (files.length > 1) {
         body.embeds = files.map(f => ({ image: { url: `attachment://${f.name}` } }));
-      } else if (typeof options.productImageUrl === 'string' && options.productImageUrl) {
+      } else if (chartBlob && typeof options.productImageUrl === 'string' && options.productImageUrl && !isPlaceholderImageUrl(options.productImageUrl)) {
         body.embeds = [{ image: { url: options.productImageUrl } }];
       }
       if (typeof options.threadName === 'string' && options.threadName) body.thread_name = options.threadName;
@@ -213,7 +325,7 @@ export function postDealImageToDiscord(webhookUrl, content, pngBlob, options = {
       if (files.length > 1) {
         files.forEach((f, idx) => form.append(`files[${idx}]`, f.blob, f.name));
       } else {
-        form.append('file', pngBlob, 'preisverlauf.png');
+        form.append('file', files[0].blob, files[0].name);
       }
       discordPost({ url: withWaitQuery(webhookUrl), data: form, timeoutMs: 20000, label: 'multipart' })
         .then(resolve, err => reject(err?.message === 'Kein HTTP-Transport verfügbar' ? new Error('Kein Multipart-Transport') : err));
@@ -224,7 +336,9 @@ export function postDealImageToDiscord(webhookUrl, content, pngBlob, options = {
 export function postDealToDiscord(webhookUrl, content, options = {}) {
   if (!isDiscordWebhookUrl(webhookUrl)) return Promise.reject(new Error('Ungültige Webhook-URL'));
   const body = { content, allowed_mentions: { parse: [] } };
-  if (typeof options.productImageUrl === 'string' && options.productImageUrl) body.embeds = [{ image: { url: options.productImageUrl } }];
+  if (typeof options.productImageUrl === 'string' && options.productImageUrl && !isPlaceholderImageUrl(options.productImageUrl)) {
+    body.embeds = [{ image: { url: options.productImageUrl } }];
+  }
   if (typeof options.threadName === 'string' && options.threadName) body.thread_name = options.threadName;
   return discordPost({
     url: withWaitQuery(webhookUrl),

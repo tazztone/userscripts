@@ -56,7 +56,7 @@ export function isComparisonButtonActive(btn) {
 }
 
 function buildItemFromCard(card, cd, useShipping) {
-  const { title, url, imageUrl } = extractShareData(card);
+  const { title, url, imageUrl } = extractShareData(card, { freshImage: true });
   const priceText = cd.cardPrice > 0 ? `CHF ${cd.cardPrice.toFixed(2)}` : '';
   const cachedD = cd.pid ? getCachedDealer(cd.pid, useShipping) : null;
   const dealer = extractDealer(card, useShipping) || cachedD?.dealer || '';
