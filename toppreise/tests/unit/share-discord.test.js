@@ -939,6 +939,34 @@ describe('postDealImageToDiscord', () => {
     assert.equal(seen.data.get('file'), null);
   });
 
+  it('attaches reference footer to keepa.png embed only when keepaIsReference is true', async () => {
+    let seen = null;
+    globalThis.GM_xmlhttpRequest = opts => {
+      seen = opts;
+      opts.onload({ status: 200 });
+    };
+    await postDealImageToDiscord(HOOK, 'hi', new Blob(['chart']), {
+      keepaImageBlob: new Blob(['keepa']),
+      keepaIsReference: true,
+      keepaFooterText: 'Amazon.de Keepa-Verlauf (nur zur Referenz · Amazon.de: CHF 129.00, nicht günstigstes Angebot)'
+    });
+    const refPayload = JSON.parse(seen.data.get('payload_json'));
+    assert.deepEqual(refPayload.embeds[1], {
+      image: { url: 'attachment://keepa.png' },
+      footer: { text: 'Amazon.de Keepa-Verlauf (nur zur Referenz · Amazon.de: CHF 129.00, nicht günstigstes Angebot)' }
+    });
+
+    await postDealImageToDiscord(HOOK, 'hi', new Blob(['chart']), {
+      keepaImageBlob: new Blob(['keepa']),
+      keepaIsReference: false,
+      keepaFooterText: 'should not appear'
+    });
+    const normalPayload = JSON.parse(seen.data.get('payload_json'));
+    assert.deepEqual(normalPayload.embeds[1], {
+      image: { url: 'attachment://keepa.png' }
+    });
+  });
+
   it('uses MIME-accurate product filename and uploads product image even without a price chart', async () => {
     let seen = null;
     globalThis.GM_xmlhttpRequest = opts => {

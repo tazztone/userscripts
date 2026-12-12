@@ -215,6 +215,26 @@ export const SHADOW_SECTION_STYLES = `
     object-fit: contain;
     background: #fff;
   }
+  .tp-share-preview-keepa-wrap {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .tp-share-preview-keepa-wrap.tp-share-preview-keepa-ref .tp-share-preview-keepa-img {
+    border-style: dashed;
+  }
+  .tp-share-preview-ref-caption {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--tp-mut);
+    background: var(--tp-bg-sub);
+    border: 1px solid var(--tp-line-soft);
+    border-radius: 4px;
+    padding: 1px 6px;
+    line-height: 1.3;
+  }
   .tp-share-img-retry-chip {
     display: inline-flex;
     flex-direction: column;

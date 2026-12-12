@@ -16,23 +16,36 @@ import { openTabUrl } from '../utils/common.js';
 import { formatSearchQuery, formatReviewTooltip } from './tavily-search.js';
 import { openAiPopover } from '../ui/badges/card-ai-popover.js';
 import { openAiLauncherPopover } from '../ui/ai-launcher-popover.js';
-import { openSparklinePopout, renderSparkline } from '../ui/sparkline.js';
-import { extractShareData, extractDetailImageUrl, parseProductOffers, pickCheapestOffer, jsonLdOfferTotal, isAllowedAmazonUrl, parseAmazonAsin } from '../page/product-offers.js';
+import { openSparklinePopout, renderSparkline, mountKeepaSection } from '../ui/sparkline.js';
+import { extractShareData, extractDetailImageUrl, parseProductOffers, pickCheapestOffer, pickAmazonOffer, parseAmazonDomain, jsonLdOfferTotal, isAllowedAmazonUrl, parseAmazonAsin } from '../page/product-offers.js';
 import { triggerDiscordShare } from '../ui/badges/card-share.js';
-import { getSharedDeal, fullSeries, isPriceCacheHydrated, ensurePriceCacheHydrated, setCachedDealer, setCachedAsin } from '../scanner/cache.js';
+import { getSharedDeal, fullSeries, isPriceCacheHydrated, ensurePriceCacheHydrated, setCachedDealer, setCachedAmazonOffer, setCachedAsin } from '../scanner/cache.js';
 import { isIdbAvailable } from '../state/idb.js';
 import { setHtmlIfChanged, setTitleIfChanged } from '../ui/badges/dom-helpers.js';
 
 let detailRun = 0;
+let nativeChartObserver = null;
+let nativeChartCtx = null;
+let nativeChartClickBound = false;
+
+function disconnectNativeChartObserver() {
+  if (nativeChartObserver) {
+    try { nativeChartObserver.disconnect(); } catch {}
+    nativeChartObserver = null;
+  }
+}
 
 function removeStatsDecorations() {
   document.querySelectorAll('#tp-detail-subline, .tp-detail-subline, #tp-detail-sparkline, .tp-detail-sparkline').forEach(el => el.remove());
 }
 
 export const removeDetailDecorations = () => {
+  disconnectNativeChartObserver();
+  nativeChartCtx = null;
   removeStatsDecorations();
   document.querySelectorAll('#tp-detail-share-btn, .tp-detail-share-btn').forEach(el => el.remove());
   document.querySelectorAll('.tp-detail-review-btn').forEach(el => el.remove());
+  document.querySelectorAll('.tp-native-chart-keepa').forEach(el => el.remove());
 };
 
 export function getDetailHeadings() {
@@ -394,18 +407,24 @@ export function renderDetailSparkline(pid, title, currentPrice, stats, priceBasi
   }
   sparkContainer.dataset.tpSparkSig = sig;
 
-  const best = pickCheapestOffer(parseProductOffers(document), useShipping);
-  const pageUrl = typeof location !== 'undefined' ? location.href : '';
-  let resolvedDirectUrl = pageUrl;
-  if (best?.url) {
+  const liveOffers = parseProductOffers(document);
+  const best = pickCheapestOffer(liveOffers, useShipping);
+  const amz = pickAmazonOffer(liveOffers, useShipping);
+  const pageUrl = (typeof location !== 'undefined' && /^https?:/i.test(location.href)) ? location.href : 'https://www.toppreise.ch/';
+  const resolveOfferUrl = raw => {
+    if (!raw || typeof raw !== 'string') return '';
     try {
-      resolvedDirectUrl = pageUrl ? new URL(best.url, pageUrl).href : best.url;
+      return new URL(raw, pageUrl).href;
     } catch {
-      resolvedDirectUrl = best.url;
+      return raw;
     }
-  }
+  };
   sparkContainer._tpDealer = best?.dealer || '';
-  sparkContainer._tpDirectUrl = resolvedDirectUrl;
+  sparkContainer._tpDirectUrl = best?.url ? resolveOfferUrl(best.url) : pageUrl;
+  sparkContainer._tpAmazonUrl = amz?.url ? resolveOfferUrl(amz.url) : '';
+  sparkContainer._tpAmazonDealer = amz?.dealer || '';
+  sparkContainer._tpAmazonPrice = amz?.price || 0;
+  sparkContainer._tpUseShipping = useShipping;
 
   if (!sparkContainer.dataset.tpPopoutBound) {
     sparkContainer.dataset.tpPopoutBound = 'true';
@@ -413,8 +432,14 @@ export function renderDetailSparkline(pid, title, currentPrice, stats, priceBasi
       openSparklinePopout(sparkContainer._tpSeries, {
         title: sparkContainer._tpTitle || title,
         pid: sparkContainer._tpPid ?? pid,
+        productUrl: typeof location !== 'undefined' ? location.href : '',
         dealer: sparkContainer._tpDealer || '',
-        directUrl: sparkContainer._tpDirectUrl || (typeof location !== 'undefined' ? location.href : '')
+        directUrl: sparkContainer._tpDirectUrl || (typeof location !== 'undefined' ? location.href : ''),
+        amazonUrl: sparkContainer._tpAmazonUrl || '',
+        amazonDealer: sparkContainer._tpAmazonDealer || '',
+        amazonPrice: sparkContainer._tpAmazonPrice || 0,
+        doc: document,
+        useShipping: Boolean(sparkContainer._tpUseShipping)
       });
     };
     sparkContainer.addEventListener('click', e => {
@@ -437,20 +462,118 @@ export function renderDetailSparkline(pid, title, currentPrice, stats, priceBasi
   }
 }
 
+function isNativeChartDialogOpen(dialogEl) {
+  if (!dialogEl) return false;
+  const modal = dialogEl.querySelector?.('.modal') || dialogEl;
+  if (modal.classList?.contains('show') || modal.classList?.contains('in')) return true;
+  if (modal.style?.display && modal.style.display !== 'none') return true;
+  return false;
+}
+
+function mountKeepaInNativeChartDialog(dialogEl) {
+  if (!dialogEl || !nativeChartCtx || CONFIG?.KEEPA_CHART_ENABLED === false) return;
+  const contentEl = dialogEl.querySelector?.('.AbstractDialog_Content') || dialogEl.querySelector?.('.modal-body');
+  if (!contentEl) return;
+  const sig = `${nativeChartCtx.pid}:${nativeChartCtx.useShipping ? 's' : 'p'}`;
+  const existing = contentEl.querySelector?.('.tp-native-chart-keepa');
+  if (existing && existing.dataset?.tpKeepaSig === sig) return;
+  existing?.remove();
+
+  const liveOffers = parseProductOffers(document);
+  const best = pickCheapestOffer(liveOffers, nativeChartCtx.useShipping);
+  const amz = pickAmazonOffer(liveOffers, nativeChartCtx.useShipping);
+  const pageUrl = (typeof location !== 'undefined' && /^https?:/i.test(location.href)) ? location.href : 'https://www.toppreise.ch/';
+  const resolveOfferUrl = raw => {
+    if (!raw || typeof raw !== 'string') return '';
+    try { return new URL(raw, pageUrl).href; } catch { return raw; }
+  };
+
+  let section = null;
+  section = mountKeepaSection(contentEl, {
+    title: nativeChartCtx.title,
+    pid: nativeChartCtx.pid,
+    productUrl: pageUrl,
+    dealer: best?.dealer || '',
+    directUrl: best?.url ? resolveOfferUrl(best.url) : '',
+    amazonUrl: amz?.url ? resolveOfferUrl(amz.url) : '',
+    amazonDealer: amz?.dealer || '',
+    amazonPrice: amz?.price || 0,
+    doc: document,
+    useShipping: nativeChartCtx.useShipping
+  }, {
+    sectionId: '',
+    extraClass: 'tp-native-chart-keepa',
+    isClosed: () => !section || !section.isConnected
+  });
+  if (section) {
+    if (section.dataset) section.dataset.tpKeepaSig = sig;
+  }
+}
+
+export function bindNativePriceChartKeepa({ pid, title, priceBasis }) {
+  if (typeof document === 'undefined' || !pid) return;
+  nativeChartCtx = { pid, title: title || '', useShipping: priceBasis ? priceBasis === 'shipping' : isShippingPriceActive() };
+  if (CONFIG?.KEEPA_CHART_ENABLED === false) {
+    document.querySelectorAll('.tp-native-chart-keepa').forEach(el => el.remove());
+    return;
+  }
+  const syncOpenDialogs = () => {
+    const dialogs = document.querySelectorAll?.('.AbstractDialog_PriceChartDialog') || [];
+    for (const dlg of dialogs) {
+      if (isNativeChartDialogOpen(dlg)) mountKeepaInNativeChartDialog(dlg);
+    }
+  };
+  syncOpenDialogs();
+
+  if (!nativeChartClickBound && typeof document.addEventListener === 'function') {
+    nativeChartClickBound = true;
+    document.addEventListener('click', e => {
+      if (!nativeChartCtx || CONFIG?.KEEPA_CHART_ENABLED === false) return;
+      const trigger = e.target?.closest?.('.f_showPriceChartDialog, .Plugin_PriceChartButton');
+      if (!trigger) return;
+      const siblingDlg = trigger.closest?.('.Plugin_PriceChartButton')?.querySelector?.('.AbstractDialog_PriceChartDialog')
+        || (trigger.nextElementSibling?.classList?.contains?.('AbstractDialog_PriceChartDialog') ? trigger.nextElementSibling : null);
+      setTimeout(() => {
+        if (siblingDlg) mountKeepaInNativeChartDialog(siblingDlg);
+        syncOpenDialogs();
+      }, 0);
+    }, true);
+  }
+
+  disconnectNativeChartObserver();
+  if (typeof MutationObserver !== 'undefined') {
+    const dialogs = Array.from(document.querySelectorAll?.('.AbstractDialog_PriceChartDialog') || []);
+    if (dialogs.length) {
+      nativeChartObserver = new MutationObserver(mutations => {
+        if (!nativeChartCtx || CONFIG?.KEEPA_CHART_ENABLED === false) return;
+        for (const m of mutations) {
+          const dlg = m.target?.closest?.('.AbstractDialog_PriceChartDialog')
+            || (m.target?.classList?.contains?.('AbstractDialog_PriceChartDialog') ? m.target : null);
+          if (dlg && isNativeChartDialogOpen(dlg)) mountKeepaInNativeChartDialog(dlg);
+        }
+      });
+      for (const dlg of dialogs) {
+        nativeChartObserver.observe(dlg, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+      }
+    }
+  }
+}
+
 function seedDetailOfferCaches(pid) {
   if (!pid || typeof document === 'undefined') return;
   const liveOffers = parseProductOffers(document);
   if (!liveOffers.length) return;
   const totalOffers = jsonLdOfferTotal(document);
-  const pageUrl = typeof location !== 'undefined' ? location.href : '';
+  const pageUrl = (typeof location !== 'undefined' && /^https?:/i.test(location.href)) ? location.href : 'https://www.toppreise.ch/';
   const resolveUrl = raw => {
     if (!raw || typeof raw !== 'string') return '';
     try {
-      const u = pageUrl ? new URL(raw, pageUrl).href : raw;
+      const u = new URL(raw, pageUrl).href;
       return /^https?:/i.test(u) ? u : '';
     } catch { return ''; }
   };
   let foundAsin = null;
+  let foundDomain = '';
   for (const useShip of [false, true]) {
     const best = pickCheapestOffer(liveOffers, useShip);
     if (!best?.dealer) continue;
@@ -458,18 +581,32 @@ function seedDetailOfferCaches(pid) {
     setCachedDealer(pid, useShip, best.dealer, resolved, undefined, liveOffers.length, totalOffers);
     if (!foundAsin && resolved && isAllowedAmazonUrl(resolved)) {
       foundAsin = parseAmazonAsin(resolved);
+      if (foundAsin) foundDomain = parseAmazonDomain(resolved);
     }
   }
+  const amzP = pickAmazonOffer(liveOffers, false);
+  const amzS = pickAmazonOffer(liveOffers, true);
+  const amzPrimary = amzP || amzS;
+  setCachedAmazonOffer(pid, {
+    checked: true,
+    dealer: amzPrimary?.dealer || '',
+    url: amzPrimary?.url ? resolveUrl(amzPrimary.url) : '',
+    product: amzP?.product || amzPrimary?.product || 0,
+    shipping: amzS?.shipping || amzPrimary?.shipping || 0
+  });
   if (!foundAsin) {
     for (const o of liveOffers) {
       const resolved = resolveUrl(o.url);
       if (resolved && isAllowedAmazonUrl(resolved)) {
         foundAsin = parseAmazonAsin(resolved);
-        if (foundAsin) break;
+        if (foundAsin) {
+          foundDomain = parseAmazonDomain(resolved);
+          break;
+        }
       }
     }
   }
-  if (foundAsin) setCachedAsin(pid, foundAsin);
+  if (foundAsin) setCachedAsin(pid, foundAsin, null, foundDomain);
 }
 
 export async function processProductDetailPage(domLock = fn => fn(), retryDepth = 0) {
@@ -491,11 +628,12 @@ export async function processProductDetailPage(domLock = fn => fn(), retryDepth 
   const url = shareData.url || (typeof location !== 'undefined' ? location.href : '');
   const imageUrl = extractDetailImageUrl(document) || shareData.imageUrl || '';
 
-  // Render Web Search / AI Review next to each H1 title
+  // Render Web Search / AI Review next to each H1 title and bind native chart dialog Keepa
   domLock(() => {
     for (const h of headings) {
       renderDetailReviewButton(h, title, currentPrice, pid);
     }
+    bindNativePriceChartKeepa({ pid, title, priceBasis });
   });
 
   // Cache may still be hydrating from IDB: await it so a cached product is

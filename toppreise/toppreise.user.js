@@ -2783,6 +2783,17 @@ const STYLES_OVERLAYS = `
     padding-top: 14px !important;
     border-top: 1px solid var(--tp-bdr) !important;
   }
+  .tp-keepa-section[hidden] {
+    display: none !important;
+  }
+  .tp-keepa-section.tp-keepa-reference {
+    border-top-style: dashed !important;
+  }
+  .tp-keepa-section.tp-keepa-compact,
+  .tp-keepa-section.tp-keepa-fallback {
+    margin-top: 10px !important;
+    padding-top: 8px !important;
+  }
   .tp-keepa-header {
     display: flex !important;
     align-items: center !important;
@@ -2790,6 +2801,9 @@ const STYLES_OVERLAYS = `
     margin-bottom: 8px !important;
     gap: 8px !important;
     flex-wrap: wrap !important;
+  }
+  .tp-keepa-header[hidden] {
+    display: none !important;
   }
   .tp-keepa-title {
     color: var(--tp-txt-mid) !important;
@@ -2825,11 +2839,75 @@ const STYLES_OVERLAYS = `
     padding: 8px !important;
     box-sizing: border-box !important;
   }
+  .tp-keepa-section.tp-keepa-reference .tp-keepa-body {
+    border: 1px dashed var(--tp-bdr) !important;
+  }
+  .tp-keepa-section.tp-keepa-compact .tp-keepa-body,
+  .tp-keepa-section.tp-keepa-fallback .tp-keepa-body {
+    min-height: 0 !important;
+    background: transparent !important;
+    padding: 2px 0 !important;
+    align-items: stretch !important;
+  }
   .tp-keepa-status {
     color: var(--tp-mut) !important;
     font-size: 12px !important;
     padding: 16px !important;
     text-align: center !important;
+  }
+  .tp-keepa-section.tp-keepa-compact .tp-keepa-status {
+    padding: 4px 2px !important;
+    font-size: 11.5px !important;
+    text-align: left !important;
+  }
+  .tp-keepa-ref-banner {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    width: 100% !important;
+    margin-bottom: 6px !important;
+    padding: 4px 8px !important;
+    background: var(--tp-bg) !important;
+    border: 1px solid var(--tp-bdr) !important;
+    border-radius: var(--tp-r-sm) !important;
+    box-sizing: border-box !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+  .tp-keepa-ref-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    padding: 1px 6px !important;
+    border-radius: 4px !important;
+    background: var(--tp-bg-sub) !important;
+    border: 1px solid var(--tp-bdr) !important;
+    color: var(--tp-txt-mid) !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.02em !important;
+    text-transform: uppercase !important;
+    white-space: nowrap !important;
+  }
+  .tp-keepa-ref-text {
+    color: var(--tp-mut) !important;
+    font-size: 11px !important;
+    line-height: 1.3 !important;
+  }
+  .tp-keepa-fallback-row {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    font-size: 11.5px !important;
+    color: var(--tp-mut) !important;
+    line-height: 1.35 !important;
+  }
+  .tp-keepa-fallback-text {
+    color: var(--tp-mut) !important;
+  }
+  .tp-keepa-fallback-dot {
+    color: var(--tp-mut) !important;
+    opacity: 0.65 !important;
   }
   .tp-keepa-img {
     max-width: 100% !important;
@@ -2845,6 +2923,17 @@ const STYLES_OVERLAYS = `
     width: 100% !important;
     margin-top: 6px !important;
     font-size: 11px !important;
+  }
+  .tp-native-chart-keepa {
+    margin: 12px 0 4px !important;
+    padding: 10px 12px !important;
+    background: var(--tp-bg) !important;
+    border: 1px solid var(--tp-bdr) !important;
+    border-radius: var(--tp-r-md) !important;
+  }
+  .tp-native-chart-keepa.tp-keepa-compact,
+  .tp-native-chart-keepa.tp-keepa-fallback {
+    padding: 6px 10px !important;
   }
   .tp-ai-sub {
     display: flex !important;
@@ -4695,6 +4784,26 @@ const SHADOW_SECTION_STYLES = `
     border: 1px solid var(--tp-line-soft);
     object-fit: contain;
     background: #fff;
+  }
+  .tp-share-preview-keepa-wrap {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .tp-share-preview-keepa-wrap.tp-share-preview-keepa-ref .tp-share-preview-keepa-img {
+    border-style: dashed;
+  }
+  .tp-share-preview-ref-caption {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--tp-mut);
+    background: var(--tp-bg-sub);
+    border: 1px solid var(--tp-line-soft);
+    border-radius: 4px;
+    padding: 1px 6px;
+    line-height: 1.3;
   }
   .tp-share-img-retry-chip {
     display: inline-flex;
@@ -7879,6 +7988,51 @@ const SHADOW_MODAL_STYLES = `
     } catch (e) {}
   }
 
+  function getCachedAmazonOffer(productId, storage = null) {
+    if (!productId) return { hit: false, checked: false, dealer: '', url: '', product: 0, shipping: 0 };
+    storage = resolveStorage(storage);
+    try {
+      const raw = storage?.getItem(DEALER_CACHE_PREFIX + productId);
+      if (!raw) return { hit: false, checked: false, dealer: '', url: '', product: 0, shipping: 0 };
+      const parsed = JSON.parse(raw);
+      const amz = parsed?.amz;
+      if (!amz || typeof amz !== 'object') return { hit: false, checked: false, dealer: '', url: '', product: 0, shipping: 0 };
+      const slotTime = amz.time ?? parsed?.time ?? 0;
+      if (!isCacheEntryFresh({ time: slotTime })) return { hit: false, checked: false, dealer: '', url: '', product: 0, shipping: 0 };
+      return {
+        hit: true,
+        checked: Boolean(amz.checked),
+        dealer: typeof amz.dealer === 'string' ? amz.dealer : '',
+        url: typeof amz.url === 'string' ? amz.url : '',
+        product: Number.isFinite(+amz.product) && +amz.product > 0 ? +amz.product : 0,
+        shipping: Number.isFinite(+amz.shipping) && +amz.shipping > 0 ? +amz.shipping : 0
+      };
+    } catch (e) {}
+    return { hit: false, checked: false, dealer: '', url: '', product: 0, shipping: 0 };
+  }
+
+  function setCachedAmazonOffer(productId, amazonOffer, storage = null) {
+    if (!productId || !amazonOffer || typeof amazonOffer !== 'object') return;
+    const explicitStorage = storage !== null && storage !== undefined;
+    storage = resolveStorage(storage);
+    try {
+      let prev = {};
+      try { prev = JSON.parse(storage?.getItem(DEALER_CACHE_PREFIX + productId) || '{}'); } catch (e) { /* korrupt: neu schreiben */ }
+      const now = Date.now();
+      const amzEntry = {
+        checked: Boolean(amazonOffer.checked),
+        dealer: typeof amazonOffer.dealer === 'string' ? amazonOffer.dealer : '',
+        url: typeof amazonOffer.url === 'string' ? amazonOffer.url : '',
+        product: Number.isFinite(+amazonOffer.product) && +amazonOffer.product > 0 ? +amazonOffer.product : 0,
+        shipping: Number.isFinite(+amazonOffer.shipping) && +amazonOffer.shipping > 0 ? +amazonOffer.shipping : 0,
+        time: now
+      };
+      const next = { ...prev, time: Math.max(Number(prev?.time) || 0, now), amz: amzEntry };
+      safeStorageSet(storage, DEALER_CACHE_PREFIX + productId, JSON.stringify(next));
+      if (!explicitStorage) broadcastCache({ type: 'dealer', pid: String(productId), amz: amzEntry });
+    } catch (e) {}
+  }
+
   // Geteilt-Markierung pro Produkt+Preis: pid + Preis-Cents als Identität, damit
   // eine Preisänderung die Markierung löst und der Deal neu scharf wird.
   // TTL via isCacheEntryFresh (REAL_DEAL_CACHE_HOURS); clear/prune laufen über
@@ -7917,20 +8071,20 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function getCachedAsinState(productId, storage = null) {
-    if (!productId) return { hit: false, asin: null, unavailable: false };
+    if (!productId) return { hit: false, asin: null, unavailable: false, domain: '' };
     storage = resolveStorage(storage);
     try {
       const raw = storage?.getItem(ASIN_CACHE_PREFIX + productId);
-      if (!raw) return { hit: false, asin: null, unavailable: false };
+      if (!raw) return { hit: false, asin: null, unavailable: false, domain: '' };
       const entry = JSON.parse(raw);
       if (entry?.asin && isCacheEntryFresh({ time: entry.time ?? 0 })) {
-        return { hit: true, asin: entry.asin, unavailable: false };
+        return { hit: true, asin: entry.asin, unavailable: false, domain: typeof entry.domain === 'string' ? entry.domain : '' };
       }
       if (entry?.unavailable === true && isCacheEntryFresh(entry)) {
-        return { hit: true, asin: null, unavailable: true };
+        return { hit: true, asin: null, unavailable: true, domain: '' };
       }
     } catch (e) {}
-    return { hit: false, asin: null, unavailable: false };
+    return { hit: false, asin: null, unavailable: false, domain: '' };
   }
 
   function getCachedAsin(productId, storage = null) {
@@ -7938,14 +8092,16 @@ const SHADOW_MODAL_STYLES = `
     return st.hit && !st.unavailable ? st.asin : null;
   }
 
-  function setCachedAsin(productId, asin, storage = null) {
+  function setCachedAsin(productId, asin, storage = null, domain = null) {
     if (!productId || !asin) return;
     const explicitStorage = storage !== null && storage !== undefined;
     storage = resolveStorage(storage);
     const clean = String(asin).toUpperCase();
+    const cleanDomain = typeof domain === 'string' && domain.trim() ? domain.trim().toLowerCase() : '';
     const time = Date.now();
-    safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time, asin: clean }));
-    if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: clean, unavailable: false, time });
+    const payload = cleanDomain ? { time, asin: clean, domain: cleanDomain } : { time, asin: clean };
+    safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify(payload));
+    if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: clean, domain: cleanDomain, unavailable: false, time });
   }
 
   function setCachedAsinUnavailable(productId, storage = null) {
@@ -7954,7 +8110,7 @@ const SHADOW_MODAL_STYLES = `
     storage = resolveStorage(storage);
     const time = Date.now();
     safeStorageSet(storage, ASIN_CACHE_PREFIX + productId, JSON.stringify({ time, unavailable: true }));
-    if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: null, unavailable: true, time });
+    if (!explicitStorage) broadcastCache({ type: 'asin', pid: String(productId), asin: null, domain: '', unavailable: true, time });
   }
 
   // ─── MODULE: src/ui/mini-toggle.js ──────────────────────────────────────────
@@ -11343,7 +11499,6 @@ const SHADOW_MODAL_STYLES = `
 
 
 
-
   const PRODUCT_PATH_RE = /^\/(?:preisvergleich|price-comparison|comparateur-de-prix)\//;
   const isToppreiseProductUrl = u => {
     try {
@@ -11702,7 +11857,7 @@ const SHADOW_MODAL_STYLES = `
       const dealer = row.querySelector?.('.title')?.textContent?.replace(/\s+/g, ' ').trim() || '';
       const product = parsePrice(row.querySelector?.('.productPrice .Plugin_Price')?.textContent);
       const shipping = parsePrice(row.querySelector?.('.shippingPrice .Plugin_Price')?.textContent);
-      const link = row.querySelector?.('a[href*="ext_de"]');
+      const link = row.querySelector?.('a[href*="ext_de"], a[href*="/ext_"], a[href*="amazon."]');
       const url = link?.getAttribute?.('href') || link?.href || '';
       return { dealer, product: product || 0, shipping: shipping || 0, url: url || '' };
     }).filter(o => o.dealer || o.product > 0 || o.shipping > 0);
@@ -11729,7 +11884,7 @@ const SHADOW_MODAL_STYLES = `
       }
       const product = parsePrice(block.querySelector?.(SELECTORS.price.fallbackProduct)?.textContent);
       const shipping = parsePrice(block.querySelector?.(SELECTORS.price.fallbackShipping)?.textContent);
-      const link = block.querySelector?.('a[href*="/ext_"], a[href*="ext_de"]');
+      const link = block.querySelector?.('a[href*="/ext_"], a[href*="ext_de"], a[href*="amazon."]');
       const url = link?.getAttribute?.('href') || link?.href || block.getAttribute?.('data-link') || '';
       return { dealer: dealer.replace(/\s+/g, ' ').trim(), product: product || 0, shipping: shipping || 0, url: url || '' };
     }).filter(o => o.dealer || o.product > 0 || o.shipping > 0);
@@ -11747,6 +11902,92 @@ const SHADOW_MODAL_STYLES = `
     return best;
   }
 
+  function isAmazonDealer(dealer) {
+    if (!dealer || typeof dealer !== 'string') return false;
+    const trimmed = dealer.trim();
+    if (!trimmed || /^amazon\s+pay$/i.test(trimmed)) return false;
+    return /^amazon\b/i.test(trimmed) || /\bamazon\.(?:de|fr|it|es|co\.uk|com)\b/i.test(trimmed);
+  }
+
+  function parseAmazonDomain(urlOrDealer) {
+    if (!urlOrDealer || typeof urlOrDealer !== 'string') return '';
+    const raw = urlOrDealer.trim().toLowerCase();
+    if (!raw) return '';
+    if (/^https?:\/\//.test(raw)) {
+      try {
+        const host = new URL(raw).hostname.toLowerCase();
+        if (host === 'amazon.de' || host.endsWith('.amazon.de')) return 'de';
+        if (host === 'amazon.fr' || host.endsWith('.amazon.fr')) return 'fr';
+        if (host === 'amazon.it' || host.endsWith('.amazon.it')) return 'it';
+        if (host === 'amazon.es' || host.endsWith('.amazon.es')) return 'es';
+        if (host === 'amazon.co.uk' || host.endsWith('.amazon.co.uk')) return 'co.uk';
+        if (host === 'amazon.com' || host.endsWith('.amazon.com')) return 'com';
+      } catch {}
+      return '';
+    }
+    const m = raw.match(/\bamazon\.(co\.uk|de|fr|it|es|com)\b/);
+    return m ? m[1] : '';
+  }
+
+  function isAmazonOffer(offer) {
+    if (!offer || typeof offer !== 'object') return false;
+    return isAllowedAmazonUrl(offer.url) || isAmazonDealer(offer.dealer);
+  }
+
+  function pickAmazonOffer(offers, useShipping = false) {
+    const amzOffers = (offers || []).filter(isAmazonOffer);
+    if (!amzOffers.length) return null;
+    let best = null;
+    for (const o of amzOffers) {
+      const primary = useShipping ? (o.shipping || 0) : (o.product || 0);
+      const secondary = useShipping ? (o.product || 0) : (o.shipping || 0);
+      const hasUrl = Boolean(o.url);
+      const isDe = parseAmazonDomain(o.url || o.dealer) === 'de' || /^amazon\.de$/i.test((o.dealer || '').trim());
+      const rank = primary > 0 ? 3 : secondary > 0 ? 2 : hasUrl ? 1 : 0;
+      const price = primary > 0 ? primary : secondary > 0 ? secondary : 0;
+      if (!best
+        || rank > best.rank
+        || (rank === best.rank && price > 0 && (best.price === 0 || price < best.price))
+        || (rank === best.rank && price === best.price && hasUrl && !best.hasUrl)
+        || (rank === best.rank && price === best.price && hasUrl === best.hasUrl && isDe && !best.isDe)) {
+        best = {
+          rank,
+          hasUrl,
+          isDe,
+          price,
+          dealer: o.dealer || '',
+          url: o.url || '',
+          product: o.product || 0,
+          shipping: o.shipping || 0
+        };
+      }
+    }
+    if (!best) return null;
+    return {
+      dealer: best.dealer,
+      url: best.url,
+      product: best.product,
+      shipping: best.shipping,
+      price: best.price
+    };
+  }
+
+  function extractAmazonOfferFromCard(card, useShipping = false) {
+    if (!card?.querySelectorAll) return null;
+    const rows = parseDealerRows(card);
+    const amz = pickAmazonOffer(rows, useShipping);
+    if (!amz) return null;
+    return { ...amz, url: amz.url ? resolveHttpUrl(amz.url) : '' };
+  }
+
+  function extractAmazonOfferFromDocument(doc, useShipping = false) {
+    if (!doc?.querySelectorAll) return null;
+    const offers = parseProductOffers(doc);
+    const amz = pickAmazonOffer(offers, useShipping);
+    if (!amz) return null;
+    return { ...amz, url: amz.url ? resolveHttpUrl(amz.url) : '' };
+  }
+
   // Feed-Karten tragen keine Händlerzeilen: Produktseite nachladen (nur bei Klick,
   // same-origin, kein CORS-Problem). Katalog-Zeilen → .Plugin_Offer-Blöcke (inkl.
   // /ext_de-Direktlink zum günstigsten Angebot) → JSON-LD (nur Count). Händler
@@ -11756,7 +11997,7 @@ const SHADOW_MODAL_STYLES = `
     // when present (0 otherwise). Callers keep reading `offers` — no migration.
     const mkOut = () => ({ dealer: '', offers: 0, dealerUrl: '', totalOffers: 0 });
     const out = mkOut();
-    const none = transient => ({ p: out, s: mkOut(), transient });
+    const none = transient => ({ p: out, s: mkOut(), amazonOffer: { p: null, s: null }, amazonChecked: false, transient });
     if (typeof fetch === 'undefined' || typeof DOMParser === 'undefined') return none(false);
     if (!/^https?:\/\//i.test(productUrl || '')) return none(false);
     if (!isToppreiseProductUrl(productUrl)) return none(false);
@@ -11809,7 +12050,18 @@ const SHADOW_MODAL_STYLES = `
               totalOffers: total
             };
           };
-          return { p: side(false), s: side(true), transient: false };
+          const amzSide = useShipping => {
+            const amz = pickAmazonOffer(offers, useShipping);
+            if (!amz) return null;
+            return { ...amz, url: amz.url ? resolveHttpUrl(amz.url, productUrl) : '' };
+          };
+          return {
+            p: side(false),
+            s: side(true),
+            amazonOffer: { p: amzSide(false), s: amzSide(true) },
+            amazonChecked: true,
+            transient: false
+          };
         }
         const scripts = Array.from(doc.querySelectorAll('script[type="application/ld+json"]'));
         for (const s of scripts) {
@@ -11822,6 +12074,8 @@ const SHADOW_MODAL_STYLES = `
               return {
                 p: { dealer: found.dealer, offers: found.offers, dealerUrl: '', totalOffers },
                 s: { dealer: '', offers: found.offers, dealerUrl: '', totalOffers },
+                amazonOffer: { p: null, s: null },
+                amazonChecked: false,
                 transient: false
               };
             }
@@ -11847,10 +12101,18 @@ const SHADOW_MODAL_STYLES = `
 
   async function fetchProductInfoDetailed(productUrl, timeoutMs = 10000, useShipping = false) {
     const empty = () => ({ dealer: '', offers: 0, dealerUrl: '', totalOffers: 0 });
-    if (typeof fetch === 'undefined' || typeof DOMParser === 'undefined') return { info: empty(), altInfo: null, transient: false };
-    if (!/^https?:\/\//i.test(productUrl || '')) return { info: empty(), altInfo: null, transient: false };
-    if (!isToppreiseProductUrl(productUrl)) return { info: empty(), altInfo: null, transient: false };
-    if (Date.now() < getOriginCooldownUntil()) return { info: empty(), altInfo: null, transient: true };
+    if (typeof fetch === 'undefined' || typeof DOMParser === 'undefined') {
+      return { info: empty(), altInfo: null, amazonOffer: null, amazonChecked: false, transient: false };
+    }
+    if (!/^https?:\/\//i.test(productUrl || '')) {
+      return { info: empty(), altInfo: null, amazonOffer: null, amazonChecked: false, transient: false };
+    }
+    if (!isToppreiseProductUrl(productUrl)) {
+      return { info: empty(), altInfo: null, amazonOffer: null, amazonChecked: false, transient: false };
+    }
+    if (Date.now() < getOriginCooldownUntil()) {
+      return { info: empty(), altInfo: null, amazonOffer: null, amazonChecked: false, transient: true };
+    }
     let pending = productInfoInFlight.get(productUrl);
     if (!pending) {
       pending = fetchProductInfoRaw(productUrl, timeoutMs).finally(() => {
@@ -11859,9 +12121,12 @@ const SHADOW_MODAL_STYLES = `
       productInfoInFlight.set(productUrl, pending);
     }
     const raw = await pending;
+    const amz = useShipping ? raw.amazonOffer?.s : raw.amazonOffer?.p;
     return {
       info: { ...(useShipping ? raw.s : raw.p) },
       altInfo: { ...(useShipping ? raw.p : raw.s) },
+      amazonOffer: amz ? { ...amz } : null,
+      amazonChecked: Boolean(raw.amazonChecked),
       transient: raw.transient
     };
   }
@@ -11883,6 +12148,7 @@ const SHADOW_MODAL_STYLES = `
              host === 'amazon.com' || host.endsWith('.amazon.com') ||
              host === 'amazon.fr' || host.endsWith('.amazon.fr') ||
              host === 'amazon.it' || host.endsWith('.amazon.it') ||
+             host === 'amazon.es' || host.endsWith('.amazon.es') ||
              host === 'amazon.co.uk' || host.endsWith('.amazon.co.uk');
     } catch {
       return false;
@@ -11906,6 +12172,7 @@ const SHADOW_MODAL_STYLES = `
     if (!msg?.pid) return;
     lruSet(memoryAsinCache, String(msg.pid), {
       asin: msg.asin ?? null,
+      domain: typeof msg.domain === 'string' ? msg.domain : '',
       unavailable: Boolean(msg.unavailable),
       time: Number(msg.time) || Date.now()
     }, 500);
@@ -11916,37 +12183,52 @@ const SHADOW_MODAL_STYLES = `
     inFlightAsin.clear();
   }
 
+  function getCachedAsinDomain(productId, storage = null) {
+    if (!productId) return '';
+    const pidStr = String(productId);
+    if (memoryAsinCache.has(pidStr)) {
+      const mem = memoryAsinCache.get(pidStr);
+      if (mem && isCacheEntryFresh(mem)) return mem.domain || '';
+    }
+    const cached = getCachedAsinState(pidStr, storage);
+    return cached.hit && !cached.unavailable ? (cached.domain || '') : '';
+  }
+
   // Resolves the Amazon ASIN from a direct dealer link or /ext_de redirect URL.
   // Caches persistently per productId in localStorage and memory.
-  function cacheAsin(productId, asin, storage) {
+  function cacheAsin(productId, asin, storage, domain = '') {
     if (!asin || !productId) return;
-    lruSet(memoryAsinCache, productId, { asin, unavailable: false, time: Date.now() }, 500);
-    setCachedAsin(productId, asin, storage);
+    const pidStr = String(productId);
+    const cleanDomain = typeof domain === 'string' ? domain : '';
+    lruSet(memoryAsinCache, pidStr, { asin, domain: cleanDomain, unavailable: false, time: Date.now() }, 500);
+    setCachedAsin(pidStr, asin, storage, cleanDomain);
   }
 
   function cacheAsinUnavailable(productId, storage) {
     if (!productId) return;
-    lruSet(memoryAsinCache, productId, { asin: null, unavailable: true, time: Date.now() }, 500);
-    setCachedAsinUnavailable(productId, storage);
+    const pidStr = String(productId);
+    lruSet(memoryAsinCache, pidStr, { asin: null, domain: '', unavailable: true, time: Date.now() }, 500);
+    setCachedAsinUnavailable(pidStr, storage);
   }
 
   async function resolveAmazonAsin(directUrl, productId = null, storage = null, fetchFn = null) {
-    if (productId) {
-      if (memoryAsinCache.has(productId)) {
-        const mem = memoryAsinCache.get(productId);
+    const pidStr = productId ? String(productId) : null;
+    if (pidStr) {
+      if (memoryAsinCache.has(pidStr)) {
+        const mem = memoryAsinCache.get(pidStr);
         if (mem && isCacheEntryFresh(mem)) return mem.unavailable ? null : mem.asin;
-        memoryAsinCache.delete(productId);
+        memoryAsinCache.delete(pidStr);
       }
-      const cached = getCachedAsinState(productId, storage);
+      const cached = getCachedAsinState(pidStr, storage);
       if (cached.hit) {
-        lruSet(memoryAsinCache, productId, { asin: cached.asin, unavailable: cached.unavailable, time: Date.now() }, 500);
+        lruSet(memoryAsinCache, pidStr, { asin: cached.asin, domain: cached.domain || '', unavailable: cached.unavailable, time: Date.now() }, 500);
         return cached.asin;
       }
     }
 
     const inlineAsin = isAllowedAmazonUrl(directUrl) ? parseAmazonAsin(directUrl) : null;
     if (inlineAsin) {
-      cacheAsin(productId, inlineAsin, storage);
+      cacheAsin(pidStr, inlineAsin, storage, parseAmazonDomain(directUrl));
       return inlineAsin;
     }
 
@@ -11963,7 +12245,7 @@ const SHADOW_MODAL_STYLES = `
       return null;
     }
 
-    const inFlightKey = productId ? `pid:${productId}` : `url:${target}`;
+    const inFlightKey = pidStr ? `pid:${pidStr}` : `url:${target}`;
     if (inFlightAsin.has(inFlightKey)) {
       return inFlightAsin.get(inFlightKey);
     }
@@ -11975,9 +12257,9 @@ const SHADOW_MODAL_STYLES = `
           const resolvedUrl = res?.url || res?.location || (typeof res === 'string' ? res : '');
           const asin = isAllowedAmazonUrl(resolvedUrl) ? parseAmazonAsin(resolvedUrl) : null;
           if (asin) {
-            cacheAsin(productId, asin, storage);
+            cacheAsin(pidStr, asin, storage, parseAmazonDomain(resolvedUrl));
           } else if (res?.status === undefined || (res.status >= 200 && res.status < 400) || isAllowedAmazonUrl(resolvedUrl)) {
-            cacheAsinUnavailable(productId, storage);
+            cacheAsinUnavailable(pidStr, storage);
           }
           return asin || null;
         } catch {
@@ -12004,9 +12286,9 @@ const SHADOW_MODAL_STYLES = `
           const loc = res?.finalUrl || res?.responseHeaders?.match(/(?:^|\r?\n)location:\s*([^\r\n]+)/i)?.[1] || '';
           const asin = isAllowedAmazonUrl(loc) ? parseAmazonAsin(loc) : null;
           if (asin) {
-            cacheAsin(productId, asin, storage);
+            cacheAsin(pidStr, asin, storage, parseAmazonDomain(loc));
           } else if ((res?.status >= 200 && res?.status < 400) || isAllowedAmazonUrl(loc)) {
-            cacheAsinUnavailable(productId, storage);
+            cacheAsinUnavailable(pidStr, storage);
           }
           return asin || null;
         }
@@ -12018,9 +12300,9 @@ const SHADOW_MODAL_STYLES = `
           );
           const asin = isAllowedAmazonUrl(res.url) ? parseAmazonAsin(res.url) : null;
           if (asin) {
-            cacheAsin(productId, asin, storage);
+            cacheAsin(pidStr, asin, storage, parseAmazonDomain(res.url));
           } else if ((res?.status >= 200 && res?.status < 400) || isAllowedAmazonUrl(res?.url || '')) {
-            cacheAsinUnavailable(productId, storage);
+            cacheAsinUnavailable(pidStr, storage);
           }
           return asin || null;
         }
@@ -12038,6 +12320,178 @@ const SHADOW_MODAL_STYLES = `
         inFlightAsin.delete(inFlightKey);
       }
     }
+  }
+
+  // Unified resolver: finds Amazon ASIN across ALL Toppreise offers (even when
+  // another dealer is cheapest), returning reference status and Amazon offer metadata.
+  async function resolveProductAmazonAsin(opts = {}) {
+    const {
+      pid = null,
+      productUrl = '',
+      directUrl = '',
+      dealer = '',
+      amazonUrl: inputAmazonUrl = '',
+      amazonDealer: inputAmazonDealer = '',
+      amazonPrice: inputAmazonPrice = 0,
+      card = null,
+      doc = null,
+      useShipping = false,
+      storage = null,
+      fetchFn = null,
+      productInfoPromise = null
+    } = opts || {};
+
+    const pidStr = pid ? String(pid) : null;
+    const cachedDealer = pidStr ? getCachedDealer(pidStr, useShipping, storage) : null;
+    let knownDealer = dealer
+      || (card ? extractDealer(card, useShipping) : '')
+      || cachedDealer?.dealer
+      || '';
+
+    let docOffers = null;
+    if (doc) {
+      docOffers = parseProductOffers(doc);
+      if (!knownDealer && docOffers.length) {
+        knownDealer = pickCheapestOffer(docOffers, useShipping)?.dealer || '';
+      }
+    }
+
+    const cachedAmz = pidStr ? getCachedAmazonOffer(pidStr, storage) : { hit: false, checked: false, dealer: '', url: '', product: 0, shipping: 0 };
+    const cachedAmzPrice = cachedAmz.hit ? ((useShipping ? cachedAmz.shipping : cachedAmz.product) || (useShipping ? cachedAmz.product : cachedAmz.shipping) || 0) : 0;
+
+    let amzUrl = inputAmazonUrl || '';
+    let amzDealer = inputAmazonDealer || '';
+    let amzPrice = Number.isFinite(+inputAmazonPrice) && +inputAmazonPrice > 0 ? +inputAmazonPrice : 0;
+
+    if (!amzUrl && (isAmazonDealer(knownDealer) || isAllowedAmazonUrl(directUrl)) && directUrl) {
+      amzUrl = directUrl;
+      if (!amzDealer && isAmazonDealer(knownDealer)) amzDealer = knownDealer;
+    }
+
+    if (!amzUrl && docOffers?.length) {
+      const docAmz = pickAmazonOffer(docOffers, useShipping);
+      if (docAmz) {
+        amzUrl = docAmz.url ? resolveHttpUrl(docAmz.url) : '';
+        amzDealer = amzDealer || docAmz.dealer;
+        amzPrice = amzPrice || docAmz.price || 0;
+      }
+    }
+
+    if (!amzUrl && card) {
+      const cardAmz = extractAmazonOfferFromCard(card, useShipping);
+      if (cardAmz) {
+        amzUrl = cardAmz.url;
+        amzDealer = amzDealer || cardAmz.dealer;
+        amzPrice = amzPrice || cardAmz.price || 0;
+      }
+    }
+
+    if (!amzUrl && cachedAmz.hit && cachedAmz.url) {
+      amzUrl = cachedAmz.url;
+      amzDealer = amzDealer || cachedAmz.dealer;
+      amzPrice = amzPrice || cachedAmzPrice;
+    } else if (cachedAmz.hit) {
+      if (!amzDealer && cachedAmz.dealer) amzDealer = cachedAmz.dealer;
+      if (!amzPrice && cachedAmzPrice) amzPrice = cachedAmzPrice;
+    }
+
+    const buildResult = (status, asin = null, domainHint = '') => {
+      const isReference = Boolean(knownDealer && !isAmazonDealer(knownDealer));
+      const resolvedDomain = domainHint
+        || (pidStr ? getCachedAsinDomain(pidStr, storage) : '')
+        || parseAmazonDomain(amzUrl)
+        || parseAmazonDomain(amzDealer)
+        || 'de';
+      return {
+        status,
+        asin: asin || null,
+        domain: resolvedDomain,
+        amazonDealer: amzDealer || (isAmazonDealer(knownDealer) ? knownDealer : ''),
+        amazonUrl: amzUrl || '',
+        amazonPrice: amzPrice || 0,
+        isReference
+      };
+    };
+
+    // 1. Check in-memory and persistent ASIN cache first
+    if (pidStr) {
+      const mem = memoryAsinCache.has(pidStr) ? memoryAsinCache.get(pidStr) : null;
+      if (mem && isCacheEntryFresh(mem)) {
+        if (!mem.unavailable && mem.asin) return buildResult('found', mem.asin, mem.domain || '');
+        if (mem.unavailable && !isAllowedAmazonUrl(amzUrl)) return buildResult('not-found');
+      }
+      const cached = getCachedAsinState(pidStr, storage);
+      if (cached.hit) {
+        lruSet(memoryAsinCache, pidStr, { asin: cached.asin, domain: cached.domain || '', unavailable: cached.unavailable, time: Date.now() }, 500);
+        if (!cached.unavailable && cached.asin) return buildResult('found', cached.asin, cached.domain || '');
+        if (cached.unavailable && !isAllowedAmazonUrl(amzUrl)) return buildResult('not-found');
+      }
+    }
+
+    // 2. If we already have an Amazon offer URL (direct or /ext_de), resolve its ASIN
+    if (amzUrl) {
+      const asin = await resolveAmazonAsin(amzUrl, pidStr, storage, fetchFn);
+      if (asin) return buildResult('found', asin);
+      return buildResult('not-found');
+    }
+
+    // 3. On a product detail page with loaded offers and no Amazon listing: negative-cache & stop
+    if (docOffers && docOffers.length > 0) {
+      if (pidStr) {
+        setCachedAmazonOffer(pidStr, { checked: true, dealer: '', url: '', product: 0, shipping: 0 }, storage);
+        cacheAsinUnavailable(pidStr, storage);
+      }
+      return buildResult('not-found');
+    }
+
+    // 4. Full product page already scanned and cached with no Amazon offer
+    if (cachedAmz.hit && cachedAmz.checked && !cachedAmz.url) {
+      return buildResult('not-found');
+    }
+
+    // 5. On-demand product page scan (deduped in-flight with dealer loader / share preview)
+    const targetProductUrl = productUrl || (card ? extractShareData(card).url : '');
+    const canFetchProduct = Boolean(productInfoPromise || (targetProductUrl && isToppreiseProductUrl(targetProductUrl)));
+    if (canFetchProduct) {
+      const res = productInfoPromise
+        ? await productInfoPromise.catch(() => null)
+        : await fetchProductInfoDetailed(targetProductUrl, undefined, useShipping).catch(() => null);
+      if (!res) return buildResult('error');
+      if (res.info?.dealer) {
+        knownDealer = knownDealer || res.info.dealer;
+        if (pidStr) {
+          setCachedDealer(pidStr, useShipping, res.info.dealer, res.info.dealerUrl || '', storage, res.info.offers || 0, res.info.totalOffers || 0);
+        }
+      }
+      if (res.altInfo?.dealer && pidStr) {
+        setCachedDealer(pidStr, !useShipping, res.altInfo.dealer, res.altInfo.dealerUrl || '', storage, res.altInfo.offers || 0, res.altInfo.totalOffers || 0);
+      }
+      if (res.amazonChecked) {
+        const amz = res.amazonOffer;
+        if (pidStr) {
+          setCachedAmazonOffer(pidStr, {
+            checked: true,
+            dealer: amz?.dealer || '',
+            url: amz?.url || '',
+            product: amz?.product || 0,
+            shipping: amz?.shipping || 0
+          }, storage);
+        }
+        if (amz?.url) {
+          amzUrl = amz.url;
+          amzDealer = amz.dealer || amzDealer;
+          amzPrice = amz.price || amzPrice;
+          const asin = await resolveAmazonAsin(amzUrl, pidStr, storage, fetchFn);
+          if (asin) return buildResult('found', asin);
+          return buildResult('not-found');
+        }
+        if (pidStr) cacheAsinUnavailable(pidStr, storage);
+        return buildResult('not-found');
+      }
+      if (res.transient) return buildResult('error');
+    }
+
+    return buildResult('not-found');
   }
 
   // ─── MODULE: src/features/category-tree-model.js ────────────────────────────
@@ -13910,6 +14364,14 @@ const SHADOW_MODAL_STYLES = `
     return `https://www.hagglezon.com/de/s/${encodeURIComponent(asin.trim())}`;
   }
 
+  function buildAmazonSearchUrl(title, domain = 'de') {
+    if (!title || typeof title !== 'string') return '';
+    const clean = title.replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    const resolved = KEEPA_DOMAINS.find(d => d.domain === domain)?.domain || 'de';
+    return `https://www.amazon.${resolved}/s?k=${encodeURIComponent(clean)}`;
+  }
+
   function rasterizeSvgToPngBlob(svgEl, width, height, { timeoutMs = 3000 } = {}) {
     return new Promise(resolve => {
       let done = false;
@@ -13973,7 +14435,7 @@ const SHADOW_MODAL_STYLES = `
     return false;
   }
 
-  async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallbackUrl = '', storeLabel = 'Amazon.de') {
+  async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallbackUrl = '', storeLabel = 'Amazon.de', isReference = false) {
     let objectUrl = null;
     try {
       let sourceImg = imgEl;
@@ -14017,7 +14479,8 @@ const SHADOW_MODAL_STYLES = `
       ctx.font = 'bold 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.textBaseline = 'middle';
       const store = storeLabel || 'Amazon.de';
-      const displayTitle = titleText ? `${store}: ${titleText} (ASIN: ${asin})` : `${store}: ASIN ${asin}`;
+      const refTag = isReference ? ' (Referenz)' : '';
+      const displayTitle = titleText ? `${store}${refTag}: ${titleText} (ASIN: ${asin})` : `${store}${refTag}: ASIN ${asin}`;
       ctx.fillText(displayTitle, 12, bannerHeight / 2, canvas.width - 24);
 
       ctx.drawImage(sourceImg, 0, bannerHeight, w, h);
@@ -14054,6 +14517,300 @@ const SHADOW_MODAL_STYLES = `
     document.getElementById('tp-sparkline-popout')?.remove();
   }
 
+  function clearElementChildren(el) {
+    if (!el) return;
+    if (el.replaceChildren) el.replaceChildren();
+    else while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  // Reusable Keepa chart section mounted in sparkline popouts and native detail price chart dialogs.
+  function mountKeepaSection(container, chartCtx = null, opts = {}) {
+    if (!container || typeof document === 'undefined' || CONFIG?.KEEPA_CHART_ENABLED === false) return null;
+    const isClosed = typeof opts.isClosed === 'function' ? opts.isClosed : () => false;
+    const sectionId = opts.sectionId === undefined ? 'tp-keepa-section' : opts.sectionId;
+    const extraClass = typeof opts.extraClass === 'string' && opts.extraClass.trim() ? ` ${opts.extraClass.trim()}` : '';
+    const productTitle = chartCtx?.title || '';
+    const knownAmazon = Boolean(
+      isAmazonDealer(chartCtx?.dealer)
+      || chartCtx?.amazonUrl
+      || (chartCtx?.directUrl && /amazon\./i.test(chartCtx.directUrl))
+    );
+
+    const keepaSection = document.createElement('div');
+    if (sectionId) keepaSection.id = sectionId;
+    keepaSection.className = (knownAmazon ? 'tp-keepa-section' : 'tp-keepa-section tp-keepa-compact') + extraClass;
+
+    const keepaHeader = document.createElement('div');
+    keepaHeader.className = 'tp-keepa-header';
+    if (!knownAmazon) keepaHeader.hidden = true;
+
+    const keepaTitle = document.createElement('div');
+    keepaTitle.className = 'tp-keepa-title';
+    keepaTitle.textContent = '🛒 Amazon.de Preisverlauf (Keepa)';
+
+    const keepaToolbar = document.createElement('div');
+    keepaToolbar.className = 'tp-keepa-toolbar';
+
+    const ranges = [
+      { label: '90T', days: 90 },
+      { label: '180T', days: 180 },
+      { label: '365T', days: 365, active: true },
+      { label: 'Alle', days: 'all' }
+    ];
+    let currentDomain = KEEPA_DOMAINS[0];
+    let currentDays = 365;
+    const domainBtns = [];
+    const rangeBtns = [];
+
+    const keepaBody = document.createElement('div');
+    keepaBody.className = 'tp-keepa-body';
+
+    const loadingIndicator = document.createElement('div');
+    loadingIndicator.className = 'tp-keepa-status';
+    loadingIndicator.textContent = knownAmazon
+      ? '⏳ Lade Amazon.de Keepa-Verlauf...'
+      : '⏳ Prüfe Amazon-Angebote & Keepa...';
+    keepaBody.appendChild(loadingIndicator);
+
+    const copyKeepaBtn = document.createElement('button');
+    copyKeepaBtn.type = 'button';
+    copyKeepaBtn.className = 'tp-popout-btn';
+    copyKeepaBtn.textContent = '📋 Bild kopieren';
+    copyKeepaBtn.hidden = true;
+
+    KEEPA_DOMAINS.forEach((d, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = d.code;
+      btn.setAttribute('title', `${d.store} Preisverlauf anzeigen`);
+      const setBtnStyle = active => {
+        btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      };
+      setBtnStyle(idx === 0);
+      btn.addEventListener('click', () => {
+        currentDomain = d;
+        domainBtns.forEach(b => b.setBtnStyle(b === btn));
+        if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
+      });
+      btn.setBtnStyle = setBtnStyle;
+      btn._tpDomain = d;
+      domainBtns.push(btn);
+      keepaToolbar.appendChild(btn);
+    });
+
+    const sep = document.createElement('span');
+    sep.className = 'tp-keepa-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    keepaToolbar.appendChild(sep);
+
+    ranges.forEach(r => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = r.label;
+      const setBtnStyle = active => {
+        btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      };
+      setBtnStyle(!!r.active);
+      btn.addEventListener('click', () => {
+        currentDays = r.days;
+        rangeBtns.forEach(b => b.setBtnStyle(b === btn));
+        if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
+      });
+      btn.setBtnStyle = setBtnStyle;
+      rangeBtns.push(btn);
+      keepaToolbar.appendChild(btn);
+    });
+    keepaToolbar.appendChild(copyKeepaBtn);
+
+    keepaHeader.appendChild(keepaTitle);
+    keepaHeader.appendChild(keepaToolbar);
+    keepaSection.appendChild(keepaHeader);
+    keepaSection.appendChild(keepaBody);
+    container.appendChild(keepaSection);
+
+    const renderFallback = ({ message, offerUrl = '' } = {}) => {
+      const searchUrl = buildAmazonSearchUrl(productTitle);
+      const safeOfferUrl = /^https?:\/\//i.test(offerUrl || '') ? offerUrl : '';
+      keepaSection.className = `tp-keepa-section tp-keepa-fallback${extraClass}`;
+      keepaHeader.hidden = true;
+      clearElementChildren(keepaBody);
+
+      if (!searchUrl && !safeOfferUrl) {
+        keepaSection.hidden = true;
+        return;
+      }
+
+      const row = document.createElement('div');
+      row.className = 'tp-keepa-fallback-row';
+
+      const msgSpan = document.createElement('span');
+      msgSpan.className = 'tp-keepa-fallback-text';
+      msgSpan.textContent = message || 'Kein Amazon-Angebot auf Toppreise';
+      row.appendChild(msgSpan);
+
+      const addLink = (href, text) => {
+        const dot = document.createElement('span');
+        dot.className = 'tp-keepa-fallback-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        dot.textContent = '·';
+        row.appendChild(dot);
+
+        const a = document.createElement('a');
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.className = 'tp-popout-link';
+        a.textContent = text;
+        row.appendChild(a);
+      };
+
+      if (safeOfferUrl) addLink(safeOfferUrl, 'Zum Amazon-Angebot ↗');
+      if (searchUrl) addLink(searchUrl, 'Auf Amazon.de suchen ↗');
+      keepaBody.appendChild(row);
+    };
+
+    resolveProductAmazonAsin({
+      pid: chartCtx?.pid ?? null,
+      productUrl: chartCtx?.productUrl || '',
+      directUrl: chartCtx?.directUrl || '',
+      dealer: chartCtx?.dealer || '',
+      amazonUrl: chartCtx?.amazonUrl || '',
+      amazonDealer: chartCtx?.amazonDealer || '',
+      amazonPrice: chartCtx?.amazonPrice || 0,
+      card: chartCtx?.card || null,
+      doc: chartCtx?.doc || null,
+      useShipping: Boolean(chartCtx?.useShipping)
+    }).then(res => {
+      if (isClosed()) return;
+      const asin = res?.asin || null;
+      if (!asin) {
+        const hasAmazonOffer = Boolean(res?.amazonUrl || isAmazonDealer(res?.amazonDealer));
+        renderFallback({
+          message: res?.status === 'error'
+            ? 'Amazon-Prüfung fehlgeschlagen'
+            : hasAmazonOffer
+              ? 'Amazon-ASIN konnte nicht ermittelt werden'
+              : 'Kein Amazon-Angebot auf Toppreise',
+          offerUrl: res?.amazonUrl || (isAmazonDealer(chartCtx?.dealer) ? chartCtx?.directUrl : '')
+        });
+        return;
+      }
+
+      const isReference = Boolean(res.isReference);
+      const matchedDomain = KEEPA_DOMAINS.find(d => d.domain === res.domain) || KEEPA_DOMAINS[0];
+      currentDomain = matchedDomain;
+      domainBtns.forEach(b => b.setBtnStyle(b._tpDomain === currentDomain));
+
+      keepaSection.className = (isReference ? 'tp-keepa-section tp-keepa-reference' : 'tp-keepa-section') + extraClass;
+      if (isReference) keepaSection.setAttribute('data-tp-keepa-reference', 'true');
+      else keepaSection.removeAttribute?.('data-tp-keepa-reference');
+      keepaHeader.hidden = false;
+      copyKeepaBtn.hidden = false;
+
+      const keepaUrlFor = (days = currentDays, domain = currentDomain.domain) =>
+        buildKeepaUrl(asin, days, 560, 220, domain);
+      const safeAmazonOfferUrl = /^https?:\/\//i.test(res.amazonUrl || '')
+        ? res.amazonUrl
+        : (isAmazonDealer(chartCtx?.dealer) && /^https?:\/\//i.test(chartCtx?.directUrl || '') ? chartCtx.directUrl : null);
+
+      let refBanner = null;
+      if (isReference) {
+        refBanner = document.createElement('div');
+        refBanner.className = 'tp-keepa-ref-banner';
+
+        const refBadge = document.createElement('span');
+        refBadge.className = 'tp-keepa-ref-badge';
+        refBadge.textContent = 'Zur Referenz';
+        refBanner.appendChild(refBadge);
+
+        const refText = document.createElement('span');
+        refText.className = 'tp-keepa-ref-text';
+        const priceLabel = res.amazonPrice > 0
+          ? `${res.amazonDealer || matchedDomain.store}: CHF ${Number(res.amazonPrice).toFixed(2)} · nicht günstigstes Angebot`
+          : 'Amazon ist nicht das günstigste Angebot';
+        refText.textContent = priceLabel;
+        refBanner.appendChild(refText);
+      }
+
+      const img = document.createElement('img');
+      img.className = 'tp-keepa-img';
+
+      const linksRow = document.createElement('div');
+      linksRow.className = 'tp-keepa-links';
+      const keepaLink = document.createElement('a');
+      keepaLink.target = '_blank';
+      keepaLink.rel = 'noopener';
+      keepaLink.className = 'tp-popout-link';
+      keepaLink.textContent = 'Auf Keepa ansehen ↗';
+      const amzLink = document.createElement('a');
+      amzLink.target = '_blank';
+      amzLink.rel = 'noopener';
+      amzLink.className = 'tp-popout-link';
+      const hagglezonLink = document.createElement('a');
+      hagglezonLink.href = buildHagglezonUrl(asin);
+      hagglezonLink.target = '_blank';
+      hagglezonLink.rel = 'noopener';
+      hagglezonLink.className = 'tp-popout-link';
+      hagglezonLink.textContent = 'EU-Vergleich (Hagglezon) ↗';
+      hagglezonLink.setAttribute('title', 'EU-Amazon-Preise per ASIN auf Hagglezon vergleichen (Versand & MwSt. können im Checkout abweichen)');
+      linksRow.appendChild(keepaLink);
+      linksRow.appendChild(amzLink);
+      linksRow.appendChild(hagglezonLink);
+
+      const syncMeta = () => {
+        const refTitleSuffix = isReference ? ' (Referenz)' : '';
+        keepaTitle.textContent = `🛒 ${currentDomain.store}${refTitleSuffix}: ${productTitle || asin} (ASIN: ${asin})`;
+        img.alt = `Keepa Preisverlauf (${currentDomain.store}${refTitleSuffix}) für ${asin}`;
+        keepaLink.href = `https://keepa.com/#!product/${currentDomain.keepaId}-${asin}`;
+        amzLink.href = (currentDomain.domain === matchedDomain.domain && safeAmazonOfferUrl)
+          ? safeAmazonOfferUrl
+          : `https://www.amazon.${currentDomain.domain}/dp/${asin}`;
+        amzLink.textContent = `Auf ${currentDomain.store} ansehen ↗`;
+      };
+      syncMeta();
+
+      const mountBody = contentEl => {
+        clearElementChildren(keepaBody);
+        if (refBanner) keepaBody.appendChild(refBanner);
+        keepaBody.appendChild(contentEl);
+        keepaBody.appendChild(linksRow);
+      };
+
+      img.onload = () => {
+        if (!isClosed()) copyKeepaBtn.hidden = false;
+      };
+      img.onerror = () => {
+        if (isClosed()) return;
+        copyKeepaBtn.hidden = true;
+        const errNotice = document.createElement('div');
+        errNotice.className = 'tp-keepa-status';
+        errNotice.textContent = 'Amazon Keepa-Verlauf konnte nicht geladen werden.';
+        mountBody(errNotice);
+      };
+      img.src = keepaUrlFor();
+
+      copyKeepaBtn.onclick = () => {
+        copyKeepaChartToClipboard(img, productTitle, asin, keepaUrlFor(), currentDomain.store, isReference);
+      };
+
+      keepaBody._tpUpdateView = () => {
+        syncMeta();
+        copyKeepaBtn.hidden = false;
+        mountBody(img);
+        img.src = keepaUrlFor();
+      };
+
+      mountBody(img);
+    }).catch(() => {
+      if (isClosed()) return;
+      renderFallback({ message: 'Amazon-Prüfung fehlgeschlagen' });
+    });
+
+    return keepaSection;
+  }
+
   // Click on a mini sparkline pops the full Discord-style chart. Backdrop/×/Esc closes.
   function openSparklinePopout(timeSeries, chartCtx = null) {
     if (typeof document === 'undefined') return null;
@@ -14086,210 +14843,9 @@ const SHADOW_MODAL_STYLES = `
     activePopoutCleanup = close;
     panel.appendChild(svg);
 
-    // Stacked Keepa section for Amazon deals
-    const isAmazon = chartCtx?.dealer && /amazon/i.test(chartCtx.dealer) && CONFIG?.KEEPA_CHART_ENABLED !== false;
-    if (isAmazon) {
-      const keepaSection = document.createElement('div');
-      keepaSection.id = 'tp-keepa-section';
-      keepaSection.className = 'tp-keepa-section';
-
-      const keepaHeader = document.createElement('div');
-      keepaHeader.className = 'tp-keepa-header';
-
-      const keepaTitle = document.createElement('div');
-      keepaTitle.className = 'tp-keepa-title';
-      keepaTitle.textContent = '🛒 Amazon.de Preisverlauf (Keepa)';
-
-      const keepaToolbar = document.createElement('div');
-      keepaToolbar.className = 'tp-keepa-toolbar';
-
-      const ranges = [
-        { label: '90T', days: 90 },
-        { label: '180T', days: 180 },
-        { label: '365T', days: 365, active: true },
-        { label: 'Alle', days: 'all' }
-      ];
-      let currentDomain = KEEPA_DOMAINS[0];
-      let currentDays = 365;
-      const domainBtns = [];
-      const rangeBtns = [];
-
-      const keepaBody = document.createElement('div');
-      keepaBody.className = 'tp-keepa-body';
-
-      const loadingIndicator = document.createElement('div');
-      loadingIndicator.className = 'tp-keepa-status';
-      loadingIndicator.textContent = '⏳ Lade Amazon.de Keepa-Verlauf...';
-      keepaBody.appendChild(loadingIndicator);
-
-      const copyKeepaBtn = document.createElement('button');
-      copyKeepaBtn.type = 'button';
-      copyKeepaBtn.className = 'tp-popout-btn';
-      copyKeepaBtn.textContent = '📋 Bild kopieren';
-      copyKeepaBtn.hidden = true;
-
-      KEEPA_DOMAINS.forEach((d, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = d.code;
-        btn.setAttribute('title', `${d.store} Preisverlauf anzeigen`);
-        const setBtnStyle = active => {
-          btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
-          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        };
-        setBtnStyle(idx === 0);
-        btn.addEventListener('click', () => {
-          currentDomain = d;
-          domainBtns.forEach(b => b.setBtnStyle(b === btn));
-          if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
-        });
-        btn.setBtnStyle = setBtnStyle;
-        domainBtns.push(btn);
-        keepaToolbar.appendChild(btn);
-      });
-
-      const sep = document.createElement('span');
-      sep.className = 'tp-keepa-sep';
-      sep.setAttribute('aria-hidden', 'true');
-      keepaToolbar.appendChild(sep);
-
-      ranges.forEach(r => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = r.label;
-        const setBtnStyle = active => {
-          btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
-          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        };
-        setBtnStyle(!!r.active);
-        btn.addEventListener('click', () => {
-          currentDays = r.days;
-          rangeBtns.forEach(b => b.setBtnStyle(b === btn));
-          if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
-        });
-        btn.setBtnStyle = setBtnStyle;
-        rangeBtns.push(btn);
-        keepaToolbar.appendChild(btn);
-      });
-      keepaToolbar.appendChild(copyKeepaBtn);
-
-      keepaHeader.appendChild(keepaTitle);
-      keepaHeader.appendChild(keepaToolbar);
-      keepaSection.appendChild(keepaHeader);
-      keepaSection.appendChild(keepaBody);
-      panel.appendChild(keepaSection);
-
-      const clearChildren = el => {
-        if (el.replaceChildren) el.replaceChildren();
-        else while (el.firstChild) el.removeChild(el.firstChild);
-      };
-
-      // Resolve ASIN and display Keepa image
-      resolveAmazonAsin(chartCtx.directUrl, chartCtx.pid).then(asin => {
-        if (popoutClosed) return;
-        if (!asin) {
-          clearChildren(keepaBody);
-          const errNotice = document.createElement('div');
-          errNotice.className = 'tp-keepa-status';
-          const msgSpan = document.createElement('span');
-          msgSpan.textContent = 'Amazon-ASIN konnte nicht ermittelt werden.';
-          errNotice.appendChild(msgSpan);
-          const safeUrl = /^https?:\/\//i.test(chartCtx.directUrl || '') ? chartCtx.directUrl : '';
-          if (safeUrl) {
-            errNotice.appendChild(document.createElement('br'));
-            const a = document.createElement('a');
-            a.href = safeUrl;
-            a.target = '_blank';
-            a.rel = 'noopener';
-            a.className = 'tp-popout-link';
-            a.textContent = 'Zum Amazon-Angebot ↗';
-            errNotice.appendChild(a);
-          }
-          keepaBody.appendChild(errNotice);
-          return;
-        }
-
-        copyKeepaBtn.hidden = false;
-
-        const keepaUrlFor = (days = currentDays, domain = currentDomain.domain) =>
-          buildKeepaUrl(asin, days, 560, 220, domain);
-        const safeDirect = /^https?:\/\//i.test(chartCtx.directUrl || '') ? chartCtx.directUrl : null;
-
-        const img = document.createElement('img');
-        img.className = 'tp-keepa-img';
-
-        const linksRow = document.createElement('div');
-        linksRow.className = 'tp-keepa-links';
-        const keepaLink = document.createElement('a');
-        keepaLink.target = '_blank';
-        keepaLink.rel = 'noopener';
-        keepaLink.className = 'tp-popout-link';
-        keepaLink.textContent = 'Auf Keepa ansehen ↗';
-        const amzLink = document.createElement('a');
-        amzLink.target = '_blank';
-        amzLink.rel = 'noopener';
-        amzLink.className = 'tp-popout-link';
-        const hagglezonLink = document.createElement('a');
-        hagglezonLink.href = buildHagglezonUrl(asin);
-        hagglezonLink.target = '_blank';
-        hagglezonLink.rel = 'noopener';
-        hagglezonLink.className = 'tp-popout-link';
-        hagglezonLink.textContent = 'EU-Vergleich (Hagglezon) ↗';
-        hagglezonLink.setAttribute('title', 'EU-Amazon-Preise per ASIN auf Hagglezon vergleichen (Versand & MwSt. können im Checkout abweichen)');
-        linksRow.appendChild(keepaLink);
-        linksRow.appendChild(amzLink);
-        linksRow.appendChild(hagglezonLink);
-
-        const syncMeta = () => {
-          keepaTitle.textContent = `🛒 ${currentDomain.store}: ${productTitle || asin} (ASIN: ${asin})`;
-          img.alt = `Keepa Preisverlauf (${currentDomain.store}) für ${asin}`;
-          keepaLink.href = `https://keepa.com/#!product/${currentDomain.keepaId}-${asin}`;
-          amzLink.href = (currentDomain.domain === 'de' && safeDirect)
-            ? safeDirect
-            : `https://www.amazon.${currentDomain.domain}/dp/${asin}`;
-          amzLink.textContent = `Auf ${currentDomain.store} ansehen ↗`;
-        };
-        syncMeta();
-
-        img.onload = () => {
-          if (!popoutClosed) copyKeepaBtn.hidden = false;
-        };
-        img.onerror = () => {
-          if (popoutClosed) return;
-          copyKeepaBtn.hidden = true;
-          clearChildren(keepaBody);
-          const errNotice = document.createElement('div');
-          errNotice.className = 'tp-keepa-status';
-          errNotice.textContent = 'Amazon Keepa-Verlauf konnte nicht geladen werden.';
-          keepaBody.appendChild(errNotice);
-          keepaBody.appendChild(linksRow);
-        };
-        img.src = keepaUrlFor();
-
-        copyKeepaBtn.onclick = () => {
-          copyKeepaChartToClipboard(img, productTitle, asin, keepaUrlFor(), currentDomain.store);
-        };
-
-        keepaBody._tpUpdateView = () => {
-          syncMeta();
-          copyKeepaBtn.hidden = false;
-          clearChildren(keepaBody);
-          keepaBody.appendChild(img);
-          keepaBody.appendChild(linksRow);
-          img.src = keepaUrlFor();
-        };
-
-        clearChildren(keepaBody);
-        keepaBody.appendChild(img);
-        keepaBody.appendChild(linksRow);
-      }).catch(() => {
-        if (popoutClosed) return;
-        clearChildren(keepaBody);
-        const errNotice = document.createElement('div');
-        errNotice.className = 'tp-keepa-status';
-        errNotice.textContent = 'Amazon Keepa-Verlauf konnte nicht geladen werden.';
-        keepaBody.appendChild(errNotice);
-      });
+    // Stacked Keepa section: always checks all Toppreise offers when enabled
+    if (CONFIG?.KEEPA_CHART_ENABLED !== false) {
+      mountKeepaSection(panel, chartCtx, { isClosed: () => popoutClosed });
     }
 
     return mount();
@@ -16055,9 +16611,20 @@ const SHADOW_MODAL_STYLES = `
 
         const form = new FormData();
         const body = { content, allowed_mentions: { parse: [] } };
+        const keepaRefFooter = options.keepaIsReference
+          ? (typeof options.keepaFooterText === 'string' && options.keepaFooterText
+              ? options.keepaFooterText
+              : 'Nur zur Referenz · Amazon nicht günstigstes Angebot')
+          : '';
 
         if (files.length > 1) {
-          body.embeds = files.map(f => ({ image: { url: `attachment://${f.name}` } }));
+          body.embeds = files.map(f => (
+            f.name === 'keepa.png' && keepaRefFooter
+              ? { image: { url: `attachment://${f.name}` }, footer: { text: keepaRefFooter } }
+              : { image: { url: `attachment://${f.name}` } }
+          ));
+        } else if (keepaBlob && keepaRefFooter) {
+          body.embeds = [{ image: { url: 'attachment://keepa.png' }, footer: { text: keepaRefFooter } }];
         } else if (chartBlob && typeof options.productImageUrl === 'string' && options.productImageUrl && !isPlaceholderImageUrl(options.productImageUrl)) {
           body.embeds = [{ image: { url: options.productImageUrl } }];
         }
@@ -20212,14 +20779,24 @@ const SHADOW_MODAL_STYLES = `
           }
         }
 
-        const dealerPromise = ((!dealer || !dealerUrl || !offers) && url)
+        const needsProductFetch = Boolean((!dealer || !dealerUrl || !offers) && url);
+        const dealerPromise = needsProductFetch
           ? fetchProductInfoDetailed(url, undefined, useShipping).catch(() => null)
           : Promise.resolve(null);
 
         const keepaPromise = dealerPromise.then(async res => {
-          if (cancelled) return null;
+          if (cancelled) return { blob: null, isReference: false, footerText: '' };
           const info = res?.info;
           const altInfo = res?.altInfo;
+          if (res?.amazonChecked && snap.pid) {
+            setCachedAmazonOffer(snap.pid, {
+              checked: true,
+              dealer: res.amazonOffer?.dealer || '',
+              url: res.amazonOffer?.url || '',
+              product: res.amazonOffer?.product || 0,
+              shipping: res.amazonOffer?.shipping || 0
+            });
+          }
           if (altInfo?.dealer) {
             const altShipping = !useShipping;
             const altKey = `${snap.pid}:${altShipping ? 's' : 'p'}`;
@@ -20238,20 +20815,41 @@ const SHADOW_MODAL_STYLES = `
               setCachedDealer(snap.pid, useShipping, info.dealer, info.dealerUrl || '', undefined, loadedOffers, totalOffers);
             }
           }
-          const isAmazon = ((dealer && /amazon/i.test(dealer)) || (dealerUrl && /amazon\./i.test(dealerUrl))) && CONFIG.KEEPA_CHART_ENABLED !== false;
-          if (!isAmazon) return null;
-          const asin = await resolveAmazonAsin(dealerUrl, snap.pid).catch(() => null);
-          if (!asin || cancelled) return null;
-          const keepaUrl = buildKeepaUrl(asin);
-          return keepaUrl ? fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+          if (CONFIG.KEEPA_CHART_ENABLED === false) return { blob: null, isReference: false, footerText: '' };
+          const amzRes = await resolveProductAmazonAsin({
+            pid: snap.pid,
+            productUrl: url,
+            directUrl: dealerUrl,
+            dealer,
+            amazonUrl: res?.amazonOffer?.url || '',
+            amazonDealer: res?.amazonOffer?.dealer || '',
+            amazonPrice: res?.amazonOffer?.price || 0,
+            card: isDetailPage ? null : card,
+            doc: isDetailPage && typeof document !== 'undefined' ? document : null,
+            useShipping,
+            productInfoPromise: needsProductFetch ? dealerPromise : null
+          }).catch(() => null);
+          if (!amzRes?.asin || cancelled) return { blob: null, isReference: false, footerText: '' };
+          const keepaUrl = buildKeepaUrl(amzRes.asin, 365, 560, 220, amzRes.domain || 'de');
+          const blob = keepaUrl ? await fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+          const isReference = Boolean(amzRes.isReference);
+          const footerText = isReference
+            ? (amzRes.amazonPrice > 0
+                ? `Nur zur Referenz · ${amzRes.amazonDealer || 'Amazon'}: CHF ${Number(amzRes.amazonPrice).toFixed(2)} (nicht günstigstes Angebot)`
+                : 'Nur zur Referenz · Amazon nicht günstigstes Angebot')
+            : '';
+          return { blob, isReference, footerText };
         });
 
-        const [png, productBlob, keepaBlob, aiText] = await Promise.all([
+        const [png, productBlob, keepaRes, aiText] = await Promise.all([
           pngPromise,
           productDl,
           keepaPromise,
           aiPromise
         ]);
+        const keepaBlob = keepaRes?.blob || null;
+        const keepaIsReference = Boolean(keepaBlob && keepaRes?.isReference);
+        const keepaFooterText = keepaIsReference ? (keepaRes?.footerText || '') : '';
         if (cancelled) return;
         if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
 
@@ -20272,7 +20870,8 @@ const SHADOW_MODAL_STYLES = `
         const productOpt = {
           ...(productBlob ? { productImageBlob: productBlob } : null),
           ...(imageUrl ? { productImageUrl: imageUrl } : null),
-          ...(keepaBlob ? { keepaImageBlob: keepaBlob } : null)
+          ...(keepaBlob ? { keepaImageBlob: keepaBlob } : null),
+          ...(keepaIsReference ? { keepaIsReference: true, keepaFooterText } : null)
         };
         readyPayload = {
           content,
@@ -20315,6 +20914,8 @@ const SHADOW_MODAL_STYLES = `
           chartBlob: png,
           productBlob,
           keepaBlob,
+          keepaIsReference,
+          keepaReferenceLabel: keepaFooterText,
           productImageFailed: Boolean(imageUrl && !productBlob),
           onRetryProductImage,
           onProductImageDecodeError
@@ -21159,8 +21760,17 @@ const SHADOW_MODAL_STYLES = `
 
     const promise = (async () => {
       try {
-        const { info, altInfo, transient } = await fetchProductInfoDetailed(productUrl, undefined, reqShipping).catch(() => ({ info: null, altInfo: null, transient: true }));
+        const { info, altInfo, amazonOffer, amazonChecked, transient } = await fetchProductInfoDetailed(productUrl, undefined, reqShipping).catch(() => ({ info: null, altInfo: null, amazonOffer: null, amazonChecked: false, transient: true }));
         if (reqGen !== currentCacheGen()) return null;
+        if (amazonChecked) {
+          setCachedAmazonOffer(pid, {
+            checked: true,
+            dealer: amazonOffer?.dealer || '',
+            url: amazonOffer?.url || '',
+            product: amazonOffer?.product || 0,
+            shipping: amazonOffer?.shipping || 0
+          });
+        }
         if (altInfo?.dealer) {
           const altShipping = !reqShipping;
           const altKey = `${pid}:${altShipping ? 's' : 'p'}`;
@@ -21498,31 +22108,51 @@ const SHADOW_MODAL_STYLES = `
       sparkContainer._tpPopoutCtx = { pid, useShipping };
       const cachedDealer = getCachedDealer(pid, useShipping);
       const dealerName = cachedDealer?.dealer || extractDealer(card, useShipping) || '';
-      const isAmazon = /amazon/i.test(dealerName) && CONFIG.KEEPA_CHART_ENABLED !== false;
+      const cachedAmz = pid ? getCachedAmazonOffer(pid) : null;
+      const cachedAsin = pid ? getCachedAsin(pid) : null;
+      const cardAmz = extractAmazonOfferFromCard(card, useShipping);
+      const hasConfirmedAmazon = Boolean(
+        isAmazonDealer(dealerName)
+        || cardAmz
+        || (cachedAmz?.hit && cachedAmz.url)
+        || cachedAsin
+      );
+      const keepaEnabled = CONFIG.KEEPA_CHART_ENABLED !== false;
+      const isAmazon = hasConfirmedAmazon && keepaEnabled;
       sparkContainer.classList.toggle('tp-sparkline-amazon', isAmazon);
       sparkContainer.style.cursor = 'pointer';
       sparkContainer.setAttribute('role', 'button');
       sparkContainer.setAttribute('tabindex', '0');
-      const tip = isAmazon ? 'Preisverlauf vergrössern (inkl. Amazon / Keepa)' : 'Preisverlauf vergrössern';
+      const tip = isAmazon
+        ? 'Preisverlauf vergrössern (inkl. Amazon / Keepa)'
+        : keepaEnabled
+          ? 'Preisverlauf vergrössern (inkl. Keepa-Prüfung)'
+          : 'Preisverlauf vergrössern';
       sparkContainer.setAttribute('title', tip);
       sparkContainer.setAttribute('aria-label', tip);
       if (!sparkContainer.dataset.tpPopoutBound) {
         sparkContainer.dataset.tpPopoutBound = 'true';
-        const openPopout = async () => {
-          if (sparkContainer.dataset.tpPopoutLoading) return;
-          sparkContainer.dataset.tpPopoutLoading = 'true';
-          try {
-            const ctx = sparkContainer._tpPopoutCtx || { pid, useShipping };
-            const shareData = extractShareData(card);
-            const title = shareData?.title || '';
-            const dealerInfo = await ensureDealerInfo(card, ctx.pid, ctx.useShipping);
-            const currentCached = getCachedDealer(ctx.pid, ctx.useShipping);
-            const currentDealer = dealerInfo?.dealer || currentCached?.dealer || extractDealer(card, ctx.useShipping) || '';
-            const directUrl = dealerInfo?.url || currentCached?.url || (currentDealer ? extractDealerUrl(card, ctx.useShipping) : '');
-            openSparklinePopout(sparkContainer._tpSeries, { title, pid: ctx.pid, directUrl, dealer: currentDealer });
-          } finally {
-            delete sparkContainer.dataset.tpPopoutLoading;
-          }
+        const openPopout = () => {
+          const ctx = sparkContainer._tpPopoutCtx || { pid, useShipping };
+          const shareData = extractShareData(card);
+          const title = shareData?.title || '';
+          const productUrl = shareData?.url || '';
+          const currentCached = getCachedDealer(ctx.pid, ctx.useShipping);
+          const currentDealer = currentCached?.dealer || extractDealer(card, ctx.useShipping) || '';
+          const directUrl = currentCached?.url || (currentDealer ? extractDealerUrl(card, ctx.useShipping) : '');
+          const liveCardAmz = extractAmazonOfferFromCard(card, ctx.useShipping);
+          openSparklinePopout(sparkContainer._tpSeries, {
+            title,
+            pid: ctx.pid,
+            productUrl,
+            directUrl,
+            dealer: currentDealer,
+            amazonUrl: liveCardAmz?.url || '',
+            amazonDealer: liveCardAmz?.dealer || '',
+            amazonPrice: liveCardAmz?.price || 0,
+            card,
+            useShipping: ctx.useShipping
+          });
         };
         sparkContainer.addEventListener('click', e => {
           e.preventDefault();
@@ -23234,7 +23864,7 @@ const SHADOW_MODAL_STYLES = `
               <div class="tp-settings-group tp-switch-container">
                 <div class="tp-switch-label">
                   <label>Amazon Keepa-Verlauf im Preisverlauf</label>
-                  <span class="tp-switch-desc">Zeigt Keepa-Kurve (Buy Box, Amazon, Neu) bei Amazon.de-Deals</span>
+                  <span class="tp-switch-desc">Prüft alle Toppreise-Angebote auf Amazon (bei günstigeren Shops als Referenz markiert)</span>
                 </div>
                 <label class="tp-switch">
                   <input type="checkbox" id="tp-keepa-chart-toggle">
@@ -24690,6 +25320,8 @@ const SHADOW_MODAL_STYLES = `
           chartBlob,
           productBlob,
           keepaBlob,
+          keepaIsReference = false,
+          keepaReferenceLabel = '',
           productImageFailed = false,
           onRetryProductImage = null,
           onProductImageDecodeError = null
@@ -24809,9 +25441,24 @@ const SHADOW_MODAL_STYLES = `
               const keepaImg = document.createElement('img');
               keepaImg.className = 'tp-share-preview-img tp-share-preview-keepa-img';
               keepaImg.src = keepaUrl;
-              keepaImg.alt = 'Amazon Keepa-Preisverlauf';
-              keepaImg.title = 'Amazon Keepa-Preisverlauf (wird als Bildanhang gesendet)';
-              imagesEl.appendChild(keepaImg);
+              keepaImg.alt = keepaIsReference
+                ? 'Amazon Keepa-Preisverlauf (nur zur Referenz)'
+                : 'Amazon Keepa-Preisverlauf';
+              keepaImg.title = keepaIsReference
+                ? 'Amazon Keepa-Preisverlauf — nur zur Referenz (Amazon nicht günstigstes Angebot)'
+                : 'Amazon Keepa-Preisverlauf (wird als Bildanhang gesendet)';
+              if (keepaIsReference) {
+                const wrap = document.createElement('div');
+                wrap.className = 'tp-share-preview-keepa-wrap tp-share-preview-keepa-ref';
+                const cap = document.createElement('span');
+                cap.className = 'tp-share-preview-ref-caption';
+                cap.textContent = keepaReferenceLabel || 'Nur zur Referenz · Amazon nicht günstigstes Angebot';
+                wrap.appendChild(cap);
+                wrap.appendChild(keepaImg);
+                imagesEl.appendChild(wrap);
+              } else {
+                imagesEl.appendChild(keepaImg);
+              }
             } catch {}
           }
         }
@@ -26822,6 +27469,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   async function runSingleBatchAlarm(pid, card = null, { targetPct, durationDays, signal } = {}) {
     if (!pid || signal?.aborted) return { status: 'cancelled' };
     const pidKey = String(pid);
@@ -27120,10 +27768,20 @@ const SHADOW_MODAL_STYLES = `
         let dealer = it.dealer;
         let dealerUrl = it.dealerUrl;
         let offers = it.offerCount;
+        let fetchedRes = null;
         if ((!dealer || !dealerUrl || !offers) && it.url) {
-          const res = await fetchProductInfoDetailed(it.url, undefined, useShipping).catch(() => null);
-          const info = res?.info;
-          const altInfo = res?.altInfo;
+          fetchedRes = await fetchProductInfoDetailed(it.url, undefined, useShipping).catch(() => null);
+          const info = fetchedRes?.info;
+          const altInfo = fetchedRes?.altInfo;
+          if (fetchedRes?.amazonChecked) {
+            setCachedAmazonOffer(it.pid, {
+              checked: true,
+              dealer: fetchedRes.amazonOffer?.dealer || '',
+              url: fetchedRes.amazonOffer?.url || '',
+              product: fetchedRes.amazonOffer?.product || 0,
+              shipping: fetchedRes.amazonOffer?.shipping || 0
+            });
+          }
           if (altInfo?.dealer) {
             setCachedDealer(it.pid, !useShipping, altInfo.dealer, altInfo.dealerUrl || '', undefined, altInfo.offers || 0, altInfo.totalOffers || 0);
           }
@@ -27161,13 +27819,42 @@ const SHADOW_MODAL_STYLES = `
         const threadName = buildThreadName(it.title);
         const rawSeries = stats ? fullSeries(stats) : null;
         const chartSeries = rawSeries ? withLivePrice(rawSeries, it.cardPrice) : null;
-        const [png, productBlob] = await Promise.all([
+        const keepaPromise = CONFIG.KEEPA_CHART_ENABLED === false
+          ? Promise.resolve(null)
+          : resolveProductAmazonAsin({
+              pid: it.pid,
+              productUrl: it.url,
+              directUrl: dealerUrl,
+              dealer,
+              amazonUrl: fetchedRes?.amazonOffer?.url || '',
+              amazonDealer: fetchedRes?.amazonOffer?.dealer || '',
+              amazonPrice: fetchedRes?.amazonOffer?.price || 0,
+              card: it.card || null,
+              useShipping,
+              productInfoPromise: fetchedRes ? Promise.resolve(fetchedRes) : null
+            }).then(async amzRes => {
+              if (!amzRes?.asin || signal?.aborted) return null;
+              const keepaUrl = buildKeepaUrl(amzRes.asin, 365, 560, 220, amzRes.domain || 'de');
+              const blob = keepaUrl ? await fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+              if (!blob) return null;
+              const isReference = Boolean(amzRes.isReference);
+              const footerText = isReference
+                ? (amzRes.amazonPrice > 0
+                    ? `Nur zur Referenz · ${amzRes.amazonDealer || 'Amazon'}: CHF ${Number(amzRes.amazonPrice).toFixed(2)} (nicht günstigstes Angebot)`
+                    : 'Nur zur Referenz · Amazon nicht günstigstes Angebot')
+                : '';
+              return { blob, isReference, footerText };
+            }).catch(() => null);
+        const [png, productBlob, keepaRes] = await Promise.all([
           chartSeries ? renderSparklinePng(chartSeries, 360, 100, it.title).catch(() => null) : null,
-          it.imageUrl ? fetchCachedImageBlob(it.imageUrl).catch(() => null) : null
+          it.imageUrl ? fetchCachedImageBlob(it.imageUrl).catch(() => null) : null,
+          keepaPromise
         ]);
         const productOpt = {
           ...(productBlob ? { productImageBlob: productBlob } : null),
-          ...(it.imageUrl ? { productImageUrl: it.imageUrl } : null)
+          ...(it.imageUrl ? { productImageUrl: it.imageUrl } : null),
+          ...(keepaRes?.blob ? { keepaImageBlob: keepaRes.blob } : null),
+          ...(keepaRes?.blob && keepaRes.isReference ? { keepaIsReference: true, keepaFooterText: keepaRes.footerText } : null)
         };
         const payload = { content, forumContent, threadName, png, productOpt };
         const stillFresh = () => !signal?.aborted;
@@ -30504,15 +31191,28 @@ const SHADOW_MODAL_STYLES = `
 
 
   let detailRun = 0;
+  let nativeChartObserver = null;
+  let nativeChartCtx = null;
+  let nativeChartClickBound = false;
+
+  function disconnectNativeChartObserver() {
+    if (nativeChartObserver) {
+      try { nativeChartObserver.disconnect(); } catch {}
+      nativeChartObserver = null;
+    }
+  }
 
   function removeStatsDecorations() {
     document.querySelectorAll('#tp-detail-subline, .tp-detail-subline, #tp-detail-sparkline, .tp-detail-sparkline').forEach(el => el.remove());
   }
 
   const removeDetailDecorations = () => {
+    disconnectNativeChartObserver();
+    nativeChartCtx = null;
     removeStatsDecorations();
     document.querySelectorAll('#tp-detail-share-btn, .tp-detail-share-btn').forEach(el => el.remove());
     document.querySelectorAll('.tp-detail-review-btn').forEach(el => el.remove());
+    document.querySelectorAll('.tp-native-chart-keepa').forEach(el => el.remove());
   };
 
   function getDetailHeadings() {
@@ -30874,18 +31574,24 @@ const SHADOW_MODAL_STYLES = `
     }
     sparkContainer.dataset.tpSparkSig = sig;
 
-    const best = pickCheapestOffer(parseProductOffers(document), useShipping);
-    const pageUrl = typeof location !== 'undefined' ? location.href : '';
-    let resolvedDirectUrl = pageUrl;
-    if (best?.url) {
+    const liveOffers = parseProductOffers(document);
+    const best = pickCheapestOffer(liveOffers, useShipping);
+    const amz = pickAmazonOffer(liveOffers, useShipping);
+    const pageUrl = (typeof location !== 'undefined' && /^https?:/i.test(location.href)) ? location.href : 'https://www.toppreise.ch/';
+    const resolveOfferUrl = raw => {
+      if (!raw || typeof raw !== 'string') return '';
       try {
-        resolvedDirectUrl = pageUrl ? new URL(best.url, pageUrl).href : best.url;
+        return new URL(raw, pageUrl).href;
       } catch {
-        resolvedDirectUrl = best.url;
+        return raw;
       }
-    }
+    };
     sparkContainer._tpDealer = best?.dealer || '';
-    sparkContainer._tpDirectUrl = resolvedDirectUrl;
+    sparkContainer._tpDirectUrl = best?.url ? resolveOfferUrl(best.url) : pageUrl;
+    sparkContainer._tpAmazonUrl = amz?.url ? resolveOfferUrl(amz.url) : '';
+    sparkContainer._tpAmazonDealer = amz?.dealer || '';
+    sparkContainer._tpAmazonPrice = amz?.price || 0;
+    sparkContainer._tpUseShipping = useShipping;
 
     if (!sparkContainer.dataset.tpPopoutBound) {
       sparkContainer.dataset.tpPopoutBound = 'true';
@@ -30893,8 +31599,14 @@ const SHADOW_MODAL_STYLES = `
         openSparklinePopout(sparkContainer._tpSeries, {
           title: sparkContainer._tpTitle || title,
           pid: sparkContainer._tpPid ?? pid,
+          productUrl: typeof location !== 'undefined' ? location.href : '',
           dealer: sparkContainer._tpDealer || '',
-          directUrl: sparkContainer._tpDirectUrl || (typeof location !== 'undefined' ? location.href : '')
+          directUrl: sparkContainer._tpDirectUrl || (typeof location !== 'undefined' ? location.href : ''),
+          amazonUrl: sparkContainer._tpAmazonUrl || '',
+          amazonDealer: sparkContainer._tpAmazonDealer || '',
+          amazonPrice: sparkContainer._tpAmazonPrice || 0,
+          doc: document,
+          useShipping: Boolean(sparkContainer._tpUseShipping)
         });
       };
       sparkContainer.addEventListener('click', e => {
@@ -30917,20 +31629,118 @@ const SHADOW_MODAL_STYLES = `
     }
   }
 
+  function isNativeChartDialogOpen(dialogEl) {
+    if (!dialogEl) return false;
+    const modal = dialogEl.querySelector?.('.modal') || dialogEl;
+    if (modal.classList?.contains('show') || modal.classList?.contains('in')) return true;
+    if (modal.style?.display && modal.style.display !== 'none') return true;
+    return false;
+  }
+
+  function mountKeepaInNativeChartDialog(dialogEl) {
+    if (!dialogEl || !nativeChartCtx || CONFIG?.KEEPA_CHART_ENABLED === false) return;
+    const contentEl = dialogEl.querySelector?.('.AbstractDialog_Content') || dialogEl.querySelector?.('.modal-body');
+    if (!contentEl) return;
+    const sig = `${nativeChartCtx.pid}:${nativeChartCtx.useShipping ? 's' : 'p'}`;
+    const existing = contentEl.querySelector?.('.tp-native-chart-keepa');
+    if (existing && existing.dataset?.tpKeepaSig === sig) return;
+    existing?.remove();
+
+    const liveOffers = parseProductOffers(document);
+    const best = pickCheapestOffer(liveOffers, nativeChartCtx.useShipping);
+    const amz = pickAmazonOffer(liveOffers, nativeChartCtx.useShipping);
+    const pageUrl = (typeof location !== 'undefined' && /^https?:/i.test(location.href)) ? location.href : 'https://www.toppreise.ch/';
+    const resolveOfferUrl = raw => {
+      if (!raw || typeof raw !== 'string') return '';
+      try { return new URL(raw, pageUrl).href; } catch { return raw; }
+    };
+
+    let section = null;
+    section = mountKeepaSection(contentEl, {
+      title: nativeChartCtx.title,
+      pid: nativeChartCtx.pid,
+      productUrl: pageUrl,
+      dealer: best?.dealer || '',
+      directUrl: best?.url ? resolveOfferUrl(best.url) : '',
+      amazonUrl: amz?.url ? resolveOfferUrl(amz.url) : '',
+      amazonDealer: amz?.dealer || '',
+      amazonPrice: amz?.price || 0,
+      doc: document,
+      useShipping: nativeChartCtx.useShipping
+    }, {
+      sectionId: '',
+      extraClass: 'tp-native-chart-keepa',
+      isClosed: () => !section || !section.isConnected
+    });
+    if (section) {
+      if (section.dataset) section.dataset.tpKeepaSig = sig;
+    }
+  }
+
+  function bindNativePriceChartKeepa({ pid, title, priceBasis }) {
+    if (typeof document === 'undefined' || !pid) return;
+    nativeChartCtx = { pid, title: title || '', useShipping: priceBasis ? priceBasis === 'shipping' : isShippingPriceActive() };
+    if (CONFIG?.KEEPA_CHART_ENABLED === false) {
+      document.querySelectorAll('.tp-native-chart-keepa').forEach(el => el.remove());
+      return;
+    }
+    const syncOpenDialogs = () => {
+      const dialogs = document.querySelectorAll?.('.AbstractDialog_PriceChartDialog') || [];
+      for (const dlg of dialogs) {
+        if (isNativeChartDialogOpen(dlg)) mountKeepaInNativeChartDialog(dlg);
+      }
+    };
+    syncOpenDialogs();
+
+    if (!nativeChartClickBound && typeof document.addEventListener === 'function') {
+      nativeChartClickBound = true;
+      document.addEventListener('click', e => {
+        if (!nativeChartCtx || CONFIG?.KEEPA_CHART_ENABLED === false) return;
+        const trigger = e.target?.closest?.('.f_showPriceChartDialog, .Plugin_PriceChartButton');
+        if (!trigger) return;
+        const siblingDlg = trigger.closest?.('.Plugin_PriceChartButton')?.querySelector?.('.AbstractDialog_PriceChartDialog')
+          || (trigger.nextElementSibling?.classList?.contains?.('AbstractDialog_PriceChartDialog') ? trigger.nextElementSibling : null);
+        setTimeout(() => {
+          if (siblingDlg) mountKeepaInNativeChartDialog(siblingDlg);
+          syncOpenDialogs();
+        }, 0);
+      }, true);
+    }
+
+    disconnectNativeChartObserver();
+    if (typeof MutationObserver !== 'undefined') {
+      const dialogs = Array.from(document.querySelectorAll?.('.AbstractDialog_PriceChartDialog') || []);
+      if (dialogs.length) {
+        nativeChartObserver = new MutationObserver(mutations => {
+          if (!nativeChartCtx || CONFIG?.KEEPA_CHART_ENABLED === false) return;
+          for (const m of mutations) {
+            const dlg = m.target?.closest?.('.AbstractDialog_PriceChartDialog')
+              || (m.target?.classList?.contains?.('AbstractDialog_PriceChartDialog') ? m.target : null);
+            if (dlg && isNativeChartDialogOpen(dlg)) mountKeepaInNativeChartDialog(dlg);
+          }
+        });
+        for (const dlg of dialogs) {
+          nativeChartObserver.observe(dlg, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+        }
+      }
+    }
+  }
+
   function seedDetailOfferCaches(pid) {
     if (!pid || typeof document === 'undefined') return;
     const liveOffers = parseProductOffers(document);
     if (!liveOffers.length) return;
     const totalOffers = jsonLdOfferTotal(document);
-    const pageUrl = typeof location !== 'undefined' ? location.href : '';
+    const pageUrl = (typeof location !== 'undefined' && /^https?:/i.test(location.href)) ? location.href : 'https://www.toppreise.ch/';
     const resolveUrl = raw => {
       if (!raw || typeof raw !== 'string') return '';
       try {
-        const u = pageUrl ? new URL(raw, pageUrl).href : raw;
+        const u = new URL(raw, pageUrl).href;
         return /^https?:/i.test(u) ? u : '';
       } catch { return ''; }
     };
     let foundAsin = null;
+    let foundDomain = '';
     for (const useShip of [false, true]) {
       const best = pickCheapestOffer(liveOffers, useShip);
       if (!best?.dealer) continue;
@@ -30938,18 +31748,32 @@ const SHADOW_MODAL_STYLES = `
       setCachedDealer(pid, useShip, best.dealer, resolved, undefined, liveOffers.length, totalOffers);
       if (!foundAsin && resolved && isAllowedAmazonUrl(resolved)) {
         foundAsin = parseAmazonAsin(resolved);
+        if (foundAsin) foundDomain = parseAmazonDomain(resolved);
       }
     }
+    const amzP = pickAmazonOffer(liveOffers, false);
+    const amzS = pickAmazonOffer(liveOffers, true);
+    const amzPrimary = amzP || amzS;
+    setCachedAmazonOffer(pid, {
+      checked: true,
+      dealer: amzPrimary?.dealer || '',
+      url: amzPrimary?.url ? resolveUrl(amzPrimary.url) : '',
+      product: amzP?.product || amzPrimary?.product || 0,
+      shipping: amzS?.shipping || amzPrimary?.shipping || 0
+    });
     if (!foundAsin) {
       for (const o of liveOffers) {
         const resolved = resolveUrl(o.url);
         if (resolved && isAllowedAmazonUrl(resolved)) {
           foundAsin = parseAmazonAsin(resolved);
-          if (foundAsin) break;
+          if (foundAsin) {
+            foundDomain = parseAmazonDomain(resolved);
+            break;
+          }
         }
       }
     }
-    if (foundAsin) setCachedAsin(pid, foundAsin);
+    if (foundAsin) setCachedAsin(pid, foundAsin, null, foundDomain);
   }
 
   async function processProductDetailPage(domLock = fn => fn(), retryDepth = 0) {
@@ -30971,11 +31795,12 @@ const SHADOW_MODAL_STYLES = `
     const url = shareData.url || (typeof location !== 'undefined' ? location.href : '');
     const imageUrl = extractDetailImageUrl(document) || shareData.imageUrl || '';
 
-    // Render Web Search / AI Review next to each H1 title
+    // Render Web Search / AI Review next to each H1 title and bind native chart dialog Keepa
     domLock(() => {
       for (const h of headings) {
         renderDetailReviewButton(h, title, currentPrice, pid);
       }
+      bindNativePriceChartKeepa({ pid, title, priceBasis });
     });
 
     // Cache may still be hydrating from IDB: await it so a cached product is
@@ -31314,7 +32139,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
   let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
   let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,#tp-cf-window-sentinel,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-group-footer,.tp-cat-subcat-pill';
+  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-native-chart-keepa,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,#tp-cf-window-sentinel,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-group-footer,.tp-cat-subcat-pill';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {

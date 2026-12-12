@@ -1,7 +1,25 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAmazonAsin, resolveAmazonAsin, clearMemoryAsinCache } from '../../src/page/product-offers.js';
-import { getCachedAsin, setCachedAsin, clearPriceStatsCache, ASIN_CACHE_PREFIX } from '../../src/scanner/cache.js';
+import {
+  parseAmazonAsin,
+  resolveAmazonAsin,
+  clearMemoryAsinCache,
+  isAmazonDealer,
+  parseAmazonDomain,
+  pickAmazonOffer,
+  resolveProductAmazonAsin
+} from '../../src/page/product-offers.js';
+import {
+  getCachedAsin,
+  setCachedAsin,
+  getCachedAsinState,
+  getCachedAmazonOffer,
+  setCachedAmazonOffer,
+  getCachedDealer,
+  setCachedDealer,
+  clearPriceStatsCache,
+  ASIN_CACHE_PREFIX
+} from '../../src/scanner/cache.js';
 import { clearActivityLog, getActivityLog } from '../../src/state/activity-log.js';
 
 function memStorage() {
@@ -270,5 +288,225 @@ describe('ASIN negative cache', () => {
     assert.equal(await resolveAmazonAsin('/ext_de?pid=903', 'p903', s, rejectFetch), null);
     assert.equal(await resolveAmazonAsin('/ext_de?pid=903', 'p903', s, rejectFetch), null);
     assert.equal(rejectCalls, 2);
+  });
+});
+
+describe('All-offer Amazon detection & resolveProductAmazonAsin', () => {
+  beforeEach(() => {
+    clearMemoryAsinCache();
+  });
+
+  it('isAmazonDealer recognizes Amazon storefronts and rejects Amazon Pay / non-Amazon shops', () => {
+    assert.equal(isAmazonDealer('Amazon.de'), true);
+    assert.equal(isAmazonDealer('Amazon.fr'), true);
+    assert.equal(isAmazonDealer('Amazon'), true);
+    assert.equal(isAmazonDealer('Amazon.co.uk'), true);
+    assert.equal(isAmazonDealer('Amazon Pay'), false);
+    assert.equal(isAmazonDealer('  amazon   pay  '), false);
+    assert.equal(isAmazonDealer('Digitec'), false);
+    assert.equal(isAmazonDealer(''), false);
+    assert.equal(isAmazonDealer(null), false);
+  });
+
+  it('parseAmazonDomain extracts EU storefront domain from URLs and dealer names', () => {
+    assert.equal(parseAmazonDomain('https://www.amazon.fr/dp/B0FRTEST12'), 'fr');
+    assert.equal(parseAmazonDomain('https://www.amazon.co.uk/dp/B0UKTEST12'), 'co.uk');
+    assert.equal(parseAmazonDomain('https://www.amazon.es/dp/B0ESTEST12'), 'es');
+    assert.equal(parseAmazonDomain('Amazon.it'), 'it');
+    assert.equal(parseAmazonDomain('Digitec'), '');
+  });
+
+  it('pickAmazonOffer picks cheapest Amazon offer even when another dealer is cheaper', () => {
+    const offers = [
+      { dealer: 'Digitec', product: 99.0, shipping: 99.0, url: '/ext_de?pid=1&did=1' },
+      { dealer: 'Amazon Pay', product: 50.0, shipping: 50.0, url: '/ext_de?pid=1&did=2' },
+      { dealer: 'Amazon.fr', product: 135.0, shipping: 145.0, url: '/ext_de?pid=1&did=3' },
+      { dealer: 'Amazon.de', product: 129.5, shipping: 139.0, url: '/ext_de?pid=1&did=4' }
+    ];
+    const picked = pickAmazonOffer(offers, false);
+    assert.ok(picked);
+    assert.equal(picked.dealer, 'Amazon.de');
+    assert.equal(picked.price, 129.5);
+    assert.equal(picked.url, '/ext_de?pid=1&did=4');
+  });
+
+  it('stores Amazon offer metadata alongside dealer cache without altering getCachedDealer shape', () => {
+    const s = memStorage();
+    setCachedDealer('p5001', false, 'Digitec', 'https://www.toppreise.ch/ext_de?did=1', s, 5, 12);
+    setCachedAmazonOffer('p5001', {
+      checked: true,
+      dealer: 'Amazon.de',
+      url: 'https://www.toppreise.ch/ext_de?did=150',
+      product: 129.0,
+      shipping: 134.0
+    }, s);
+
+    assert.deepEqual(getCachedDealer('p5001', false, s), {
+      dealer: 'Digitec',
+      url: 'https://www.toppreise.ch/ext_de?did=1',
+      offers: 5,
+      totalOffers: 12
+    });
+    const amz = getCachedAmazonOffer('p5001', s);
+    assert.equal(amz.hit, true);
+    assert.equal(amz.checked, true);
+    assert.equal(amz.dealer, 'Amazon.de');
+    assert.equal(amz.product, 129.0);
+    assert.equal(amz.shipping, 134.0);
+  });
+
+  it('marks Keepa chart as reference when Amazon is not cheapest and resolves via product page scan', async () => {
+    const s = memStorage();
+    const prevFetch = globalThis.fetch;
+    const prevDOMParser = globalThis.DOMParser;
+    const prevGM = globalThis.GM_xmlhttpRequest;
+    delete globalThis.GM_xmlhttpRequest;
+
+    let productFetches = 0;
+    const makeBlock = ({ dealer, product, href }) => ({
+      querySelector: sel => {
+        if (sel.startsWith('.Plugin_ShopLogo')) return { getAttribute: () => dealer };
+        if (sel.includes('ext_de')) return { getAttribute: () => href };
+        if (sel.includes('productPrice')) return { textContent: `CHF ${product}` };
+        return null;
+      }
+    });
+    const blocks = [
+      makeBlock({ dealer: 'Digitec', product: '99.00', href: '/ext_de?pid=8001&did=1' }),
+      makeBlock({ dealer: 'Amazon.fr', product: '129.00', href: '/ext_de?pid=8001&did=150' })
+    ];
+
+    globalThis.fetch = async () => {
+      productFetches++;
+      return { ok: true, status: 200, text: async () => '<html></html>' };
+    };
+    globalThis.DOMParser = class {
+      parseFromString() {
+        return { querySelectorAll: sel => (sel === '.Plugin_Offer' ? blocks : []) };
+      }
+    };
+
+    try {
+      const redirectFetch = async url => {
+        assert.ok(url.includes('did=150'));
+        return { status: 200, url: 'https://www.amazon.fr/dp/B0NONCHEP1' };
+      };
+      const res = await resolveProductAmazonAsin({
+        pid: '8001',
+        productUrl: 'https://www.toppreise.ch/preisvergleich/Test/Item-p8001',
+        dealer: 'Digitec',
+        storage: s,
+        fetchFn: redirectFetch
+      });
+
+      assert.equal(res.status, 'found');
+      assert.equal(res.asin, 'B0NONCHEP1');
+      assert.equal(res.domain, 'fr');
+      assert.equal(res.isReference, true);
+      assert.equal(res.amazonDealer, 'Amazon.fr');
+      assert.equal(res.amazonPrice, 129);
+      assert.equal(productFetches, 1);
+
+      // Verify persistent cache includes domain and second call hits cache with 0 fetches
+      assert.equal(getCachedAsinState('8001', s).domain, 'fr');
+      clearMemoryAsinCache();
+      const res2 = await resolveProductAmazonAsin({
+        pid: '8001',
+        productUrl: 'https://www.toppreise.ch/preisvergleich/Test/Item-p8001',
+        dealer: 'Digitec',
+        storage: s,
+        fetchFn: () => { throw new Error('should not fetch on cache hit'); }
+      });
+      assert.equal(res2.status, 'found');
+      assert.equal(res2.asin, 'B0NONCHEP1');
+      assert.equal(res2.domain, 'fr');
+      assert.equal(res2.isReference, true);
+      assert.equal(productFetches, 1);
+    } finally {
+      if (prevFetch === undefined) delete globalThis.fetch; else globalThis.fetch = prevFetch;
+      if (prevDOMParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = prevDOMParser;
+      if (prevGM === undefined) delete globalThis.GM_xmlhttpRequest; else globalThis.GM_xmlhttpRequest = prevGM;
+    }
+  });
+
+  it('negative-caches products with no Amazon offers and does NOT negative-cache transient 503 errors', async () => {
+    const s = memStorage();
+    const prevFetch = globalThis.fetch;
+    const prevDOMParser = globalThis.DOMParser;
+    const prevGM = globalThis.GM_xmlhttpRequest;
+    delete globalThis.GM_xmlhttpRequest;
+
+    let cleanFetches = 0;
+    const block = {
+      querySelector: sel => {
+        if (sel.startsWith('.Plugin_ShopLogo')) return { getAttribute: () => 'Galaxus' };
+        if (sel.includes('ext_de')) return { getAttribute: () => '/ext_de?pid=8002&did=2' };
+        if (sel.includes('productPrice')) return { textContent: 'CHF 89.00' };
+        return null;
+      }
+    };
+    globalThis.fetch = async url => {
+      if (url.includes('p8002')) {
+        cleanFetches++;
+        return { ok: true, status: 200, text: async () => '<html></html>' };
+      }
+      return { ok: false, status: 503, text: async () => '' };
+    };
+    globalThis.DOMParser = class {
+      parseFromString() {
+        return { querySelectorAll: sel => (sel === '.Plugin_Offer' ? [block] : []) };
+      }
+    };
+
+    try {
+      const r1 = await resolveProductAmazonAsin({
+        pid: '8002',
+        productUrl: 'https://www.toppreise.ch/preisvergleich/Test/NoAmz-p8002',
+        dealer: 'Galaxus',
+        storage: s
+      });
+      assert.equal(r1.status, 'not-found');
+      assert.equal(r1.asin, null);
+      assert.equal(cleanFetches, 1);
+
+      // Second call hits negative cache without refetching
+      clearMemoryAsinCache();
+      const r2 = await resolveProductAmazonAsin({
+        pid: '8002',
+        productUrl: 'https://www.toppreise.ch/preisvergleich/Test/NoAmz-p8002',
+        dealer: 'Galaxus',
+        storage: s
+      });
+      assert.equal(r2.status, 'not-found');
+      assert.equal(cleanFetches, 1);
+
+      // Transient 503 error returns 'error' and does NOT negative-cache
+      const rErr = await resolveProductAmazonAsin({
+        pid: '8003',
+        productUrl: 'https://www.toppreise.ch/preisvergleich/Test/Transient-p8003',
+        dealer: 'Galaxus',
+        storage: s
+      });
+      assert.equal(rErr.status, 'error');
+      assert.equal(getCachedAsinState('8003', s).hit, false);
+      assert.equal(getCachedAmazonOffer('8003', s).hit, false);
+    } finally {
+      if (prevFetch === undefined) delete globalThis.fetch; else globalThis.fetch = prevFetch;
+      if (prevDOMParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = prevDOMParser;
+      if (prevGM === undefined) delete globalThis.GM_xmlhttpRequest; else globalThis.GM_xmlhttpRequest = prevGM;
+    }
+  });
+
+  it('sets isReference=false when Amazon is the cheapest offer', async () => {
+    const s = memStorage();
+    const res = await resolveProductAmazonAsin({
+      pid: '8004',
+      dealer: 'Amazon.de',
+      directUrl: 'https://www.amazon.de/dp/B0AMZCHEP1',
+      storage: s
+    });
+    assert.equal(res.status, 'found');
+    assert.equal(res.asin, 'B0AMZCHEP1');
+    assert.equal(res.isReference, false);
   });
 });

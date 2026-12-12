@@ -1,6 +1,6 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderSparkline, renderDiscordChart, openSparklinePopout, closeSparklinePopout, buildKeepaUrl, buildHagglezonUrl, KEEPA_DOMAINS } from '../../src/ui/sparkline.js';
+import { renderSparkline, renderDiscordChart, openSparklinePopout, closeSparklinePopout, mountKeepaSection, buildKeepaUrl, buildHagglezonUrl, buildAmazonSearchUrl, KEEPA_DOMAINS } from '../../src/ui/sparkline.js';
 import { STYLES_OVERLAYS } from '../../src/ui/styles/overlays.js';
 
 const DAY_S = 86400; // seconds, not helpers.js DAY (ms) — do not "fix"
@@ -375,6 +375,97 @@ describe('Interactive SVG Sparkline Component', () => {
     const noAsinBody = popoutNoAsin.children[0].children.find(c => c.id === 'tp-keepa-section').children[1];
     assert.equal(noAsinBody.children.some(c => c.className === 'tp-keepa-links'), false);
     closeSparklinePopout();
+  });
+
+  it('buildAmazonSearchUrl builds encoded search URL and rejects blank input', () => {
+    assert.equal(buildAmazonSearchUrl('  Sony   WH-1000XM5  '), 'https://www.amazon.de/s?k=Sony%20WH-1000XM5');
+    assert.equal(buildAmazonSearchUrl('Sony WH-1000XM5', 'fr'), 'https://www.amazon.fr/s?k=Sony%20WH-1000XM5');
+    assert.equal(buildAmazonSearchUrl('Sony WH-1000XM5', 'bad'), 'https://www.amazon.de/s?k=Sony%20WH-1000XM5');
+    assert.equal(buildAmazonSearchUrl('   '), '');
+    assert.equal(buildAmazonSearchUrl(null), '');
+  });
+
+  it('openSparklinePopout marks Keepa chart as reference when Amazon is not the cheapest offer', async () => {
+    const timeSeries = [[1700000000, 100], [1700100000, 90]];
+    const popout = openSparklinePopout(timeSeries, {
+      title: 'Sony WH-1000XM5',
+      pid: 'ref-test-1',
+      dealer: 'Digitec',
+      amazonDealer: 'Amazon.de',
+      amazonUrl: 'https://www.amazon.de/dp/B0REFCHAR1',
+      amazonPrice: 129.5
+    });
+    await new Promise(r => setTimeout(r, 0));
+
+    const panel = popout.children[0];
+    const keepaSection = panel.children.find(c => c.id === 'tp-keepa-section');
+    assert.ok(keepaSection);
+    assert.ok(keepaSection.className.includes('tp-keepa-reference'));
+    assert.equal(keepaSection.getAttribute('data-tp-keepa-reference'), 'true');
+    const keepaHeader = keepaSection.children[0];
+    assert.equal(keepaHeader.hidden, false);
+    const keepaTitle = keepaHeader.children[0];
+    assert.ok(keepaTitle.textContent.includes('(Referenz)'));
+
+    const keepaBody = keepaSection.children[1];
+    const refBanner = keepaBody.children.find(c => c.className === 'tp-keepa-ref-banner');
+    assert.ok(refBanner, 'expected .tp-keepa-ref-banner');
+    const refBadge = refBanner.children.find(c => c.className === 'tp-keepa-ref-badge');
+    const refText = refBanner.children.find(c => c.className === 'tp-keepa-ref-text');
+    assert.equal(refBadge?.textContent, 'Zur Referenz');
+    assert.ok(refText?.textContent.includes('CHF 129.50'));
+    assert.ok(refText?.textContent.includes('nicht günstigstes Angebot'));
+    closeSparklinePopout();
+  });
+
+  it('openSparklinePopout collapses to subtle Amazon search link when no Amazon listing exists', async () => {
+    const timeSeries = [[1700000000, 100], [1700100000, 90]];
+    const popout = openSparklinePopout(timeSeries, {
+      title: 'Swiss Exclusive Toaster',
+      pid: 'no-amz-fallback-1',
+      dealer: 'Digitec'
+    });
+    await new Promise(r => setTimeout(r, 0));
+
+    const panel = popout.children[0];
+    const keepaSection = panel.children.find(c => c.id === 'tp-keepa-section');
+    assert.ok(keepaSection);
+    assert.ok(keepaSection.className.includes('tp-keepa-fallback'));
+    assert.equal(keepaSection.children[0].hidden, true);
+    const keepaBody = keepaSection.children[1];
+    const row = keepaBody.children.find(c => c.className === 'tp-keepa-fallback-row');
+    assert.ok(row, 'expected .tp-keepa-fallback-row');
+    assert.ok(row.children.some(c => c.textContent.includes('Kein Amazon-Angebot auf Toppreise')));
+    const searchLink = row.children.find(c => c.tagName === 'A' && c.textContent.includes('Auf Amazon.de suchen'));
+    assert.ok(searchLink);
+    assert.equal(searchLink.href, 'https://www.amazon.de/s?k=Swiss%20Exclusive%20Toaster');
+    closeSparklinePopout();
+  });
+
+  it('mountKeepaSection preserves extraClass across reference and fallback transitions', async () => {
+    const host1 = globalThis.document.createElement('div');
+    const sec1 = mountKeepaSection(host1, {
+      title: 'Logitech MX Keys S',
+      pid: 'native-extra-ref',
+      dealer: 'Digitec',
+      amazonDealer: 'Amazon.de',
+      amazonUrl: 'https://www.amazon.de/dp/B0MXKEYS01',
+      amazonPrice: 99.9
+    }, { sectionId: '', extraClass: 'tp-native-chart-keepa' });
+    assert.ok(sec1.className.includes('tp-native-chart-keepa'));
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(sec1.className.includes('tp-native-chart-keepa'));
+    assert.ok(sec1.className.includes('tp-keepa-reference'));
+
+    const host2 = globalThis.document.createElement('div');
+    const sec2 = mountKeepaSection(host2, {
+      title: 'No Amazon Product',
+      pid: 'native-extra-fallback',
+      dealer: 'Digitec'
+    }, { sectionId: '', extraClass: 'tp-native-chart-keepa' });
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(sec2.className.includes('tp-native-chart-keepa'));
+    assert.ok(sec2.className.includes('tp-keepa-fallback'));
   });
 });
 

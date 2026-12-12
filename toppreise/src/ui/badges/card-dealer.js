@@ -6,7 +6,7 @@
 import { CONFIG, realDealMinDiscount } from '../../state/config.js';
 import { scanState } from '../../state/store.js';
 import { getOriginCooldownUntil } from '../../state/net.js';
-import { getCachedDealer, setCachedDealer, lruSet, hasUsablePriceStats, currentCacheGen } from '../../scanner/cache.js';
+import { getCachedDealer, setCachedDealer, setCachedAmazonOffer, lruSet, hasUsablePriceStats, currentCacheGen } from '../../scanner/cache.js';
 import { extractShareData, extractDealer, extractDealerUrl, fetchProductInfoDetailed } from '../../page/product-offers.js';
 import { isShippingPriceActive, scheduleProcessListings } from '../../page/adapter.js';
 import { setTextIfChanged, setTitleIfChanged } from './dom-helpers.js';
@@ -48,8 +48,17 @@ export async function ensureDealerInfo(card, pid, useShipping) {
 
   const promise = (async () => {
     try {
-      const { info, altInfo, transient } = await fetchProductInfoDetailed(productUrl, undefined, reqShipping).catch(() => ({ info: null, altInfo: null, transient: true }));
+      const { info, altInfo, amazonOffer, amazonChecked, transient } = await fetchProductInfoDetailed(productUrl, undefined, reqShipping).catch(() => ({ info: null, altInfo: null, amazonOffer: null, amazonChecked: false, transient: true }));
       if (reqGen !== currentCacheGen()) return null;
+      if (amazonChecked) {
+        setCachedAmazonOffer(pid, {
+          checked: true,
+          dealer: amazonOffer?.dealer || '',
+          url: amazonOffer?.url || '',
+          product: amazonOffer?.product || 0,
+          shipping: amazonOffer?.shipping || 0
+        });
+      }
       if (altInfo?.dealer) {
         const altShipping = !reqShipping;
         const altKey = `${pid}:${altShipping ? 's' : 'p'}`;

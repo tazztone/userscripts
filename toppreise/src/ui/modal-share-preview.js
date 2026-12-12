@@ -193,6 +193,8 @@ export function openSharePreviewModal({ channels = [], onSend, onCancel, onComme
         chartBlob,
         productBlob,
         keepaBlob,
+        keepaIsReference = false,
+        keepaReferenceLabel = '',
         productImageFailed = false,
         onRetryProductImage = null,
         onProductImageDecodeError = null
@@ -312,9 +314,24 @@ export function openSharePreviewModal({ channels = [], onSend, onCancel, onComme
             const keepaImg = document.createElement('img');
             keepaImg.className = 'tp-share-preview-img tp-share-preview-keepa-img';
             keepaImg.src = keepaUrl;
-            keepaImg.alt = 'Amazon Keepa-Preisverlauf';
-            keepaImg.title = 'Amazon Keepa-Preisverlauf (wird als Bildanhang gesendet)';
-            imagesEl.appendChild(keepaImg);
+            keepaImg.alt = keepaIsReference
+              ? 'Amazon Keepa-Preisverlauf (nur zur Referenz)'
+              : 'Amazon Keepa-Preisverlauf';
+            keepaImg.title = keepaIsReference
+              ? 'Amazon Keepa-Preisverlauf — nur zur Referenz (Amazon nicht günstigstes Angebot)'
+              : 'Amazon Keepa-Preisverlauf (wird als Bildanhang gesendet)';
+            if (keepaIsReference) {
+              const wrap = document.createElement('div');
+              wrap.className = 'tp-share-preview-keepa-wrap tp-share-preview-keepa-ref';
+              const cap = document.createElement('span');
+              cap.className = 'tp-share-preview-ref-caption';
+              cap.textContent = keepaReferenceLabel || 'Nur zur Referenz · Amazon nicht günstigstes Angebot';
+              wrap.appendChild(cap);
+              wrap.appendChild(keepaImg);
+              imagesEl.appendChild(wrap);
+            } else {
+              imagesEl.appendChild(keepaImg);
+            }
           } catch {}
         }
       }

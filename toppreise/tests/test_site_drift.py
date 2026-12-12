@@ -330,3 +330,73 @@ def test_live_product_detail_layout_no_wrap(browser, userscript_content):
         page.close()
 
 
+def test_live_product_detail_native_price_chart_dialog_mounts_keepa(browser, userscript_content):
+    """Opening Toppreise's native price chart dialog on a product detail page mounts the Keepa section with reference status when Amazon is not cheapest."""
+    assert os.path.exists(LIVE_PRODUCT_PATH), "live_product_detail.html snapshot must exist"
+    png_1x1 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        page.route("**/graph.keepa.com/**", lambda route: route.fulfill(
+            status=200, headers={'access-control-allow-origin': '*'}, content_type="image/png", body=png_1x1
+        ))
+        page.goto(f"file://{LIVE_PRODUCT_PATH}")
+        page.evaluate("""() => {
+            localStorage.clear();
+            localStorage.setItem('tp_suite_v2_DEBUG', 'true');
+            localStorage.setItem('tp_suite_v2_MIGRATED_DEBUG_OFF', 'true');
+            document.body.setAttribute('data-current_url', 'https://www.toppreise.ch/preisvergleich/Tastaturen/LOGITECH-MX-Keys-S-Spanisches-Layout-Graphit-920-011577-p818734');
+
+            // Prepend a cheaper non-Amazon offer so Amazon.de is present but NOT the cheapest offer
+            const firstOffer = document.querySelector('.Plugin_Offer');
+            if (firstOffer && firstOffer.parentElement) {
+                const cheap = document.createElement('div');
+                cheap.className = 'Plugin_Offer';
+                cheap.innerHTML = '<div class="Plugin_ShopLogo"><img alt="Digitec" /></div>'
+                    + '<div class="productPrice"><div class="Plugin_Price">CHF 49.00</div></div>'
+                    + '<div class="shippingPrice"><div class="Plugin_Price">CHF 49.00</div></div>'
+                    + '<a href="/ext_de?pid=818734&amp;did=1">Zum Shop</a>';
+                firstOffer.parentElement.insertBefore(cheap, firstOffer);
+            }
+            // Seed direct Amazon ASIN URL on the Amazon offer link (offline fixture)
+            const amzOffer = Array.from(document.querySelectorAll('.Plugin_Offer'))
+                .find(el => /amazon/i.test(el.textContent || '') || el.querySelector('img[alt*="Amazon"]'));
+            const amzLink = amzOffer?.querySelector('a[href*="/ext_"], a[href*="ext_de"]');
+            if (amzLink) amzLink.setAttribute('href', 'https://www.amazon.de/dp/B0MXKEYS01');
+        }""")
+        page.evaluate(userscript_content)
+        page.evaluate("() => window.ToppreiseSuite?.processProductDetailPage?.()")
+
+        # Simulate clicking the native Toppreise chart trigger and opening the dialog
+        page.evaluate("""() => {
+            const btn = document.querySelector('.Plugin_PriceChartButton .f_showPriceChartDialog') || document.querySelector('.Plugin_PriceChartButton');
+            const dialog = document.querySelector('.AbstractDialog_PriceChartDialog');
+            const modal = dialog?.querySelector('.modal');
+            if (modal) {
+                modal.classList.add('show');
+                modal.style.display = 'block';
+            }
+            btn?.click();
+        }""")
+
+        page.wait_for_selector('.AbstractDialog_PriceChartDialog .tp-native-chart-keepa .tp-keepa-ref-badge')
+        state = page.evaluate("""() => {
+            const sec = document.querySelector('.AbstractDialog_PriceChartDialog .tp-native-chart-keepa');
+            return {
+                hasWrap: !!sec && sec.classList.contains('tp-keepa-section'),
+                isRef: sec?.getAttribute('data-tp-keepa-reference'),
+                badge: sec?.querySelector('.tp-keepa-ref-badge')?.textContent?.trim(),
+                title: sec?.querySelector('.tp-keepa-title')?.textContent?.trim(),
+                imgSrc: sec?.querySelector('.tp-keepa-img')?.getAttribute('src') || ''
+            };
+        }""")
+        assert state['hasWrap'] is True
+        assert state['isRef'] == 'true'
+        assert state['badge'] == 'Zur Referenz'
+        assert '(Referenz)' in state['title']
+        assert 'B0MXKEYS01' in state['imgSrc']
+    finally:
+        page.close()
+
+
+

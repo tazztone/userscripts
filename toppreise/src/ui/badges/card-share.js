@@ -7,7 +7,7 @@
 import { CONFIG, _getValue, _setValue, getDiscordChannels } from '../../state/config.js';
 import { getDisplayDelta } from '../../domain/deal-score.js';
 import { basisMatchesFor, extractCardData } from '../../page/cards.js';
-import { getCachedDealer, setCachedDealer, lruSet, getSharedDeal, setSharedDeal, fullSeries } from '../../scanner/cache.js';
+import { getCachedDealer, setCachedDealer, setCachedAmazonOffer, lruSet, getSharedDeal, setSharedDeal, fullSeries } from '../../scanner/cache.js';
 import { dealerCache } from './deal-badge.js';
 import { buildKeepaUrl } from '../sparkline.js';
 import { priceToCents } from '../../domain/price.js';
@@ -49,7 +49,7 @@ import {
   extractDealer,
   extractDealerUrl,
   fetchProductInfoDetailed,
-  resolveAmazonAsin,
+  resolveProductAmazonAsin,
   parseProductOffers,
   pickCheapestOffer,
   jsonLdOfferTotal
@@ -334,14 +334,24 @@ export async function triggerDiscordShare({
         }
       }
 
-      const dealerPromise = ((!dealer || !dealerUrl || !offers) && url)
+      const needsProductFetch = Boolean((!dealer || !dealerUrl || !offers) && url);
+      const dealerPromise = needsProductFetch
         ? fetchProductInfoDetailed(url, undefined, useShipping).catch(() => null)
         : Promise.resolve(null);
 
       const keepaPromise = dealerPromise.then(async res => {
-        if (cancelled) return null;
+        if (cancelled) return { blob: null, isReference: false, footerText: '' };
         const info = res?.info;
         const altInfo = res?.altInfo;
+        if (res?.amazonChecked && snap.pid) {
+          setCachedAmazonOffer(snap.pid, {
+            checked: true,
+            dealer: res.amazonOffer?.dealer || '',
+            url: res.amazonOffer?.url || '',
+            product: res.amazonOffer?.product || 0,
+            shipping: res.amazonOffer?.shipping || 0
+          });
+        }
         if (altInfo?.dealer) {
           const altShipping = !useShipping;
           const altKey = `${snap.pid}:${altShipping ? 's' : 'p'}`;
@@ -360,20 +370,41 @@ export async function triggerDiscordShare({
             setCachedDealer(snap.pid, useShipping, info.dealer, info.dealerUrl || '', undefined, loadedOffers, totalOffers);
           }
         }
-        const isAmazon = ((dealer && /amazon/i.test(dealer)) || (dealerUrl && /amazon\./i.test(dealerUrl))) && CONFIG.KEEPA_CHART_ENABLED !== false;
-        if (!isAmazon) return null;
-        const asin = await resolveAmazonAsin(dealerUrl, snap.pid).catch(() => null);
-        if (!asin || cancelled) return null;
-        const keepaUrl = buildKeepaUrl(asin);
-        return keepaUrl ? fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+        if (CONFIG.KEEPA_CHART_ENABLED === false) return { blob: null, isReference: false, footerText: '' };
+        const amzRes = await resolveProductAmazonAsin({
+          pid: snap.pid,
+          productUrl: url,
+          directUrl: dealerUrl,
+          dealer,
+          amazonUrl: res?.amazonOffer?.url || '',
+          amazonDealer: res?.amazonOffer?.dealer || '',
+          amazonPrice: res?.amazonOffer?.price || 0,
+          card: isDetailPage ? null : card,
+          doc: isDetailPage && typeof document !== 'undefined' ? document : null,
+          useShipping,
+          productInfoPromise: needsProductFetch ? dealerPromise : null
+        }).catch(() => null);
+        if (!amzRes?.asin || cancelled) return { blob: null, isReference: false, footerText: '' };
+        const keepaUrl = buildKeepaUrl(amzRes.asin, 365, 560, 220, amzRes.domain || 'de');
+        const blob = keepaUrl ? await fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+        const isReference = Boolean(amzRes.isReference);
+        const footerText = isReference
+          ? (amzRes.amazonPrice > 0
+              ? `Nur zur Referenz · ${amzRes.amazonDealer || 'Amazon'}: CHF ${Number(amzRes.amazonPrice).toFixed(2)} (nicht günstigstes Angebot)`
+              : 'Nur zur Referenz · Amazon nicht günstigstes Angebot')
+          : '';
+        return { blob, isReference, footerText };
       });
 
-      const [png, productBlob, keepaBlob, aiText] = await Promise.all([
+      const [png, productBlob, keepaRes, aiText] = await Promise.all([
         pngPromise,
         productDl,
         keepaPromise,
         aiPromise
       ]);
+      const keepaBlob = keepaRes?.blob || null;
+      const keepaIsReference = Boolean(keepaBlob && keepaRes?.isReference);
+      const keepaFooterText = keepaIsReference ? (keepaRes?.footerText || '') : '';
       if (cancelled) return;
       if (!stillFresh()) { abortStale(); preview?.close(); onCancel(); return; }
 
@@ -394,7 +425,8 @@ export async function triggerDiscordShare({
       const productOpt = {
         ...(productBlob ? { productImageBlob: productBlob } : null),
         ...(imageUrl ? { productImageUrl: imageUrl } : null),
-        ...(keepaBlob ? { keepaImageBlob: keepaBlob } : null)
+        ...(keepaBlob ? { keepaImageBlob: keepaBlob } : null),
+        ...(keepaIsReference ? { keepaIsReference: true, keepaFooterText } : null)
       };
       readyPayload = {
         content,
@@ -437,6 +469,8 @@ export async function triggerDiscordShare({
         chartBlob: png,
         productBlob,
         keepaBlob,
+        keepaIsReference,
+        keepaReferenceLabel: keepaFooterText,
         productImageFailed: Boolean(imageUrl && !productBlob),
         onRetryProductImage,
         onProductImageDecodeError

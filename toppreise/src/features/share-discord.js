@@ -314,9 +314,20 @@ export function postDealImageToDiscord(webhookUrl, content, pngBlob, options = {
 
       const form = new FormData();
       const body = { content, allowed_mentions: { parse: [] } };
+      const keepaRefFooter = options.keepaIsReference
+        ? (typeof options.keepaFooterText === 'string' && options.keepaFooterText
+            ? options.keepaFooterText
+            : 'Nur zur Referenz · Amazon nicht günstigstes Angebot')
+        : '';
 
       if (files.length > 1) {
-        body.embeds = files.map(f => ({ image: { url: `attachment://${f.name}` } }));
+        body.embeds = files.map(f => (
+          f.name === 'keepa.png' && keepaRefFooter
+            ? { image: { url: `attachment://${f.name}` }, footer: { text: keepaRefFooter } }
+            : { image: { url: `attachment://${f.name}` } }
+        ));
+      } else if (keepaBlob && keepaRefFooter) {
+        body.embeds = [{ image: { url: 'attachment://keepa.png' }, footer: { text: keepaRefFooter } }];
       } else if (chartBlob && typeof options.productImageUrl === 'string' && options.productImageUrl && !isPlaceholderImageUrl(options.productImageUrl)) {
         body.embeds = [{ image: { url: options.productImageUrl } }];
       }

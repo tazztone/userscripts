@@ -8,10 +8,10 @@ import { CONFIG, updateConfig, updateConfigs, sanitizeReviewKeyword, realDealMin
 import { getDisplayDelta, getHeatInput, computeDealScore } from '../../domain/deal-score.js';
 import { basisMatchesFor } from '../../page/cards.js';
 import { FILTER_CAUSE_DEFS } from '../../page/card-filters.js';
-import { getCachedDealer, setCachedDealer, lruSet, hasUsablePriceStats, currentCacheGen, fullSeries } from '../../scanner/cache.js';
+import { getCachedDealer, setCachedDealer, getCachedAmazonOffer, getCachedAsin, lruSet, hasUsablePriceStats, currentCacheGen, fullSeries } from '../../scanner/cache.js';
 import { priceToCents } from '../../domain/price.js';
 import { withLivePrice } from '../../features/share-discord.js';
-import { extractShareData, extractDealer, extractDealerUrl, findCardTitleElement } from '../../page/product-offers.js';
+import { extractShareData, extractDealer, extractDealerUrl, extractAmazonOfferFromCard, isAmazonDealer, findCardTitleElement } from '../../page/product-offers.js';
 import { showToast } from '../toast.js';
 import { renderSparkline, openSparklinePopout } from '../sparkline.js';
 import { getCardSortableUnit } from '../../page/sort.js';
@@ -97,31 +97,51 @@ export function renderSparklineRow(ctx) {
     sparkContainer._tpPopoutCtx = { pid, useShipping };
     const cachedDealer = getCachedDealer(pid, useShipping);
     const dealerName = cachedDealer?.dealer || extractDealer(card, useShipping) || '';
-    const isAmazon = /amazon/i.test(dealerName) && CONFIG.KEEPA_CHART_ENABLED !== false;
+    const cachedAmz = pid ? getCachedAmazonOffer(pid) : null;
+    const cachedAsin = pid ? getCachedAsin(pid) : null;
+    const cardAmz = extractAmazonOfferFromCard(card, useShipping);
+    const hasConfirmedAmazon = Boolean(
+      isAmazonDealer(dealerName)
+      || cardAmz
+      || (cachedAmz?.hit && cachedAmz.url)
+      || cachedAsin
+    );
+    const keepaEnabled = CONFIG.KEEPA_CHART_ENABLED !== false;
+    const isAmazon = hasConfirmedAmazon && keepaEnabled;
     sparkContainer.classList.toggle('tp-sparkline-amazon', isAmazon);
     sparkContainer.style.cursor = 'pointer';
     sparkContainer.setAttribute('role', 'button');
     sparkContainer.setAttribute('tabindex', '0');
-    const tip = isAmazon ? 'Preisverlauf vergrössern (inkl. Amazon / Keepa)' : 'Preisverlauf vergrössern';
+    const tip = isAmazon
+      ? 'Preisverlauf vergrössern (inkl. Amazon / Keepa)'
+      : keepaEnabled
+        ? 'Preisverlauf vergrössern (inkl. Keepa-Prüfung)'
+        : 'Preisverlauf vergrössern';
     sparkContainer.setAttribute('title', tip);
     sparkContainer.setAttribute('aria-label', tip);
     if (!sparkContainer.dataset.tpPopoutBound) {
       sparkContainer.dataset.tpPopoutBound = 'true';
-      const openPopout = async () => {
-        if (sparkContainer.dataset.tpPopoutLoading) return;
-        sparkContainer.dataset.tpPopoutLoading = 'true';
-        try {
-          const ctx = sparkContainer._tpPopoutCtx || { pid, useShipping };
-          const shareData = extractShareData(card);
-          const title = shareData?.title || '';
-          const dealerInfo = await ensureDealerInfo(card, ctx.pid, ctx.useShipping);
-          const currentCached = getCachedDealer(ctx.pid, ctx.useShipping);
-          const currentDealer = dealerInfo?.dealer || currentCached?.dealer || extractDealer(card, ctx.useShipping) || '';
-          const directUrl = dealerInfo?.url || currentCached?.url || (currentDealer ? extractDealerUrl(card, ctx.useShipping) : '');
-          openSparklinePopout(sparkContainer._tpSeries, { title, pid: ctx.pid, directUrl, dealer: currentDealer });
-        } finally {
-          delete sparkContainer.dataset.tpPopoutLoading;
-        }
+      const openPopout = () => {
+        const ctx = sparkContainer._tpPopoutCtx || { pid, useShipping };
+        const shareData = extractShareData(card);
+        const title = shareData?.title || '';
+        const productUrl = shareData?.url || '';
+        const currentCached = getCachedDealer(ctx.pid, ctx.useShipping);
+        const currentDealer = currentCached?.dealer || extractDealer(card, ctx.useShipping) || '';
+        const directUrl = currentCached?.url || (currentDealer ? extractDealerUrl(card, ctx.useShipping) : '');
+        const liveCardAmz = extractAmazonOfferFromCard(card, ctx.useShipping);
+        openSparklinePopout(sparkContainer._tpSeries, {
+          title,
+          pid: ctx.pid,
+          productUrl,
+          directUrl,
+          dealer: currentDealer,
+          amazonUrl: liveCardAmz?.url || '',
+          amazonDealer: liveCardAmz?.dealer || '',
+          amazonPrice: liveCardAmz?.price || 0,
+          card,
+          useShipping: ctx.useShipping
+        });
       };
       sparkContainer.addEventListener('click', e => {
         e.preventDefault();

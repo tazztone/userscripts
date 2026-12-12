@@ -4010,3 +4010,100 @@ def test_category_tree_toolbar_popovers_and_settings_target_geometry(page: Page,
         c_page.close()
         context.close()
 
+
+def test_sparkline_popout_non_cheapest_amazon_reference_and_fallback(page: Page):
+    """Sparkline popout resolves non-cheapest Amazon offers as reference-only Keepa and collapses to Amazon search when absent."""
+    png_1x1 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+    keepa_urls = []
+    page.route("**/graph.keepa.com/**", lambda route: (
+        keepa_urls.append(route.request.url),
+        route.fulfill(status=200, headers={'access-control-allow-origin': '*'}, content_type="image/png", body=png_1x1)
+    ))
+
+    # Product 797571 has Digitec cheapest (CHF 1800) and Amazon.de as a non-cheapest offer (CHF 1950)
+    product_with_amazon_html = """<!doctype html><html><body>
+      <div class="Plugin_Offer">
+        <div class="Plugin_ShopLogo"><img alt="Digitec" /></div>
+        <div class="productPrice"><div class="Plugin_Price">CHF 1800.00</div></div>
+        <a href="/ext_de?pid=797571&amp;did=1">Zum Shop</a>
+      </div>
+      <div class="Plugin_Offer">
+        <div class="Plugin_ShopLogo"><img alt="Amazon.de" /></div>
+        <div class="productPrice"><div class="Plugin_Price">CHF 1950.00</div></div>
+        <a href="https://www.amazon.de/dp/B0REF12345">Zum Shop</a>
+      </div>
+    </body></html>"""
+
+    # Product 797572 has no Amazon offers at all
+    product_without_amazon_html = """<!doctype html><html><body>
+      <div class="Plugin_Offer">
+        <div class="Plugin_ShopLogo"><img alt="Digitec" /></div>
+        <div class="productPrice"><div class="Plugin_Price">CHF 1100.00</div></div>
+        <a href="/ext_de?pid=797572&amp;did=1">Zum Shop</a>
+      </div>
+    </body></html>"""
+
+    page.route("**/preisvergleich/*-p797571*", lambda route: route.fulfill(
+        status=200, headers={'access-control-allow-origin': '*'}, content_type="text/html; charset=utf-8", body=product_with_amazon_html
+    ))
+    page.route("**/preisvergleich/*-p797572*", lambda route: route.fulfill(
+        status=200, headers={'access-control-allow-origin': '*'}, content_type="text/html; charset=utf-8", body=product_without_amazon_html
+    ))
+
+    seed_verified_deal(page, '797571', {
+        'tiefstpreis': 1800,
+        'hoechstpreis': 2600,
+        'medianPrice': 3600,
+        'timeSeries': _deal_series()
+    }, clear=True)
+    seed_verified_deal(page, '797572', {
+        'tiefstpreis': 1100,
+        'hoechstpreis': 1500,
+        'medianPrice': 1400,
+        'timeSeries': _deal_series()
+    }, clear=False)
+
+    # 1. Click sparkline on Digitec-cheapest card with Amazon.de secondary offer
+    page.locator('#card-cheapest .tp-sparkline-container').click()
+    page.wait_for_selector('#tp-sparkline-popout #tp-keepa-section.tp-keepa-reference .tp-keepa-ref-badge')
+
+    ref_state = page.evaluate("""() => {
+        const sec = document.querySelector('#tp-sparkline-popout #tp-keepa-section');
+        return {
+            isRefAttr: sec?.getAttribute('data-tp-keepa-reference'),
+            badge: sec?.querySelector('.tp-keepa-ref-badge')?.textContent?.trim(),
+            note: sec?.querySelector('.tp-keepa-ref-text')?.textContent?.trim(),
+            title: sec?.querySelector('.tp-keepa-title')?.textContent?.trim(),
+            imgSrc: sec?.querySelector('.tp-keepa-img')?.getAttribute('src') || ''
+        };
+    }""")
+    assert ref_state['isRefAttr'] == 'true'
+    assert ref_state['badge'] == 'Zur Referenz'
+    assert 'CHF 1950.00' in ref_state['note'] and 'nicht günstigstes Angebot' in ref_state['note']
+    assert '(Referenz)' in ref_state['title']
+    assert 'B0REF12345' in ref_state['imgSrc']
+    assert any('B0REF12345' in u for u in keepa_urls)
+
+    page.keyboard.press('Escape')
+    page.wait_for_selector('#tp-sparkline-popout', state='detached')
+
+    # 2. Click sparkline on product with no Amazon offers -> collapsed subtle Amazon.de search link
+    page.locator('#card-expensive .tp-sparkline-container').click()
+    page.wait_for_selector('#tp-sparkline-popout #tp-keepa-section.tp-keepa-fallback .tp-keepa-fallback-row a')
+
+    fallback_state = page.evaluate("""() => {
+        const sec = document.querySelector('#tp-sparkline-popout #tp-keepa-section');
+        const link = sec?.querySelector('.tp-keepa-fallback-row a');
+        return {
+            headerHidden: sec?.querySelector('.tp-keepa-header')?.hidden,
+            text: sec?.querySelector('.tp-keepa-fallback-text')?.textContent?.trim(),
+            linkText: link?.textContent?.trim(),
+            linkHref: link?.getAttribute('href') || ''
+        };
+    }""")
+    assert fallback_state['headerHidden'] is True
+    assert 'Kein Amazon-Angebot auf Toppreise' in fallback_state['text']
+    assert fallback_state['linkText'] == 'Auf Amazon.de suchen ↗'
+    assert fallback_state['linkHref'].startswith('https://www.amazon.de/s?k=')
+
+

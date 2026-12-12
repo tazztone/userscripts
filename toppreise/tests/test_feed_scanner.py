@@ -2439,5 +2439,75 @@ def test_discord_share_long_comment_multi_reply_split(page: Page):
     assert '[2](<https://www.galaxus.ch/de/p/2>)' in followup2
 
 
+def test_discord_share_preview_non_cheapest_amazon_keepa_reference(page: Page):
+    """Non-Amazon cheapest deals still load Keepa chart in Discord share preview with reference label and embed footer."""
+    import time as _time
+    _now = int(_time.time() * 1000)
+    _day = 86400 * 1000
+    _series = [[_now - (9 - i) * _day, 1800] for i in range(10)]
+    seed_verified_deal(page, '797571', {'tiefstpreis': 1800, 'hoechstpreis': 2400,
+                                        'medianPrice': 1800, 'timeSeries': _series})
+    page.wait_for_selector('#card-cheapest > .tp-share-btn')
+
+    # Product page has Digitec cheapest (CHF 1800) and Amazon.de higher (CHF 1990)
+    product_html = """<!doctype html><html><body>
+      <div class="Plugin_Offer">
+        <div class="Plugin_ShopLogo"><img alt="Digitec" /></div>
+        <div class="productPrice"><div class="Plugin_Price">CHF 1800.00</div></div>
+        <a href="/ext_de?pid=797571&amp;did=1">Zum Shop</a>
+      </div>
+      <div class="Plugin_Offer">
+        <div class="Plugin_ShopLogo"><img alt="Amazon.de" /></div>
+        <div class="productPrice"><div class="Plugin_Price">CHF 1990.00</div></div>
+        <a href="https://www.amazon.de/dp/B0SHARERE1">Zum Shop</a>
+      </div>
+    </body></html>"""
+    page.route("**/preisvergleich/*-p797571*", lambda route: route.fulfill(
+        status=200, headers={'access-control-allow-origin': '*'}, content_type="text/html; charset=utf-8", body=product_html
+    ))
+
+    open_settings(page)
+    page.fill('#tp-root >> #tp-discord-primary-name', 'Deals')
+    page.click('#tp-root >> #tp-discord-webhook-reveal')
+    page.fill('#tp-root >> #tp-discord-webhook-input', 'https://discord.com/api/webhooks/999/ref-keepa-deal')
+    page.click('#tp-root >> #tp-btn-save')
+    page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
+
+    keepa_requested = []
+    page.route(re.compile(r'keepa\.com'), lambda route: (
+        keepa_requested.append(route.request.url),
+        route.fulfill(status=200, headers={'access-control-allow-origin': '*'},
+                      content_type='image/png', body=b'dummy-keepa-ref-image')
+    ))
+    discord_posts = []
+    page.route('**/discord.com/**', lambda route: (
+        discord_posts.append(route.request.post_data_buffer),
+        route.fulfill(status=200, headers={'access-control-allow-origin': '*'}, body='{}')
+    ))
+
+    page.click('#card-cheapest > .tp-share-btn', force=True)
+    modal = page.locator('#tp-root >> #tp-modal-share-preview')
+    expect(modal).to_be_visible()
+
+    page.wait_for_function("() => !document.getElementById('tp-root').shadowRoot.querySelector('.tp-share-channel-btn').disabled")
+
+    assert any('B0SHARERE1' in u for u in keepa_requested)
+    expect(page.locator('#tp-root >> .tp-share-preview-keepa-img')).to_be_visible()
+    ref_caption = page.locator('#tp-root >> .tp-share-preview-ref-caption')
+    expect(ref_caption).to_be_visible()
+    expect(ref_caption).to_contain_text('Nur zur Referenz')
+    expect(ref_caption).to_contain_text('CHF 1990.00')
+
+    page.locator('#tp-root >> .tp-share-channel-btn').first.click()
+    expect(modal).to_be_hidden()
+
+    assert len(discord_posts) >= 1
+    body_text = discord_posts[0].decode('utf-8', errors='replace')
+    assert 'keepa.png' in body_text
+    assert 'nur zur Referenz' in body_text
+    assert 'Digitec' in body_text
+
+
+
 
 

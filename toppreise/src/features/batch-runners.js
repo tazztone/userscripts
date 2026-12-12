@@ -11,11 +11,12 @@ import { SELECTORS } from '../page/selectors.js';
 import { isShippingPriceActive } from '../page/adapter.js';
 import { openTabUrl } from '../utils/common.js';
 import { interruptibleSleep } from '../scanner/transport.js';
-import { fetchProductInfoDetailed, extractDealer } from '../page/product-offers.js';
-import { getCachedDealer, setCachedDealer, getCachedPriceStats, getSharedDeal, setSharedDeal, fullSeries } from '../scanner/cache.js';
+import { fetchProductInfoDetailed, extractDealer, resolveProductAmazonAsin } from '../page/product-offers.js';
+import { getCachedDealer, setCachedDealer, setCachedAmazonOffer, getCachedPriceStats, getSharedDeal, setSharedDeal, fullSeries } from '../scanner/cache.js';
 import { priceToCents } from '../domain/price.js';
 import { formatDealMessage, forumRecipeFor, resolveShareFields } from './discord-recipe.js';
 import { withLivePrice, renderSparklinePng, fetchCachedImageBlob, buildThreadName, isDiscordWebhookUrl } from './share-discord.js';
+import { buildKeepaUrl } from '../ui/sparkline.js';
 import { sendDealToChannel } from '../ui/badges/card-share.js';
 import { formatSearchQuery, buildTavilyQuery } from './tavily-search.js';
 import { fetchOpenRouterWebSearch, getCachedConfiguredAiSummary } from './openrouter-search.js';
@@ -323,10 +324,20 @@ export async function runBatchDiscordShare(items, channel, { onProgress, signal 
       let dealer = it.dealer;
       let dealerUrl = it.dealerUrl;
       let offers = it.offerCount;
+      let fetchedRes = null;
       if ((!dealer || !dealerUrl || !offers) && it.url) {
-        const res = await fetchProductInfoDetailed(it.url, undefined, useShipping).catch(() => null);
-        const info = res?.info;
-        const altInfo = res?.altInfo;
+        fetchedRes = await fetchProductInfoDetailed(it.url, undefined, useShipping).catch(() => null);
+        const info = fetchedRes?.info;
+        const altInfo = fetchedRes?.altInfo;
+        if (fetchedRes?.amazonChecked) {
+          setCachedAmazonOffer(it.pid, {
+            checked: true,
+            dealer: fetchedRes.amazonOffer?.dealer || '',
+            url: fetchedRes.amazonOffer?.url || '',
+            product: fetchedRes.amazonOffer?.product || 0,
+            shipping: fetchedRes.amazonOffer?.shipping || 0
+          });
+        }
         if (altInfo?.dealer) {
           setCachedDealer(it.pid, !useShipping, altInfo.dealer, altInfo.dealerUrl || '', undefined, altInfo.offers || 0, altInfo.totalOffers || 0);
         }
@@ -364,13 +375,42 @@ export async function runBatchDiscordShare(items, channel, { onProgress, signal 
       const threadName = buildThreadName(it.title);
       const rawSeries = stats ? fullSeries(stats) : null;
       const chartSeries = rawSeries ? withLivePrice(rawSeries, it.cardPrice) : null;
-      const [png, productBlob] = await Promise.all([
+      const keepaPromise = CONFIG.KEEPA_CHART_ENABLED === false
+        ? Promise.resolve(null)
+        : resolveProductAmazonAsin({
+            pid: it.pid,
+            productUrl: it.url,
+            directUrl: dealerUrl,
+            dealer,
+            amazonUrl: fetchedRes?.amazonOffer?.url || '',
+            amazonDealer: fetchedRes?.amazonOffer?.dealer || '',
+            amazonPrice: fetchedRes?.amazonOffer?.price || 0,
+            card: it.card || null,
+            useShipping,
+            productInfoPromise: fetchedRes ? Promise.resolve(fetchedRes) : null
+          }).then(async amzRes => {
+            if (!amzRes?.asin || signal?.aborted) return null;
+            const keepaUrl = buildKeepaUrl(amzRes.asin, 365, 560, 220, amzRes.domain || 'de');
+            const blob = keepaUrl ? await fetchCachedImageBlob(keepaUrl).catch(() => null) : null;
+            if (!blob) return null;
+            const isReference = Boolean(amzRes.isReference);
+            const footerText = isReference
+              ? (amzRes.amazonPrice > 0
+                  ? `Nur zur Referenz · ${amzRes.amazonDealer || 'Amazon'}: CHF ${Number(amzRes.amazonPrice).toFixed(2)} (nicht günstigstes Angebot)`
+                  : 'Nur zur Referenz · Amazon nicht günstigstes Angebot')
+              : '';
+            return { blob, isReference, footerText };
+          }).catch(() => null);
+      const [png, productBlob, keepaRes] = await Promise.all([
         chartSeries ? renderSparklinePng(chartSeries, 360, 100, it.title).catch(() => null) : null,
-        it.imageUrl ? fetchCachedImageBlob(it.imageUrl).catch(() => null) : null
+        it.imageUrl ? fetchCachedImageBlob(it.imageUrl).catch(() => null) : null,
+        keepaPromise
       ]);
       const productOpt = {
         ...(productBlob ? { productImageBlob: productBlob } : null),
-        ...(it.imageUrl ? { productImageUrl: it.imageUrl } : null)
+        ...(it.imageUrl ? { productImageUrl: it.imageUrl } : null),
+        ...(keepaRes?.blob ? { keepaImageBlob: keepaRes.blob } : null),
+        ...(keepaRes?.blob && keepaRes.isReference ? { keepaIsReference: true, keepaFooterText: keepaRes.footerText } : null)
       };
       const payload = { content, forumContent, threadName, png, productOpt };
       const stillFresh = () => !signal?.aborted;

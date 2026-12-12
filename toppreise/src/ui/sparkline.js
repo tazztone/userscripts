@@ -6,7 +6,7 @@
  */
 
 import { CONFIG } from '../state/config.js';
-import { resolveAmazonAsin } from '../page/product-offers.js';
+import { isAmazonDealer, resolveProductAmazonAsin } from '../page/product-offers.js';
 import { showToast } from './toast.js';
 import { createPopoutDialog } from './popout-dialog.js';
 import { gmRequestWithTimeout } from '../state/net.js';
@@ -239,6 +239,14 @@ export function buildHagglezonUrl(asin) {
   return `https://www.hagglezon.com/de/s/${encodeURIComponent(asin.trim())}`;
 }
 
+export function buildAmazonSearchUrl(title, domain = 'de') {
+  if (!title || typeof title !== 'string') return '';
+  const clean = title.replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const resolved = KEEPA_DOMAINS.find(d => d.domain === domain)?.domain || 'de';
+  return `https://www.amazon.${resolved}/s?k=${encodeURIComponent(clean)}`;
+}
+
 export function rasterizeSvgToPngBlob(svgEl, width, height, { timeoutMs = 3000 } = {}) {
   return new Promise(resolve => {
     let done = false;
@@ -302,7 +310,7 @@ async function copySvgToClipboard(svgEl, width = 560, height = 220) {
   return false;
 }
 
-export async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallbackUrl = '', storeLabel = 'Amazon.de') {
+export async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallbackUrl = '', storeLabel = 'Amazon.de', isReference = false) {
   let objectUrl = null;
   try {
     let sourceImg = imgEl;
@@ -346,7 +354,8 @@ export async function copyKeepaChartToClipboard(imgEl, titleText, asin, fallback
     ctx.font = 'bold 13px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.textBaseline = 'middle';
     const store = storeLabel || 'Amazon.de';
-    const displayTitle = titleText ? `${store}: ${titleText} (ASIN: ${asin})` : `${store}: ASIN ${asin}`;
+    const refTag = isReference ? ' (Referenz)' : '';
+    const displayTitle = titleText ? `${store}${refTag}: ${titleText} (ASIN: ${asin})` : `${store}${refTag}: ASIN ${asin}`;
     ctx.fillText(displayTitle, 12, bannerHeight / 2, canvas.width - 24);
 
     ctx.drawImage(sourceImg, 0, bannerHeight, w, h);
@@ -383,6 +392,300 @@ export function closeSparklinePopout() {
   document.getElementById('tp-sparkline-popout')?.remove();
 }
 
+function clearElementChildren(el) {
+  if (!el) return;
+  if (el.replaceChildren) el.replaceChildren();
+  else while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+// Reusable Keepa chart section mounted in sparkline popouts and native detail price chart dialogs.
+export function mountKeepaSection(container, chartCtx = null, opts = {}) {
+  if (!container || typeof document === 'undefined' || CONFIG?.KEEPA_CHART_ENABLED === false) return null;
+  const isClosed = typeof opts.isClosed === 'function' ? opts.isClosed : () => false;
+  const sectionId = opts.sectionId === undefined ? 'tp-keepa-section' : opts.sectionId;
+  const extraClass = typeof opts.extraClass === 'string' && opts.extraClass.trim() ? ` ${opts.extraClass.trim()}` : '';
+  const productTitle = chartCtx?.title || '';
+  const knownAmazon = Boolean(
+    isAmazonDealer(chartCtx?.dealer)
+    || chartCtx?.amazonUrl
+    || (chartCtx?.directUrl && /amazon\./i.test(chartCtx.directUrl))
+  );
+
+  const keepaSection = document.createElement('div');
+  if (sectionId) keepaSection.id = sectionId;
+  keepaSection.className = (knownAmazon ? 'tp-keepa-section' : 'tp-keepa-section tp-keepa-compact') + extraClass;
+
+  const keepaHeader = document.createElement('div');
+  keepaHeader.className = 'tp-keepa-header';
+  if (!knownAmazon) keepaHeader.hidden = true;
+
+  const keepaTitle = document.createElement('div');
+  keepaTitle.className = 'tp-keepa-title';
+  keepaTitle.textContent = '🛒 Amazon.de Preisverlauf (Keepa)';
+
+  const keepaToolbar = document.createElement('div');
+  keepaToolbar.className = 'tp-keepa-toolbar';
+
+  const ranges = [
+    { label: '90T', days: 90 },
+    { label: '180T', days: 180 },
+    { label: '365T', days: 365, active: true },
+    { label: 'Alle', days: 'all' }
+  ];
+  let currentDomain = KEEPA_DOMAINS[0];
+  let currentDays = 365;
+  const domainBtns = [];
+  const rangeBtns = [];
+
+  const keepaBody = document.createElement('div');
+  keepaBody.className = 'tp-keepa-body';
+
+  const loadingIndicator = document.createElement('div');
+  loadingIndicator.className = 'tp-keepa-status';
+  loadingIndicator.textContent = knownAmazon
+    ? '⏳ Lade Amazon.de Keepa-Verlauf...'
+    : '⏳ Prüfe Amazon-Angebote & Keepa...';
+  keepaBody.appendChild(loadingIndicator);
+
+  const copyKeepaBtn = document.createElement('button');
+  copyKeepaBtn.type = 'button';
+  copyKeepaBtn.className = 'tp-popout-btn';
+  copyKeepaBtn.textContent = '📋 Bild kopieren';
+  copyKeepaBtn.hidden = true;
+
+  KEEPA_DOMAINS.forEach((d, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = d.code;
+    btn.setAttribute('title', `${d.store} Preisverlauf anzeigen`);
+    const setBtnStyle = active => {
+      btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    };
+    setBtnStyle(idx === 0);
+    btn.addEventListener('click', () => {
+      currentDomain = d;
+      domainBtns.forEach(b => b.setBtnStyle(b === btn));
+      if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
+    });
+    btn.setBtnStyle = setBtnStyle;
+    btn._tpDomain = d;
+    domainBtns.push(btn);
+    keepaToolbar.appendChild(btn);
+  });
+
+  const sep = document.createElement('span');
+  sep.className = 'tp-keepa-sep';
+  sep.setAttribute('aria-hidden', 'true');
+  keepaToolbar.appendChild(sep);
+
+  ranges.forEach(r => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = r.label;
+    const setBtnStyle = active => {
+      btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    };
+    setBtnStyle(!!r.active);
+    btn.addEventListener('click', () => {
+      currentDays = r.days;
+      rangeBtns.forEach(b => b.setBtnStyle(b === btn));
+      if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
+    });
+    btn.setBtnStyle = setBtnStyle;
+    rangeBtns.push(btn);
+    keepaToolbar.appendChild(btn);
+  });
+  keepaToolbar.appendChild(copyKeepaBtn);
+
+  keepaHeader.appendChild(keepaTitle);
+  keepaHeader.appendChild(keepaToolbar);
+  keepaSection.appendChild(keepaHeader);
+  keepaSection.appendChild(keepaBody);
+  container.appendChild(keepaSection);
+
+  const renderFallback = ({ message, offerUrl = '' } = {}) => {
+    const searchUrl = buildAmazonSearchUrl(productTitle);
+    const safeOfferUrl = /^https?:\/\//i.test(offerUrl || '') ? offerUrl : '';
+    keepaSection.className = `tp-keepa-section tp-keepa-fallback${extraClass}`;
+    keepaHeader.hidden = true;
+    clearElementChildren(keepaBody);
+
+    if (!searchUrl && !safeOfferUrl) {
+      keepaSection.hidden = true;
+      return;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'tp-keepa-fallback-row';
+
+    const msgSpan = document.createElement('span');
+    msgSpan.className = 'tp-keepa-fallback-text';
+    msgSpan.textContent = message || 'Kein Amazon-Angebot auf Toppreise';
+    row.appendChild(msgSpan);
+
+    const addLink = (href, text) => {
+      const dot = document.createElement('span');
+      dot.className = 'tp-keepa-fallback-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.textContent = '·';
+      row.appendChild(dot);
+
+      const a = document.createElement('a');
+      a.href = href;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.className = 'tp-popout-link';
+      a.textContent = text;
+      row.appendChild(a);
+    };
+
+    if (safeOfferUrl) addLink(safeOfferUrl, 'Zum Amazon-Angebot ↗');
+    if (searchUrl) addLink(searchUrl, 'Auf Amazon.de suchen ↗');
+    keepaBody.appendChild(row);
+  };
+
+  resolveProductAmazonAsin({
+    pid: chartCtx?.pid ?? null,
+    productUrl: chartCtx?.productUrl || '',
+    directUrl: chartCtx?.directUrl || '',
+    dealer: chartCtx?.dealer || '',
+    amazonUrl: chartCtx?.amazonUrl || '',
+    amazonDealer: chartCtx?.amazonDealer || '',
+    amazonPrice: chartCtx?.amazonPrice || 0,
+    card: chartCtx?.card || null,
+    doc: chartCtx?.doc || null,
+    useShipping: Boolean(chartCtx?.useShipping)
+  }).then(res => {
+    if (isClosed()) return;
+    const asin = res?.asin || null;
+    if (!asin) {
+      const hasAmazonOffer = Boolean(res?.amazonUrl || isAmazonDealer(res?.amazonDealer));
+      renderFallback({
+        message: res?.status === 'error'
+          ? 'Amazon-Prüfung fehlgeschlagen'
+          : hasAmazonOffer
+            ? 'Amazon-ASIN konnte nicht ermittelt werden'
+            : 'Kein Amazon-Angebot auf Toppreise',
+        offerUrl: res?.amazonUrl || (isAmazonDealer(chartCtx?.dealer) ? chartCtx?.directUrl : '')
+      });
+      return;
+    }
+
+    const isReference = Boolean(res.isReference);
+    const matchedDomain = KEEPA_DOMAINS.find(d => d.domain === res.domain) || KEEPA_DOMAINS[0];
+    currentDomain = matchedDomain;
+    domainBtns.forEach(b => b.setBtnStyle(b._tpDomain === currentDomain));
+
+    keepaSection.className = (isReference ? 'tp-keepa-section tp-keepa-reference' : 'tp-keepa-section') + extraClass;
+    if (isReference) keepaSection.setAttribute('data-tp-keepa-reference', 'true');
+    else keepaSection.removeAttribute?.('data-tp-keepa-reference');
+    keepaHeader.hidden = false;
+    copyKeepaBtn.hidden = false;
+
+    const keepaUrlFor = (days = currentDays, domain = currentDomain.domain) =>
+      buildKeepaUrl(asin, days, 560, 220, domain);
+    const safeAmazonOfferUrl = /^https?:\/\//i.test(res.amazonUrl || '')
+      ? res.amazonUrl
+      : (isAmazonDealer(chartCtx?.dealer) && /^https?:\/\//i.test(chartCtx?.directUrl || '') ? chartCtx.directUrl : null);
+
+    let refBanner = null;
+    if (isReference) {
+      refBanner = document.createElement('div');
+      refBanner.className = 'tp-keepa-ref-banner';
+
+      const refBadge = document.createElement('span');
+      refBadge.className = 'tp-keepa-ref-badge';
+      refBadge.textContent = 'Zur Referenz';
+      refBanner.appendChild(refBadge);
+
+      const refText = document.createElement('span');
+      refText.className = 'tp-keepa-ref-text';
+      const priceLabel = res.amazonPrice > 0
+        ? `${res.amazonDealer || matchedDomain.store}: CHF ${Number(res.amazonPrice).toFixed(2)} · nicht günstigstes Angebot`
+        : 'Amazon ist nicht das günstigste Angebot';
+      refText.textContent = priceLabel;
+      refBanner.appendChild(refText);
+    }
+
+    const img = document.createElement('img');
+    img.className = 'tp-keepa-img';
+
+    const linksRow = document.createElement('div');
+    linksRow.className = 'tp-keepa-links';
+    const keepaLink = document.createElement('a');
+    keepaLink.target = '_blank';
+    keepaLink.rel = 'noopener';
+    keepaLink.className = 'tp-popout-link';
+    keepaLink.textContent = 'Auf Keepa ansehen ↗';
+    const amzLink = document.createElement('a');
+    amzLink.target = '_blank';
+    amzLink.rel = 'noopener';
+    amzLink.className = 'tp-popout-link';
+    const hagglezonLink = document.createElement('a');
+    hagglezonLink.href = buildHagglezonUrl(asin);
+    hagglezonLink.target = '_blank';
+    hagglezonLink.rel = 'noopener';
+    hagglezonLink.className = 'tp-popout-link';
+    hagglezonLink.textContent = 'EU-Vergleich (Hagglezon) ↗';
+    hagglezonLink.setAttribute('title', 'EU-Amazon-Preise per ASIN auf Hagglezon vergleichen (Versand & MwSt. können im Checkout abweichen)');
+    linksRow.appendChild(keepaLink);
+    linksRow.appendChild(amzLink);
+    linksRow.appendChild(hagglezonLink);
+
+    const syncMeta = () => {
+      const refTitleSuffix = isReference ? ' (Referenz)' : '';
+      keepaTitle.textContent = `🛒 ${currentDomain.store}${refTitleSuffix}: ${productTitle || asin} (ASIN: ${asin})`;
+      img.alt = `Keepa Preisverlauf (${currentDomain.store}${refTitleSuffix}) für ${asin}`;
+      keepaLink.href = `https://keepa.com/#!product/${currentDomain.keepaId}-${asin}`;
+      amzLink.href = (currentDomain.domain === matchedDomain.domain && safeAmazonOfferUrl)
+        ? safeAmazonOfferUrl
+        : `https://www.amazon.${currentDomain.domain}/dp/${asin}`;
+      amzLink.textContent = `Auf ${currentDomain.store} ansehen ↗`;
+    };
+    syncMeta();
+
+    const mountBody = contentEl => {
+      clearElementChildren(keepaBody);
+      if (refBanner) keepaBody.appendChild(refBanner);
+      keepaBody.appendChild(contentEl);
+      keepaBody.appendChild(linksRow);
+    };
+
+    img.onload = () => {
+      if (!isClosed()) copyKeepaBtn.hidden = false;
+    };
+    img.onerror = () => {
+      if (isClosed()) return;
+      copyKeepaBtn.hidden = true;
+      const errNotice = document.createElement('div');
+      errNotice.className = 'tp-keepa-status';
+      errNotice.textContent = 'Amazon Keepa-Verlauf konnte nicht geladen werden.';
+      mountBody(errNotice);
+    };
+    img.src = keepaUrlFor();
+
+    copyKeepaBtn.onclick = () => {
+      copyKeepaChartToClipboard(img, productTitle, asin, keepaUrlFor(), currentDomain.store, isReference);
+    };
+
+    keepaBody._tpUpdateView = () => {
+      syncMeta();
+      copyKeepaBtn.hidden = false;
+      mountBody(img);
+      img.src = keepaUrlFor();
+    };
+
+    mountBody(img);
+  }).catch(() => {
+    if (isClosed()) return;
+    renderFallback({ message: 'Amazon-Prüfung fehlgeschlagen' });
+  });
+
+  return keepaSection;
+}
+
 // Click on a mini sparkline pops the full Discord-style chart. Backdrop/×/Esc closes.
 export function openSparklinePopout(timeSeries, chartCtx = null) {
   if (typeof document === 'undefined') return null;
@@ -415,210 +718,9 @@ export function openSparklinePopout(timeSeries, chartCtx = null) {
   activePopoutCleanup = close;
   panel.appendChild(svg);
 
-  // Stacked Keepa section for Amazon deals
-  const isAmazon = chartCtx?.dealer && /amazon/i.test(chartCtx.dealer) && CONFIG?.KEEPA_CHART_ENABLED !== false;
-  if (isAmazon) {
-    const keepaSection = document.createElement('div');
-    keepaSection.id = 'tp-keepa-section';
-    keepaSection.className = 'tp-keepa-section';
-
-    const keepaHeader = document.createElement('div');
-    keepaHeader.className = 'tp-keepa-header';
-
-    const keepaTitle = document.createElement('div');
-    keepaTitle.className = 'tp-keepa-title';
-    keepaTitle.textContent = '🛒 Amazon.de Preisverlauf (Keepa)';
-
-    const keepaToolbar = document.createElement('div');
-    keepaToolbar.className = 'tp-keepa-toolbar';
-
-    const ranges = [
-      { label: '90T', days: 90 },
-      { label: '180T', days: 180 },
-      { label: '365T', days: 365, active: true },
-      { label: 'Alle', days: 'all' }
-    ];
-    let currentDomain = KEEPA_DOMAINS[0];
-    let currentDays = 365;
-    const domainBtns = [];
-    const rangeBtns = [];
-
-    const keepaBody = document.createElement('div');
-    keepaBody.className = 'tp-keepa-body';
-
-    const loadingIndicator = document.createElement('div');
-    loadingIndicator.className = 'tp-keepa-status';
-    loadingIndicator.textContent = '⏳ Lade Amazon.de Keepa-Verlauf...';
-    keepaBody.appendChild(loadingIndicator);
-
-    const copyKeepaBtn = document.createElement('button');
-    copyKeepaBtn.type = 'button';
-    copyKeepaBtn.className = 'tp-popout-btn';
-    copyKeepaBtn.textContent = '📋 Bild kopieren';
-    copyKeepaBtn.hidden = true;
-
-    KEEPA_DOMAINS.forEach((d, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = d.code;
-      btn.setAttribute('title', `${d.store} Preisverlauf anzeigen`);
-      const setBtnStyle = active => {
-        btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      };
-      setBtnStyle(idx === 0);
-      btn.addEventListener('click', () => {
-        currentDomain = d;
-        domainBtns.forEach(b => b.setBtnStyle(b === btn));
-        if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
-      });
-      btn.setBtnStyle = setBtnStyle;
-      domainBtns.push(btn);
-      keepaToolbar.appendChild(btn);
-    });
-
-    const sep = document.createElement('span');
-    sep.className = 'tp-keepa-sep';
-    sep.setAttribute('aria-hidden', 'true');
-    keepaToolbar.appendChild(sep);
-
-    ranges.forEach(r => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = r.label;
-      const setBtnStyle = active => {
-        btn.className = active ? 'tp-popout-chip tp-active' : 'tp-popout-chip';
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      };
-      setBtnStyle(!!r.active);
-      btn.addEventListener('click', () => {
-        currentDays = r.days;
-        rangeBtns.forEach(b => b.setBtnStyle(b === btn));
-        if (keepaBody._tpUpdateView) keepaBody._tpUpdateView();
-      });
-      btn.setBtnStyle = setBtnStyle;
-      rangeBtns.push(btn);
-      keepaToolbar.appendChild(btn);
-    });
-    keepaToolbar.appendChild(copyKeepaBtn);
-
-    keepaHeader.appendChild(keepaTitle);
-    keepaHeader.appendChild(keepaToolbar);
-    keepaSection.appendChild(keepaHeader);
-    keepaSection.appendChild(keepaBody);
-    panel.appendChild(keepaSection);
-
-    const clearChildren = el => {
-      if (el.replaceChildren) el.replaceChildren();
-      else while (el.firstChild) el.removeChild(el.firstChild);
-    };
-
-    // Resolve ASIN and display Keepa image
-    resolveAmazonAsin(chartCtx.directUrl, chartCtx.pid).then(asin => {
-      if (popoutClosed) return;
-      if (!asin) {
-        clearChildren(keepaBody);
-        const errNotice = document.createElement('div');
-        errNotice.className = 'tp-keepa-status';
-        const msgSpan = document.createElement('span');
-        msgSpan.textContent = 'Amazon-ASIN konnte nicht ermittelt werden.';
-        errNotice.appendChild(msgSpan);
-        const safeUrl = /^https?:\/\//i.test(chartCtx.directUrl || '') ? chartCtx.directUrl : '';
-        if (safeUrl) {
-          errNotice.appendChild(document.createElement('br'));
-          const a = document.createElement('a');
-          a.href = safeUrl;
-          a.target = '_blank';
-          a.rel = 'noopener';
-          a.className = 'tp-popout-link';
-          a.textContent = 'Zum Amazon-Angebot ↗';
-          errNotice.appendChild(a);
-        }
-        keepaBody.appendChild(errNotice);
-        return;
-      }
-
-      copyKeepaBtn.hidden = false;
-
-      const keepaUrlFor = (days = currentDays, domain = currentDomain.domain) =>
-        buildKeepaUrl(asin, days, 560, 220, domain);
-      const safeDirect = /^https?:\/\//i.test(chartCtx.directUrl || '') ? chartCtx.directUrl : null;
-
-      const img = document.createElement('img');
-      img.className = 'tp-keepa-img';
-
-      const linksRow = document.createElement('div');
-      linksRow.className = 'tp-keepa-links';
-      const keepaLink = document.createElement('a');
-      keepaLink.target = '_blank';
-      keepaLink.rel = 'noopener';
-      keepaLink.className = 'tp-popout-link';
-      keepaLink.textContent = 'Auf Keepa ansehen ↗';
-      const amzLink = document.createElement('a');
-      amzLink.target = '_blank';
-      amzLink.rel = 'noopener';
-      amzLink.className = 'tp-popout-link';
-      const hagglezonLink = document.createElement('a');
-      hagglezonLink.href = buildHagglezonUrl(asin);
-      hagglezonLink.target = '_blank';
-      hagglezonLink.rel = 'noopener';
-      hagglezonLink.className = 'tp-popout-link';
-      hagglezonLink.textContent = 'EU-Vergleich (Hagglezon) ↗';
-      hagglezonLink.setAttribute('title', 'EU-Amazon-Preise per ASIN auf Hagglezon vergleichen (Versand & MwSt. können im Checkout abweichen)');
-      linksRow.appendChild(keepaLink);
-      linksRow.appendChild(amzLink);
-      linksRow.appendChild(hagglezonLink);
-
-      const syncMeta = () => {
-        keepaTitle.textContent = `🛒 ${currentDomain.store}: ${productTitle || asin} (ASIN: ${asin})`;
-        img.alt = `Keepa Preisverlauf (${currentDomain.store}) für ${asin}`;
-        keepaLink.href = `https://keepa.com/#!product/${currentDomain.keepaId}-${asin}`;
-        amzLink.href = (currentDomain.domain === 'de' && safeDirect)
-          ? safeDirect
-          : `https://www.amazon.${currentDomain.domain}/dp/${asin}`;
-        amzLink.textContent = `Auf ${currentDomain.store} ansehen ↗`;
-      };
-      syncMeta();
-
-      img.onload = () => {
-        if (!popoutClosed) copyKeepaBtn.hidden = false;
-      };
-      img.onerror = () => {
-        if (popoutClosed) return;
-        copyKeepaBtn.hidden = true;
-        clearChildren(keepaBody);
-        const errNotice = document.createElement('div');
-        errNotice.className = 'tp-keepa-status';
-        errNotice.textContent = 'Amazon Keepa-Verlauf konnte nicht geladen werden.';
-        keepaBody.appendChild(errNotice);
-        keepaBody.appendChild(linksRow);
-      };
-      img.src = keepaUrlFor();
-
-      copyKeepaBtn.onclick = () => {
-        copyKeepaChartToClipboard(img, productTitle, asin, keepaUrlFor(), currentDomain.store);
-      };
-
-      keepaBody._tpUpdateView = () => {
-        syncMeta();
-        copyKeepaBtn.hidden = false;
-        clearChildren(keepaBody);
-        keepaBody.appendChild(img);
-        keepaBody.appendChild(linksRow);
-        img.src = keepaUrlFor();
-      };
-
-      clearChildren(keepaBody);
-      keepaBody.appendChild(img);
-      keepaBody.appendChild(linksRow);
-    }).catch(() => {
-      if (popoutClosed) return;
-      clearChildren(keepaBody);
-      const errNotice = document.createElement('div');
-      errNotice.className = 'tp-keepa-status';
-      errNotice.textContent = 'Amazon Keepa-Verlauf konnte nicht geladen werden.';
-      keepaBody.appendChild(errNotice);
-    });
+  // Stacked Keepa section: always checks all Toppreise offers when enabled
+  if (CONFIG?.KEEPA_CHART_ENABLED !== false) {
+    mountKeepaSection(panel, chartCtx, { isClosed: () => popoutClosed });
   }
 
   return mount();

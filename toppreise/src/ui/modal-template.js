@@ -95,7 +95,7 @@ export function ensureModalSection(shadow) {
             <div class="tp-settings-group tp-switch-container">
               <div class="tp-switch-label">
                 <label>Amazon Keepa-Verlauf im Preisverlauf</label>
-                <span class="tp-switch-desc">Zeigt Keepa-Kurve (Buy Box, Amazon, Neu) bei Amazon.de-Deals</span>
+                <span class="tp-switch-desc">Prüft alle Toppreise-Angebote auf Amazon (bei günstigeren Shops als Referenz markiert)</span>
               </div>
               <label class="tp-switch">
                 <input type="checkbox" id="tp-keepa-chart-toggle">
