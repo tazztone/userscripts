@@ -7,7 +7,7 @@
 import { SELECTORS } from "../page/selectors.js";
 import { CONFIG, FILTER_CYCLE, cycleStateOf, updateConfig, updateConfigs, weightText, horizonText, heatmapTooltipText, clampMinPoints, minPointsToIndex, minPointsFromIndex, MIN_POINTS_STEPS, paintMinPoints } from "../state/config.js";
 import { recomputeCachedMedians } from "../scanner/cache.js";
-import { triggerProcessListings, isCustomFeedPage } from "../page/adapter.js";
+import { triggerProcessListings, isCustomFeedPage, isNeueToppreisePage } from "../page/adapter.js";
 import { showToast } from "./toast.js";
 import { buildCalcPreview, refreshCalcPreview } from "./calc-preview.js";
 import { setTextIfChanged } from "./badges.js";
@@ -284,7 +284,10 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
   }
 
   bar.style.display = 'flex';
-  bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || CONFIG.CATEGORY_GROUP_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
+  // Plain neue-toppreise: no Kategorien toggle (and no grouping tint) even if
+  // the neue profile still carries CATEGORY_GROUP_ACTIVE from before.
+  const hideCatOnNeue = isNeueToppreisePage() && !isCustomFeedPage();
+  bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || (!hideCatOnNeue && CONFIG.CATEGORY_GROUP_ACTIVE === true) || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
 
   syncFilterRow(bar, counts, { isDealFeed, pageHasOffers });
 
@@ -312,7 +315,7 @@ export function renderSuiteFilterBar(counts = { neg: 0, min: 0, uncheckedDeals: 
     const catActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
     catGroupBtnSync.classList.toggle('tp-bestpreise-active', catActive);
     catGroupBtnSync.setAttribute('aria-pressed', String(catActive));
-    catGroupBtnSync.style.setProperty('display', (showCatGroupBtn || catActive) ? 'flex' : 'none', 'important');
+    catGroupBtnSync.style.setProperty('display', (!hideCatOnNeue && (showCatGroupBtn || catActive)) ? 'flex' : 'none', 'important');
   }
 
   syncCalcControls();

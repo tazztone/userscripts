@@ -99,7 +99,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.637
+// @version      2.18.638
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -130,7 +130,7 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
 (() => {
   'use strict';
 
-  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.637';
+  const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.638';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -335,7 +335,9 @@ import { cancelCustomFeedFetch } from './features/custom-feed-fetcher.js';
         catTreeLazyTried = true;
         loadNativeCategoryTree().then(tree => { if (tree) scheduleProcessListings(); }).catch(() => {});
       }
-      const showCatGroupBtn = isCustomFeed || isNeueFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true;
+      // Kategorien toggle stays off the plain neue-toppreise page (native
+      // category sidebar lives there); Mein Feed/search keep it as before.
+      const showCatGroupBtn = !isNeueFeed && (isCustomFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true);
 
       // --- Empty state, filter bar & floating verify CTA ---
       const effectiveCounts = poolState?.active ? poolState.counts : counts;

@@ -15,7 +15,7 @@ import { getDisplayDelta } from '../domain/deal-score.js';
 import { hasUsablePriceStats } from '../scanner/cache.js';
 import { getSighting } from '../state/sightings.js';
 import { resolveCardCategory } from '../features/category-tree-model.js';
-import { getFeedPoolProvider, triggerProcessListings } from './adapter.js';
+import { getFeedPoolProvider, triggerProcessListings, isNeueToppreisePage } from './adapter.js';
 
 const collapsedCatGroups = new Set();
 
@@ -148,7 +148,9 @@ export function applySorting(cards, pageHasOffers, cardDataList = null) {
                              CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
                              CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                              (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
-  const isCategoryGroupActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
+  // Grouping is suppressed on plain neue-toppreise (toggle hidden there), so a
+  // stale per-profile CATEGORY_GROUP_ACTIVE cannot group invisibly.
+  const isCategoryGroupActive = CONFIG.CATEGORY_GROUP_ACTIVE === true && !isNeueToppreisePage();
   const isSortEngineActive = isCustomSortActive || isCategoryGroupActive;
 
   if (!isCategoryGroupActive) {

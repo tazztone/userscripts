@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.637
+// @version      2.18.638
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -16818,7 +16818,9 @@ const SHADOW_MODAL_STYLES = `
                                CONFIG.SORT_BY_OFFERS === 'discount-desc' ||
                                CONFIG.SORT_BY_OFFERS === 'discovered-desc' ||
                                (pageHasOffers && CONFIG.SORT_BY_OFFERS !== 'none');
-    const isCategoryGroupActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
+    // Grouping is suppressed on plain neue-toppreise (toggle hidden there), so a
+    // stale per-profile CATEGORY_GROUP_ACTIVE cannot group invisibly.
+    const isCategoryGroupActive = CONFIG.CATEGORY_GROUP_ACTIVE === true && !isNeueToppreisePage();
     const isSortEngineActive = isCustomSortActive || isCategoryGroupActive;
 
     if (!isCategoryGroupActive) {
@@ -26780,7 +26782,10 @@ const SHADOW_MODAL_STYLES = `
     }
 
     bar.style.display = 'flex';
-    bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || CONFIG.CATEGORY_GROUP_ACTIVE === true || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
+    // Plain neue-toppreise: no Kategorien toggle (and no grouping tint) even if
+    // the neue profile still carries CATEGORY_GROUP_ACTIVE from before.
+    const hideCatOnNeue = isNeueToppreisePage() && !isCustomFeedPage();
+    bar.classList.toggle('tp-bestpreise-bar', CONFIG.BESTPREISE_MODE_ACTIVE === true || (!hideCatOnNeue && CONFIG.CATEGORY_GROUP_ACTIVE === true) || (isCustomFeedPage() && CONFIG.SORT_BY_OFFERS === 'discovered-desc'));
 
     syncFilterRow(bar, counts, { isDealFeed, pageHasOffers });
 
@@ -26808,7 +26813,7 @@ const SHADOW_MODAL_STYLES = `
       const catActive = CONFIG.CATEGORY_GROUP_ACTIVE === true;
       catGroupBtnSync.classList.toggle('tp-bestpreise-active', catActive);
       catGroupBtnSync.setAttribute('aria-pressed', String(catActive));
-      catGroupBtnSync.style.setProperty('display', (showCatGroupBtn || catActive) ? 'flex' : 'none', 'important');
+      catGroupBtnSync.style.setProperty('display', (!hideCatOnNeue && (showCatGroupBtn || catActive)) ? 'flex' : 'none', 'important');
     }
 
     syncCalcControls();
@@ -29904,6 +29909,31 @@ const SHADOW_MODAL_STYLES = `
     });
     lastPoolEval = evalRes;
 
+    // Freeze window order mid-scan: cards paint in place via the scanner patch,
+    // and this re-rank/reorder runs once on the final pass (flag cleared).
+    // Without this, onBatchProgress re-sorts the list under the running scan.
+    if (scanState.isBatchChecking) {
+      const frozenCards = Array.from(row.children).filter(ch => ch.classList?.contains('Plugin_Product') || ch.classList?.contains('mixedBrowsingListProduct'));
+      if (frozenCards.length > 0) {
+        const byPid = new Map(evalRes.visibleEntries.map(entry => [String(entry.pid), entry]));
+        const frozenEntries = [];
+        for (const card of frozenCards) {
+          const pid = getCardProductId(card);
+          const entry = pid != null ? byPid.get(String(pid)) : null;
+          if (entry) {
+            frozenEntries.push(entry);
+            byPid.delete(String(pid));
+          }
+        }
+        return {
+          active: true,
+          renderedCount: frozenCards.length,
+          ...evalRes,
+          visibleEntries: [...frozenEntries, ...byPid.values()]
+        };
+      }
+    }
+
     const slice = evalRes.visibleEntries.slice(0, renderWindowSize);
     const missing = [];
     for (const entry of slice) {
@@ -31864,7 +31894,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.637';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.638';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -32069,7 +32099,9 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
         catTreeLazyTried = true;
         loadNativeCategoryTree().then(tree => { if (tree) scheduleProcessListings(); }).catch(() => {});
       }
-      const showCatGroupBtn = isCustomFeed || isNeueFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true;
+      // Kategorien toggle stays off the plain neue-toppreise page (native
+      // category sidebar lives there); Mein Feed/search keep it as before.
+      const showCatGroupBtn = !isNeueFeed && (isCustomFeed || distinctRootCats.size >= 2 || CONFIG.CATEGORY_GROUP_ACTIVE === true);
 
       // --- Empty state, filter bar & floating verify CTA ---
       const effectiveCounts = poolState?.active ? poolState.counts : counts;

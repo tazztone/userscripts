@@ -948,6 +948,123 @@ def test_custom_feed_undo_across_window_boundary_remounts_all_items(page: Page):
     assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="5000"]').count() == 0
 
 
+def test_custom_feed_window_order_frozen_during_batch_scan(page: Page):
+    """Mid-scan, a newly verified off-window hot deal must NOT be promoted into
+    the window (syncCustomFeedWindow re-rank is deferred); the final pass after
+    scan completion sorts once and promotes it to #1."""
+    import json as _json
+    import time as _time
+
+    requested_pids = []
+
+    def handle_pricechart(route):
+        post_data = route.request.post_data or ''
+        url = route.request.url
+        if '2064' in post_data or 'p_pc_pid=2064' in url:
+            requested_pids.append('2064')
+            _time.sleep(3)
+            _now = int(_time.time() * 1000)
+            if route.request.method == 'POST':
+                # Declining 400 -> 200 series: median ~400 keeps 2064 a strong
+                # deal after the fetch lands (flat 200 would score ~0%).
+                series = [[_now - (9 - i) * 86400 * 1000, 400.00] for i in range(9)] + [[_now, 200.00]]
+                route.fulfill(status=200, headers={'access-control-allow-origin': '*'},
+                              content_type='application/json', body=_json.dumps([series, series]))
+            else:
+                route.fulfill(status=200, headers={'access-control-allow-origin': '*'},
+                              content_type='text/html',
+                              body='<div class="PriceChartLegend"><div class="col-4"><div class="title">Tiefstpreis</div><div class="Plugin_Price">200.00</div></div><div class="col-4"><div class="title">Höchstpreis</div><div class="Plugin_Price">450.00</div></div></div>')
+            return
+        route.fulfill(status=404, headers={'access-control-allow-origin': '*'}, body='Not Found')
+
+    page.route('**/plugins/product/pricechart*', handle_pricechart)
+
+    cards_html = "".join(
+        _card_html(str(2000 + i), f"Pool Item {i}", "200.00")
+        for i in range(65)
+    )
+    page.evaluate(
+        """(cardsHtml) => {
+            document.body.setAttribute('data-current_url', '/produktsuche');
+            document.body.classList.add('showshippingprice');
+            document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+            if (!document.querySelector('.f_browsingListContainer')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'f_browsingListContainer';
+                const nativeList = document.createElement('div');
+                nativeList.className = 'Plugin_MixedBrowsingList';
+                wrap.appendChild(nativeList);
+                document.body.appendChild(wrap);
+            }
+            // 2000-2063 already verified as weak at-low deals (tier 2, tiny
+            // margin over median); only off-window 2064 is unchecked (tier 1,
+            // hence ranked last and the single scan target).
+            for (let i = 0; i < 64; i++) {
+                window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey(String(2000 + i), true), {
+                    tiefstpreis: 200, hoechstpreis: 450, medianPrice: 205, pointsCount: 10,
+                    isShippingPrice: true, time: Date.now(),
+                    timeSeries: [[Date.now() - 86400000 * 10, 205], [Date.now(), 200]]
+                });
+            }
+            window.ToppreiseSuite.updateConfig('BESTPREISE_MODE_ACTIVE', true);
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default', name: 'Freeze Feed', ratings: ['2'], categoryMode: 'custom',
+                includeCatIds: ['c200'], pagesPerSource: 1
+            }]);
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    return { ok: true, status: 200, text: async () => `<span class="f_hits">65 Treffer</span>${cardsHtml}` };
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+        }""",
+        cards_html,
+    )
+    page.wait_for_selector('#tp-cf-refresh-btn')
+    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="2000"]')
+
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 60
+    first_pid = page.locator('#tp-custom-feed-list .Plugin_Product').first.get_attribute('data-entity-id')
+    assert first_pid == '2000'
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="2064"]').count() == 0
+    assert '1 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
+
+    # Start the batch scan; wait until the (delayed) fetch for 2064 is in flight.
+    page.click('#tp-floating-check-btn')
+    page.wait_for_function("() => (document.getElementById('tp-floating-check-main')?.textContent || '').includes('Verifiziere')", timeout=10000)
+    page.wait_for_function("() => document.querySelector('#tp-custom-feed-list .Plugin_Product[data-entity-id=\"2000\"]') !== null")
+    for _ in range(100):
+        if requested_pids:
+            break
+        page.wait_for_timeout(50)
+    assert requested_pids == ['2064']
+
+    # 2064 lands in cache as a verified deal mid-scan -> a re-rank now would
+    # promote it into the window at #1. The order must stay frozen instead.
+    page.evaluate("""() => {
+        window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey('2064', true), {
+            tiefstpreis: 200, hoechstpreis: 450, medianPrice: 400, pointsCount: 10,
+            isShippingPrice: true, time: Date.now(),
+            timeSeries: [[Date.now() - 86400000 * 10, 400], [Date.now(), 200]]
+        });
+        window.ToppreiseSuite.processListings();
+    }""")
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 60
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').first.get_attribute('data-entity-id') == '2000'
+    assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="2064"]').count() == 0
+
+    # After completion the final pass sorts once: 2064 promoted to #1.
+    page.wait_for_function(
+        "() => document.querySelector('#tp-custom-feed-list .Plugin_Product')?.dataset?.entityId === '2064'",
+        timeout=20000,
+    )
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 60
+
+
 
 
 

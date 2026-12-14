@@ -4107,3 +4107,16 @@ def test_sparkline_popout_non_cheapest_amazon_reference_and_fallback(page: Page)
     assert fallback_state['linkHref'].startswith('https://www.amazon.de/s?k=')
 
 
+def test_kategorien_button_hidden_on_neue_toppreise(page: Page):
+    """📂 Kategorien toggle is suppressed on plain neue-toppreise (the mock's
+    default page), even if the neue profile still carries CATEGORY_GROUP_ACTIVE."""
+    page.wait_for_selector('#tp-bar-cat-group-btn', state='attached')
+    assert not page.locator('#tp-bar-cat-group-btn').is_visible()
+
+    page.evaluate("""() => {
+        window.ToppreiseSuite.updateConfig('CATEGORY_GROUP_ACTIVE', true);
+        window.ToppreiseSuite.processListings();
+    }""")
+    assert not page.locator('#tp-bar-cat-group-btn').is_visible()
+    assert page.locator('.tp-cat-group-header').count() == 0
+

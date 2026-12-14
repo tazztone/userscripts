@@ -33,6 +33,7 @@ import { extractCanonicalPrice } from '../domain/price.js';
 import { cancelBatchDealCheck } from '../scanner/scanner.js';
 import { openPriceAlarmForProduct } from '../features/price-alarm.js';
 import { CONFIG, updateConfig } from '../state/config.js';
+import { scanState } from '../state/store.js';
 import { showToast } from './toast.js';
 import { openCustomFeedConfig, closeCustomFeedConfig } from './custom-feed-config.js';
 
@@ -203,6 +204,31 @@ export function syncCustomFeedWindow() {
     minOffers: CONFIG.MIN_OFFERS
   });
   lastPoolEval = evalRes;
+
+  // Freeze window order mid-scan: cards paint in place via the scanner patch,
+  // and this re-rank/reorder runs once on the final pass (flag cleared).
+  // Without this, onBatchProgress re-sorts the list under the running scan.
+  if (scanState.isBatchChecking) {
+    const frozenCards = Array.from(row.children).filter(ch => ch.classList?.contains('Plugin_Product') || ch.classList?.contains('mixedBrowsingListProduct'));
+    if (frozenCards.length > 0) {
+      const byPid = new Map(evalRes.visibleEntries.map(entry => [String(entry.pid), entry]));
+      const frozenEntries = [];
+      for (const card of frozenCards) {
+        const pid = getCardProductId(card);
+        const entry = pid != null ? byPid.get(String(pid)) : null;
+        if (entry) {
+          frozenEntries.push(entry);
+          byPid.delete(String(pid));
+        }
+      }
+      return {
+        active: true,
+        renderedCount: frozenCards.length,
+        ...evalRes,
+        visibleEntries: [...frozenEntries, ...byPid.values()]
+      };
+    }
+  }
 
   const slice = evalRes.visibleEntries.slice(0, renderWindowSize);
   const missing = [];
