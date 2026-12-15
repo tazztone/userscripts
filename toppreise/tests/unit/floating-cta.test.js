@@ -145,6 +145,19 @@ describe('setHtmlIfChanged / setTextIfChanged round-trip', () => {
     assert.equal(s.mainLabel, '⏳ Suche… (3s)');
     assert.equal(s.subLabel, 'Feed wird aktualisiert · Klicken = Abbrechen');
   });
+
+  it('formats step progress and initial loading state for custom feed refresh', () => {
+    assert.deepEqual(ctaStateFor({ unchecked: 0, isRefreshing: true, refreshStage: 'custom' }), {
+      mode: 'refreshing',
+      mainLabel: '⏳ Lade Feed...',
+      subLabel: 'Klicken = Abbrechen'
+    });
+    assert.deepEqual(ctaStateFor({ unchecked: 0, isRefreshing: true, refreshStage: 'custom', refreshStep: 2, refreshTotalSteps: 4 }), {
+      mode: 'refreshing',
+      mainLabel: '⏳ Lade Feed (2/4)',
+      subLabel: 'Klicken = Abbrechen'
+    });
+  });
 });
 
 describe('Floating CTA hydrating state', () => {

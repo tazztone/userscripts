@@ -480,6 +480,11 @@ export const STYLES_CUSTOM_FEED = `
     gap: 8px !important;
   }
   .tp-cf-empty {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 10px !important;
     padding: 28px 16px !important;
     text-align: center !important;
     color: var(--tp-txt-mid, #1e293b) !important;
@@ -592,11 +597,6 @@ export const STYLES_CUSTOM_FEED = `
     background: var(--tp-bg-surface-2, var(--tp-tint)) !important;
     border: 1px solid var(--tp-border-light, var(--tp-line)) !important;
     white-space: nowrap !important;
-  }
-  .tp-cf-window-sentinel {
-    width: 100% !important;
-    height: 1px !important;
-    pointer-events: none !important;
   }
   @media (max-width: 767.98px) {
     #tp-cf-header-pager {

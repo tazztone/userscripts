@@ -1,8 +1,8 @@
 /**
- * Custom Deal Feed Controls & Window Sentinel
+ * Custom Deal Feed Controls
  * Split from ui/custom-feed-view.js to keep UI modules under the 40 KB budget.
- * Owns navbar feed link, workspace header, unified bottom pagination bar,
- * and IntersectionObserver-driven auto-reveal for windowed deal pools.
+ * Owns navbar feed link, workspace header, and unified bottom pagination bar
+ * with manual reveal buttons for windowed deal pools.
  */
 
 import { DEFAULT_FEED_PROFILE, normalizeFeedProfile } from '../domain/custom-feed.js';
@@ -17,7 +17,6 @@ export const NAV_FEED_ID = 'tp-nav-custom-feed';
 export const FEED_HEADER_ID = 'tp-custom-feed-header';
 export const FEED_LIST_ID = 'tp-custom-feed-list';
 export const FEED_LOAD_MORE_BAR_ID = 'tp-cf-load-more-bar';
-export const FEED_WINDOW_SENTINEL_ID = 'tp-cf-window-sentinel';
 
 const CF_SVG_PATHS = {
   feed: '<path d="M12 3l1.9 4.2L18 9l-4.1 1.8L12 15l-1.9-4.2L6 9l4.1-1.8L12 3z"/><path d="M5 17l.9 2 .1.1 2 .9-2 .9-.1.1-.9 2-.9-2-.1-.1-2-.9 2-.9.1-.1.9-2z"/>',
@@ -55,50 +54,6 @@ function setBtnIconLabel(btn, iconName, text, { iconAfter = false } = {}) {
   }
 }
 
-let windowObserver = null;
-let windowSentinelEl = null;
-
-export function disconnectFeedWindowSentinel() {
-  if (windowObserver) {
-    try { windowObserver.disconnect(); } catch {}
-    windowObserver = null;
-  }
-  windowSentinelEl?.remove?.();
-  windowSentinelEl = null;
-}
-
-export function ensureFeedWindowSentinel(listWrap, hasMoreInWindow, onRevealMore) {
-  if (typeof document === 'undefined' || !listWrap) return;
-  if (!hasMoreInWindow) {
-    disconnectFeedWindowSentinel();
-    return;
-  }
-  let sentinel = document.getElementById(FEED_WINDOW_SENTINEL_ID);
-  if (!sentinel) {
-    sentinel = document.createElement('div');
-    sentinel.id = FEED_WINDOW_SENTINEL_ID;
-    sentinel.className = 'tp-cf-window-sentinel';
-    sentinel.setAttribute('aria-hidden', 'true');
-  }
-  const bar = document.getElementById(FEED_LOAD_MORE_BAR_ID);
-  if (bar && bar.parentElement === listWrap) {
-    if (sentinel.nextElementSibling !== bar) {
-      listWrap.insertBefore(sentinel, bar);
-    }
-  } else if (sentinel.parentElement !== listWrap) {
-    listWrap.appendChild(sentinel);
-  }
-  windowSentinelEl = sentinel;
-
-  if (!windowObserver && typeof IntersectionObserver === 'function') {
-    windowObserver = new IntersectionObserver(entries => {
-      if (entries.some(e => e.isIntersecting)) {
-        onRevealMore?.();
-      }
-    }, { rootMargin: '400px 0px' });
-    windowObserver.observe(sentinel);
-  }
-}
 
 export function renderNavbarFeedLink({ onBeforeExit, onBeforeEnter } = {}) {
   if (typeof document === 'undefined') return null;
@@ -165,7 +120,6 @@ function ensureHeaderSkeleton(header, actions) {
       <span id="tp-cf-updated"></span>
     </div>
     <div class="tp-cf-actions">
-      <button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-refresh-btn"></button>
       <div class="tp-cf-pager" id="tp-cf-header-pager" hidden>
         <button type="button" class="tp-cf-btn tp-cf-pager-btn" id="tp-cf-prev-btn" aria-label="Vorherige Feed-Seite" title="Vorherige Seite">${cfIconSvg('chevLeft')}</button>
         <span class="tp-cf-page-ind" id="tp-cf-page-ind"></span>
@@ -205,15 +159,6 @@ function ensureHeaderSkeleton(header, actions) {
       onDelete: delId => actions.onDeleteProfile?.(delId)
     });
   });
-  header.querySelector('#tp-cf-refresh-btn')?.addEventListener('click', () => {
-    if (isCustomFeedFetching()) {
-      cancelCustomFeedFetch();
-      actions.onRenderHeader?.();
-      showToast('Feed-Aktualisierung abgebrochen');
-    } else {
-      actions.onRefresh?.();
-    }
-  });
   header.querySelector('#tp-cf-prev-btn')?.addEventListener('click', () => {
     if (isCustomFeedFetching()) return;
     const cur = actions.getCurrentPage();
@@ -244,7 +189,6 @@ export function renderLoadMoreBarView({
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
   let bar = document.getElementById(FEED_LOAD_MORE_BAR_ID);
   if (items.length === 0) {
-    disconnectFeedWindowSentinel();
     bar?.remove();
     return;
   }
@@ -300,8 +244,6 @@ export function renderLoadMoreBarView({
   const visibleTotal = isWindowed ? lastPoolEval.visibleEntries.length : items.length;
   const shownCount = isWindowed ? Math.min(renderWindowSize, visibleTotal) : items.length;
   const hasMoreInWindow = Boolean(isWindowed && shownCount < visibleTotal);
-
-  ensureFeedWindowSentinel(listWrap, hasMoreInWindow, onShowMoreWindow);
 
   const infoEl = bar.querySelector('#tp-cf-load-more-info');
   if (infoEl) {
@@ -454,16 +396,6 @@ export function renderCustomFeedHeaderView({
     }
   }
 
-  const refreshLabel = fetching
-    ? (progress ? `Lade (${progress.step}/${progress.totalSteps}) · Abbrechen` : 'Lade… · Abbrechen')
-    : 'Feed laden';
-  const refreshBtnEl = header.querySelector('#tp-cf-refresh-btn');
-  if (refreshBtnEl) {
-    setBtnIconLabel(refreshBtnEl, fetching ? 'spinner' : 'refresh', refreshLabel);
-    refreshBtnEl.title = fetching
-      ? 'Laufenden Feed-Abruf abbrechen'
-      : 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)';
-  }
   const headerPager = header.querySelector('#tp-cf-header-pager');
   const hasItems = Boolean(snapshot?.items?.length);
   if (headerPager) {

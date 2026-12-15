@@ -36,6 +36,7 @@ import { CONFIG, updateConfig } from '../state/config.js';
 import { scanState } from '../state/store.js';
 import { showToast } from './toast.js';
 import { openCustomFeedConfig, closeCustomFeedConfig } from './custom-feed-config.js';
+import { syncFloatingCTA } from './floating-cta.js';
 
 import {
   NAV_FEED_ID,
@@ -45,7 +46,6 @@ import {
   renderNavbarFeedLink,
   renderCustomFeedHeaderView,
   renderLoadMoreBarView,
-  disconnectFeedWindowSentinel,
   cfIconSvg
 } from './custom-feed-controls.js';
 
@@ -467,6 +467,7 @@ export function renderCustomFeedHeader(progress = null, opts = null) {
     onRenderHeader: () => renderCustomFeedHeader()
   });
   syncCategoryMoreButtons(progress);
+  syncFloatingCTA();
 }
 
 export function renderSnapshotIntoFeedList(snapshot) {
@@ -484,7 +485,8 @@ export function renderSnapshotIntoFeedList(snapshot) {
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
   if (items.length === 0) {
     runWithDomMutationLock(() => {
-      row.innerHTML = `<div class="tp-cf-empty">Noch keine Deals geladen. Klicke <strong>🔄 Feed laden</strong>, um deinen persönlichen Tiefstpreis-Feed abzurufen.</div>`;
+      row.innerHTML = `<div class="tp-cf-empty"><span>Noch keine Deals geladen.</span><button type="button" class="tp-cf-btn tp-cf-btn-primary" id="tp-cf-empty-load-btn">${cfIconSvg('refresh')}<span>Feed laden</span></button></div>`;
+      row.querySelector('#tp-cf-empty-load-btn')?.addEventListener('click', () => triggerCustomFeedRefresh());
     });
     renderCustomFeedHeader();
     triggerProcessListings();
@@ -1037,7 +1039,14 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
     getCategoryMoreState: rootId => getCategoryMoreState(rootId),
     getCategoryTotalCount: rootId => getCategoryTotalCount(rootId),
     loadMoreCategory: (rootId, rootTitle) => triggerCustomFeedCategoryMore(rootId, rootTitle),
-    undoLastFetch: () => undoLastCustomFeedFetch()
+    undoLastFetch: () => undoLastCustomFeedFetch(),
+    refreshFeed: opts => triggerCustomFeedRefresh(opts),
+    cancelRefresh: () => {
+      cancelCustomFeedFetch();
+      renderCustomFeedHeader();
+    },
+    isRefreshing: () => isCustomFeedFetching(),
+    getRefreshProgress: () => lastFetchProgress
   });
 
   setSightingsChangeListener(() => {
@@ -1055,7 +1064,6 @@ export function unmountCustomFeedView() {
   if (typeof document === 'undefined') return;
   registerFeedPoolProvider(null);
   setSightingsChangeListener(null);
-  disconnectFeedWindowSentinel();
   closeCustomFeedConfig();
   currentSnapshot = null;
   lastPoolEval = null;

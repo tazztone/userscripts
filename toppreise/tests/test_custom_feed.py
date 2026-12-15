@@ -62,7 +62,9 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     page.wait_for_selector('#tp-custom-feed-list')
     assert page.locator('#tp-nav-custom-feed').is_visible()
     assert page.locator('#tp-nav-custom-feed').text_content() == 'Mein Feed'
-    assert page.locator('#tp-cf-refresh-btn').text_content() == 'Feed laden'
+    assert page.locator('#tp-cf-refresh-btn').count() == 0
+    assert page.locator('#tp-floating-refresh-btn').is_visible() is True
+    assert page.locator('#tp-cf-empty-load-btn').is_visible() is True
     assert page.locator('#tp-cf-mark-seen-btn').count() == 0
     assert page.evaluate("() => document.documentElement.classList.contains('tp-custom-feed-active')")
 
@@ -102,8 +104,8 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
         [card_701, card_702, card_703],
     )
 
-    # Round 1 refresh
-    page.click('#tp-cf-refresh-btn')
+    # Round 1 refresh via unified Floating CTA refresh button
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="702"]')
 
     urls = page.evaluate("() => window.__tpSeenUrls")
@@ -128,7 +130,7 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
 
     # Round 2: 701 unchanged (still Neu in same session), 702 dropped, 704 new; no seen separator
     page.evaluate("() => { window.__tpRound = 2; }")
-    page.click('#tp-cf-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"]')
 
     assert page.locator('#tp-custom-feed-list .Plugin_Product[data-entity-id="704"] .tp-sighting-new').count() == 1
@@ -195,9 +197,9 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
     saved_urls = page.evaluate("() => window.__tpSeenUrls")
     assert all('c1267' in u and 'd~2066' in u and 'd~200' not in u for u in saved_urls)
 
-    # Floating CTA hides /neue-toppreise threshold input and refresh button on custom feed
+    # Floating CTA hides /neue-toppreise threshold input, keeps unified refresh button visible on custom feed
     assert page.locator('#tp-floating-threshold-input').is_visible() is False
-    assert page.locator('#tp-floating-refresh-btn').is_visible() is False
+    assert page.locator('#tp-floating-refresh-btn').is_visible() is True
 
     # Pressing Escape closes and removes the configurator dialog cleanly
     page.click('#tp-cf-cfg-btn')
@@ -219,7 +221,7 @@ def test_custom_feed_workspace_lifecycle_and_sightings(page: Page):
             return prevFetch(url, opts);
         };
     }""")
-    page.click('#tp-cf-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_function("() => window.__tpSeenUrls.length >= 2")
     page.wait_for_timeout(200)
     assert page.evaluate("() => window.__tpScannedPids.length") == 0
@@ -404,7 +406,7 @@ def test_custom_feed_alarm_bell_and_hash_links_keep_feed_mounted(page: Page):
     }""", [card_with_widgets, btn_html, form_html])
 
     page.wait_for_selector('#tp-custom-feed-header')
-    page.click('#tp-cf-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="797571"]')
 
     # Wishlist & Comparison widgets are hidden in Mein Feed list
@@ -600,8 +602,8 @@ def test_custom_feed_page_navigation_caches_and_exhausts(page: Page):
         [card_801, card_802, card_803],
     )
 
-    page.wait_for_selector('#tp-cf-refresh-btn')
-    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-floating-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="802"]')
     assert page.locator('#tp-cf-page-ind').text_content() == 'Seite 1'
     assert page.locator('#tp-cf-prev-btn').is_disabled() is True
@@ -761,8 +763,8 @@ def test_custom_feed_windowed_pool_ranks_and_verifies_off_window_deals(page: Pag
         }""",
         cards_html,
     )
-    page.wait_for_selector('#tp-cf-refresh-btn')
-    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-floating-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="2110"]')
 
     # Only 60 cards mounted in DOM, while header + CTA reflect all 120 items
@@ -772,13 +774,16 @@ def test_custom_feed_windowed_pool_ranks_and_verifies_off_window_deals(page: Pag
     # Off-window hot deal #110 (pid 2110) was promoted to #1 in the rendered window
     first_pid = page.locator('#tp-custom-feed-list .Plugin_Product').first.get_attribute('data-entity-id')
     assert first_pid == '2110'
-    # Load-more window button expands from 60 -> 120; sentinel present while windowed
-    assert page.locator('#tp-cf-window-sentinel').count() == 1
+    # Manual reveal only: no scroll auto-reveal sentinel, bar stays stable on scroll
+    assert page.locator('#tp-cf-window-sentinel').count() == 0
+    assert page.locator('#tp-cf-show-more-btn').is_visible() is True
+    page.locator('#tp-cf-load-more-bar').scroll_into_view_if_needed()
+    page.wait_for_timeout(150)
+    assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 60
     assert page.locator('#tp-cf-show-more-btn').is_visible() is True
     page.click('#tp-cf-show-more-btn')
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 120
     assert page.locator('#tp-cf-window-actions').is_visible() is False
-    assert page.locator('#tp-cf-window-sentinel').count() == 0
 
 
 def test_custom_feed_on_demand_more_per_category(page: Page):
@@ -836,8 +841,8 @@ def test_custom_feed_on_demand_more_per_category(page: Page):
         [card_foto_1, card_hifi_1, card_hifi_2, card_foto_2],
     )
 
-    page.wait_for_selector('#tp-cf-refresh-btn')
-    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-floating-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('.tp-cat-group-footer[data-tp-cat-footer="c653"] .tp-cat-group-more[data-tp-cat-more="c653"]')
 
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 2
@@ -932,8 +937,8 @@ def test_custom_feed_undo_across_window_boundary_remounts_all_items(page: Page):
         [initial_cards, extra_cards],
     )
 
-    page.wait_for_selector('#tp-cf-refresh-btn')
-    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-floating-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="4054"]')
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 55
 
@@ -1023,8 +1028,8 @@ def test_custom_feed_window_order_frozen_during_batch_scan(page: Page):
         }""",
         cards_html,
     )
-    page.wait_for_selector('#tp-cf-refresh-btn')
-    page.click('#tp-cf-refresh-btn')
+    page.wait_for_selector('#tp-floating-refresh-btn')
+    page.click('#tp-floating-refresh-btn')
     page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="2000"]')
 
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 60
@@ -1063,6 +1068,88 @@ def test_custom_feed_window_order_frozen_during_batch_scan(page: Page):
         timeout=20000,
     )
     assert page.locator('#tp-custom-feed-list .Plugin_Product').count() == 60
+
+
+def test_custom_feed_empty_cta_and_cancel_refresh(page: Page):
+    """Empty Mein Feed exposes inline Feed laden button + dimmed Floating CTA;
+    clicking dimmed 0 verifizieren triggers refresh and clicking mid-refresh cancels."""
+    card_1 = _card_html("6101", "Verified Gadget", "199.00")
+    card_2 = _card_html("6102", "Fresh Gadget", "149.00")
+    page.evaluate(
+        """([c1, c2]) => {
+            document.body.setAttribute('data-current_url', '/produktsuche');
+            document.body.classList.add('showshippingprice');
+            document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+            if (!document.querySelector('.f_browsingListContainer')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'f_browsingListContainer';
+                const nativeList = document.createElement('div');
+                nativeList.className = 'Plugin_MixedBrowsingList';
+                wrap.appendChild(nativeList);
+                document.body.appendChild(wrap);
+            }
+            window.ToppreiseSuite.memoryCache.set(window.ToppreiseSuite.statsKey('6101', true), {
+                tiefstpreis: 199, hoechstpreis: 300, medianPrice: 250, pointsCount: 10,
+                isShippingPrice: true, time: Date.now(),
+                timeSeries: [[Date.now() - 86400000 * 10, 250], [Date.now(), 199]]
+            });
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default', name: 'CTA Unified Feed', ratings: ['2'], categoryMode: 'custom',
+                includeCatIds: ['c200'], pagesPerSource: 1
+            }]);
+            window.__tpFetchCount = 0;
+            window.__tpHoldFetch = false;
+            window.__tpAborted = false;
+            const origFetch = window.fetch;
+            window.fetch = (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    window.__tpFetchCount++;
+                    if (window.__tpHoldFetch) {
+                        return new Promise((_, reject) => {
+                            opts?.signal?.addEventListener('abort', () => {
+                                window.__tpAborted = true;
+                                reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+                            });
+                        });
+                    }
+                    const html = window.__tpFetchCount === 1 ? c1 : `${c1}${c2}`;
+                    return Promise.resolve({ ok: true, status: 200, text: async () => `<span class="f_hits">2 Treffer</span>${html}` });
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+        }""",
+        [card_1, card_2],
+    )
+
+    # First visit (0 cards): inline empty-state button + Floating CTA both visible
+    page.wait_for_selector('#tp-cf-empty-load-btn')
+    assert page.locator('#tp-floating-check-cta').is_visible() is True
+    assert page.locator('#tp-floating-refresh-btn').is_visible() is True
+    assert page.locator('#tp-cf-refresh-btn').count() == 0
+
+    # Inline empty-state button loads Round 1 (single already-verified card -> 0 verifizieren)
+    page.click('#tp-cf-empty-load-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="6101"]')
+    assert '0 verifizieren' in (page.locator('#tp-floating-check-btn').text_content() or '')
+
+    # Clicking dimmed 0 verifizieren triggers feed refresh (loads 6102)
+    page.click('#tp-floating-check-btn')
+    page.wait_for_selector('#tp-custom-feed-list .Plugin_Product[data-entity-id="6102"]')
+    assert page.evaluate("() => window.__tpFetchCount") == 2
+
+    # Mid-refresh state shows Lade Feed + clicking main pill cancels
+    page.evaluate("() => { window.__tpHoldFetch = true; }")
+    page.click('#tp-floating-refresh-btn')
+    page.wait_for_function("() => document.getElementById('tp-floating-check-cta')?.classList.contains('tp-refreshing')")
+    assert 'Lade Feed' in (page.locator('#tp-floating-check-main').text_content() or '')
+    assert page.locator('#tp-floating-refresh-btn').is_disabled() is True
+
+    page.click('#tp-floating-check-btn')
+    page.wait_for_function("() => !document.getElementById('tp-floating-check-cta')?.classList.contains('tp-refreshing')")
+    assert page.evaluate("() => window.__tpAborted") is True
+
 
 
 

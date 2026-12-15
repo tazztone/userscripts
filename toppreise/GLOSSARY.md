@@ -39,7 +39,7 @@ Eine Differenz anhand der Preishistorie verifizieren und dadurch in einen Tiefst
 _Avoid_: Check Deals, checken
 
 **Feed-Aktualisierung**:
-Hintergrund-Abruf der aktuellen `/neue-toppreise`-Seite ohne Neuladen (F5): neue Deals werden oben eingefügt (`.tp-fresh-arrival`), Preisänderungen bestehender Karten aktualisiert und ungeprüfte Deals wieder zählbar gemacht. Auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`Alle verifiziert`). Auf `Mein Feed` erfolgt der Abruf strikt getrennt über `Feed laden` in der Workspace-Kopfzeile.
+Hintergrund-Abruf der aktuellen Feed-Daten ohne Seiten-Reload (F5): auf `/neue-toppreise` werden neue Deals oben eingefügt (`.tp-fresh-arrival`) und Preisänderungen bestehender Karten aktualisiert; auf `Mein Feed` werden die konfigurierten Quellen neu abgerufen (ohne automatische Preis-Verifizierung). Auf beiden Feeds einheitlich auslösbar per `🔄`-Button am Floating-CTA oder Klick auf die leere Pill (`0 verifizieren`).
 _Avoid_: Page Reload, F5, Feed-Poller
 
 **Schlechter Deal**:

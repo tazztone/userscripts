@@ -27,7 +27,7 @@ import {
 } from "../scanner/scanner.js";
 import { setTextIfChanged, setHtmlIfChanged } from "./badges.js";
 import { showToast } from "./toast.js";
-import { triggerProcessListings, isCustomFeedPage } from "../page/adapter.js";
+import { triggerProcessListings, isCustomFeedPage, getFeedPoolProvider } from "../page/adapter.js";
 import { markFreshVerified } from "./fresh-glow.js";
 import { getCardProductId } from "../page/cards.js";
 import { refreshFeed, isFeedRefreshing, cancelFeedRefresh, getFeedRefreshState } from "../page/feed-refresh.js";
@@ -64,12 +64,21 @@ export function ctaStateFor({
   total = 0,
   refreshStage = null,
   refreshElapsedSec = 0,
+  refreshStep = 0,
+  refreshTotalSteps = 0,
 } = {}) {
   if (isScanning) {
     const progress = total > 0 ? ` (${completed}/${total})` : '';
     return { mode: 'scanning', mainLabel: `⏳ Verifiziere${progress}`, subLabel: 'Klicken = Abbrechen' };
   }
   if (isRefreshing) {
+    if (refreshTotalSteps > 0 || refreshStep > 0) {
+      const progress = refreshTotalSteps > 0 ? ` (${refreshStep}/${refreshTotalSteps})` : '';
+      return { mode: 'refreshing', mainLabel: `⏳ Lade Feed${progress}`, subLabel: 'Klicken = Abbrechen' };
+    }
+    if (refreshStage === 'custom') {
+      return { mode: 'refreshing', mainLabel: '⏳ Lade Feed...', subLabel: 'Klicken = Abbrechen' };
+    }
     if (refreshStage == null && refreshElapsedSec === 0) {
       return { mode: 'refreshing', mainLabel: '⏳ Suche neue Deals...', subLabel: 'Feed wird aktualisiert' };
     }
@@ -130,10 +139,30 @@ export function hideFloatingCTA() {
   closeBatchPopover();
 }
 
+function activeCustomFeedProvider() {
+  return isCustomFeedPage() ? getFeedPoolProvider() : null;
+}
+
+function isAnyFeedRefreshing() {
+  return isFeedRefreshing() || Boolean(activeCustomFeedProvider()?.isRefreshing?.());
+}
+
+function triggerActiveFeedRefresh(neueOpts = {}) {
+  const provider = activeCustomFeedProvider();
+  if (provider?.refreshFeed) {
+    provider.refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+    return true;
+  }
+  if (!lastIsDealFeed) return false;
+  refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA, ...neueOpts });
+  return true;
+}
+
 /**
  * Entry point for starting (or cancelling) a batch check from any UI surface:
  * the CTA main button, the empty-state notice, or tests. Clicking the dimmed
- * empty CTA toasts instead of scanning (unchecked <= 0 guard below).
+ * empty CTA refreshes the active feed on /neue-toppreise and Mein Feed, or
+ * toasts on plain catalog/search pages (unchecked <= 0 guard below).
  */
 export function startBatchCheck() {
   const { isBatchChecking } = scanState;
@@ -143,8 +172,9 @@ export function startBatchCheck() {
     syncFloatingCTA();
     return;
   }
-  if (isFeedRefreshing()) {
-    cancelFeedRefresh();
+  if (isAnyFeedRefreshing()) {
+    if (isFeedRefreshing()) cancelFeedRefresh();
+    else activeCustomFeedProvider()?.cancelRefresh?.();
     showToast('Feed-Aktualisierung abgebrochen');
     syncFloatingCTA();
     return;
@@ -153,7 +183,7 @@ export function startBatchCheck() {
   if (unchecked <= 0) {
     if (cacheHydratingNow()) return;
     if (isCustomFeedPage()) {
-      showToast('Alle Deals bereits verifiziert');
+      if (!triggerActiveFeedRefresh()) showToast('Alle Deals bereits verifiziert');
       return;
     }
     if (!lastIsDealFeed) {
@@ -162,21 +192,16 @@ export function startBatchCheck() {
     }
     const belowThreshold = lastCounts.belowThresholdDeals || 0;
     const minDisc = realDealMinDiscount();
-    refreshFeed({
-      onStart: syncFloatingCTA,
-      onProgress: syncFloatingCTA,
-      onEnd: syncFloatingCTA,
-      ...(belowThreshold > 0 ? {
-        noChangeToast: `Keine neuen Deals · ${belowThreshold} ungeprüft unter ≥${minDisc}%`,
-        noChangeToastOpts: {
-          actionLabel: 'Alle prüfen (≥0%)',
-          onAction: () => {
-            updateConfig('REAL_DEAL_MIN_DISCOUNT', 0);
-            startBatchCheck();
-          }
+    triggerActiveFeedRefresh(belowThreshold > 0 ? {
+      noChangeToast: `Keine neuen Deals · ${belowThreshold} ungeprüft unter ≥${minDisc}%`,
+      noChangeToastOpts: {
+        actionLabel: 'Alle prüfen (≥0%)',
+        onAction: () => {
+          updateConfig('REAL_DEAL_MIN_DISCOUNT', 0);
+          startBatchCheck();
         }
-      } : {})
-    });
+      }
+    } : {});
     return;
   }
   const minDisc = realDealMinDiscount();
@@ -254,7 +279,7 @@ function ensureCta() {
   const refreshBtnEl = el.querySelector('#tp-floating-refresh-btn');
   if (refreshBtnEl) {
     refreshBtnEl.onclick = () => {
-      refreshFeed({ onStart: syncFloatingCTA, onProgress: syncFloatingCTA, onEnd: syncFloatingCTA });
+      triggerActiveFeedRefresh();
     };
   }
 
@@ -310,8 +335,12 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
   const minDisc = realDealMinDiscount();
   const belowThreshold = lastIsDealFeed ? (lastCounts.belowThresholdDeals || 0) : 0;
   const unavailable = lastCounts.unavailableDeals || 0;
-  const refreshing = isFeedRefreshing();
-  const refreshState = refreshing ? getFeedRefreshState() : null;
+  const customProvider = activeCustomFeedProvider();
+  const isCustomRefreshing = Boolean(customProvider?.isRefreshing?.());
+  const customProg = isCustomRefreshing ? (customProvider?.getRefreshProgress?.() || null) : null;
+  const neueRefreshing = isFeedRefreshing();
+  const refreshing = neueRefreshing || isCustomRefreshing;
+  const refreshState = neueRefreshing ? getFeedRefreshState() : null;
   const { mainLabel, subLabel, mode } = ctaStateFor({
     unchecked,
     belowThreshold,
@@ -322,8 +351,10 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
     isHydrating: cacheHydratingNow(),
     completed: state.progress?.completed || 0,
     total: state.progress?.total || 0,
-    refreshStage: refreshState?.stage ?? null,
+    refreshStage: isCustomRefreshing ? 'custom' : (refreshState?.stage ?? null),
     refreshElapsedSec: refreshState?.elapsedSec ?? 0,
+    refreshStep: customProg?.step || 0,
+    refreshTotalSteps: customProg?.totalSteps || 0,
   });
 
   const completed = state.progress?.completed || 0;
@@ -360,14 +391,20 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
     mode === 'hydrating' ? '⏳' : mode === 'scanning'
       ? (total > 0 ? `⏳${completed}/${total}` : '⏳')
       : (mode === 'refreshing'
-        ? (refreshState?.elapsedSec >= 1 ? `⏳${refreshState.elapsedSec}s` : '⏳')
+        ? (isCustomRefreshing
+            ? (customProg?.totalSteps > 0 ? `⏳${customProg.step}/${customProg.totalSteps}` : '⏳')
+            : (refreshState?.elapsedSec >= 1 ? `⏳${refreshState.elapsedSec}s` : '⏳'))
         : `💰 ${unchecked}`)
   );
+  const showRefreshBtn = lastIsDealFeed || isCustomFeedPage();
   const refreshBtn = el.querySelector('#tp-floating-refresh-btn');
   if (refreshBtn) {
     refreshBtn.classList.toggle('tp-spinning', refreshing);
     refreshBtn.disabled = refreshing;
-    refreshBtn.style.setProperty('display', lastIsDealFeed ? '' : 'none', 'important');
+    refreshBtn.style.setProperty('display', showRefreshBtn ? '' : 'none', 'important');
+    refreshBtn.title = isCustomFeedPage()
+      ? 'Deals von Toppreise neu laden (ohne automatische Preis-Verifizierung)'
+      : 'Feed nach neuen Deals durchsuchen';
   }
   const collapseBtn = el.querySelector('#tp-floating-cta-collapse');
   setTextIfChanged(collapseBtn, collapsedForSession ? '»' : '«');
@@ -379,6 +416,8 @@ export function syncFloatingCTA(precomputedBatchCounts = undefined) {
       checkBtn.title = `Alle Angebote ab ≥${minDisc}% verifiziert · ${belowThreshold} ungeprüft unter ≥${minDisc}% (Schwelle senken oder klicken für Feed-Aktualisierung)`;
     } else if (mode === 'done' && unavailable > 0) {
       checkBtn.title = `Alle verfügbaren Angebote verifiziert · ${unavailable} ohne Preishistorie (Klicken für Feed-Aktualisierung)`;
+    } else if (mode === 'done' && showRefreshBtn) {
+      checkBtn.title = 'Alle Angebote verifiziert (Klicken für Feed-Aktualisierung)';
     } else {
       checkBtn.title = 'Preishistorie abgleichen & echte Tiefstpreise verifizieren (ungeprüft ≠ Tiefstpreis)';
     }
