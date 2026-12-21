@@ -80,6 +80,8 @@
   button:hover:not(:disabled) { background: #252d3e; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  button.live { background: rgba(48, 209, 124, 0.16); border-color: var(--ok-line); color: var(--ok); font-weight: 600; }
+  button.live:hover:not(:disabled) { background: rgba(48, 209, 124, 0.25); }
   button.ghost { background: transparent; border-color: var(--line); color: var(--muted); }
   button.sm { font-size: 12px; padding: 4px 10px; border-radius: 6px; }
   button:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -330,7 +332,9 @@
     <div class="actions">
       <button id="btn-refresh" class="ghost" title="Reload status and saved config from disk">Refresh</button>
       <button id="btn-clear-cache" title="Clear cached non-qualifying checks so they are re-evaluated on next run">Clear Cache</button>
+      <button id="btn-seed" title="Mark all current feed items as seen without posting to Discord">Seed Feed</button>
       <button id="btn-dry-run" class="primary" title="Test the saved config live against Toppreise without posting to Discord">Run Dry-Run</button>
+      <button id="btn-run-live" class="live" title="Scan now and post qualified deals to Discord" disabled>Run Live</button>
     </div>
   </header>
 
@@ -684,6 +688,9 @@ let selectedCats = new Set();
 let selectedRatings = new Set();
 let previewTimer = null;
 let lastPreviewSig = '';
+let webhookConfigured = false;
+let runInFlight = false;
+let showingActionResult = false;
 
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -1143,12 +1150,24 @@ async function api(url, method = 'GET', body = undefined) {
 
 async function loadStatus() {
   const data = await api('/api/status');
+  webhookConfigured = Boolean(data.webhookConfigured);
+  const liveBtn = $('#btn-run-live');
+  if (liveBtn) {
+    liveBtn.disabled = runInFlight || !webhookConfigured;
+    liveBtn.title = webhookConfigured
+      ? 'Scan now and post qualified deals to Discord'
+      : 'Set DISCORD_WEBHOOK_URL in .env to enable live runs';
+  }
+  const activeMode = data.activeRun?.mode || '';
+  const statusLabel = data.running
+    ? (activeMode === 'live' ? 'Running live...' : (activeMode === 'seed' ? 'Seeding feed...' : 'Running dry-run...'))
+    : (data.lockActive ? 'Scan active' : 'Idle');
   const pills = $('#status-pills');
   pills.replaceChildren(
     el('span', {
       className: 'pill ' + (data.running || data.lockActive ? 'warn' : 'ok'),
       title: 'Indicates whether a scan or dry-run is running right now',
-      text: data.running ? 'Running dry-run...' : (data.lockActive ? 'Scan active' : 'Idle')
+      text: statusLabel
     }),
     el('span', {
       className: 'pill ' + (data.webhookConfigured ? 'ok' : 'bad'),
@@ -1172,7 +1191,7 @@ async function loadStatus() {
     })
   );
 
-  if (data.lastDryRun) renderDryRunResult(data.lastDryRun);
+  if (data.lastDryRun && !showingActionResult) renderDryRunResult(data.lastDryRun);
 
   const runsPanel = $('#runs-panel');
   if (!data.runs.length) {
@@ -1240,15 +1259,34 @@ async function saveConfig() {
   }
 }
 
+function setActionButtonsBusy(busy) {
+  runInFlight = busy;
+  $('#btn-clear-cache').disabled = busy;
+  $('#btn-seed').disabled = busy;
+  $('#btn-dry-run').disabled = busy;
+  $('#btn-run-live').disabled = busy || !webhookConfigured;
+}
+
 function renderDryRunResult(res) {
   const s = res.summary || {};
+  const mode = res.mode || s.mode || 'dry-run';
+  const titleBase = mode === 'live' ? 'Live Run' : (mode === 'seed' ? 'Seed Feed' : 'Last Dry-Run');
   $('#dry-results').classList.remove('hidden');
   $('#dry-heading').textContent = res.finishedAt
-    ? 'Last Dry-Run (' + fmtTime(res.finishedAt) + ')'
-    : 'Dry-Run Result';
+    ? titleBase + ' (' + fmtTime(res.finishedAt) + ')'
+    : titleBase + ' Result';
   if (res.ok === false || res.error) {
-    $('#dry-summary').textContent = 'Error: ' + (res.error || 'Dry-run failed');
+    $('#dry-summary').textContent = 'Error: ' + (res.error || (titleBase + ' failed'));
     $('#dry-reasons').replaceChildren();
+    $('#dry-tables').replaceChildren();
+    $('#dry-logs').textContent = (res.logs || []).join('\n') || 'No log output.';
+    $('#dry-log-details').open = true;
+    return;
+  }
+  if (mode === 'seed') {
+    $('#dry-summary').textContent =
+      'Scanned ' + (s.seen ?? 0) + ' items → ' + (s.filtered ?? 0) + ' marked as seen in state.json (0 Discord posts).';
+    renderReasonChips($('#dry-reasons'), s.reasons);
     $('#dry-tables').replaceChildren();
     $('#dry-logs').textContent = (res.logs || []).join('\n') || 'No log output.';
     $('#dry-log-details').open = true;
@@ -1257,10 +1295,17 @@ function renderDryRunResult(res) {
   $('#dry-summary').textContent =
     'Scanned ' + (s.seen ?? 0) + ' items → ' + (s.filtered ?? 0) + ' matched filters → ' +
     (s.checked ?? 0) + ' charts checked (' + (s.cacheHits ?? 0) + ' cached skips) → ' +
-    (s.qualified ?? 0) + ' qualified, ' + (s.errors ?? 0) + ' errors.';
+    (s.qualified ?? 0) + ' qualified' +
+    (mode === 'live' ? ', ' + (s.posted ?? 0) + ' posted' : '') +
+    ', ' + (s.errors ?? 0) + ' errors.';
   renderReasonChips($('#dry-reasons'), s.reasons);
   $('#dry-tables').replaceChildren(
-    renderDealTable('Would Post to Discord', 'Top deals that would be posted on a live run.', res.winners || [], false),
+    renderDealTable(
+      mode === 'live' ? 'Posted to Discord' : 'Would Post to Discord',
+      mode === 'live' ? 'Deals posted during this live run.' : 'Top deals that would be posted on a live run.',
+      res.winners || [],
+      false
+    ),
     renderDealTable('Near Misses', 'Close to qualifying — lower Min Discount % or adjust Min Savings CHF to include these.', res.nearMisses || [], true)
   );
   $('#dry-logs').textContent = (res.logs || []).join('\n') || 'No log output.';
@@ -1269,9 +1314,9 @@ function renderDryRunResult(res) {
 
 async function executeDryRun() {
   $('#dirty-dry-prompt').classList.add('hidden');
-  const btn = $('#btn-dry-run');
-  btn.disabled = true;
-  btn.textContent = 'Running...';
+  showingActionResult = false;
+  setActionButtonsBusy(true);
+  $('#btn-dry-run').textContent = 'Running...';
   $('#dry-results').classList.remove('hidden');
   $('#dry-heading').textContent = 'Dry-Run Running...';
   $('#dry-summary').textContent = 'Checking Toppreise feed & price charts (usually 30–60s)...';
@@ -1284,10 +1329,73 @@ async function executeDryRun() {
     const res = await api('/api/dry-run', 'POST', {});
     renderDryRunResult(res);
   } catch (err) {
-    renderDryRunResult({ ok: false, finishedAt: Date.now(), error: err.message, logs: [] });
+    renderDryRunResult({ ok: false, mode: 'dry-run', finishedAt: Date.now(), error: err.message, logs: [] });
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Run Dry-Run';
+    $('#btn-dry-run').textContent = 'Run Dry-Run';
+    setActionButtonsBusy(false);
+    await loadStatus();
+  }
+}
+
+async function executeSeed() {
+  if (isDirty()) {
+    showGlobalMsg('warn', 'Save or discard your config changes before seeding.');
+    return;
+  }
+  if (!window.confirm('Mark all current feed items as seen without posting to Discord?')) return;
+  showingActionResult = true;
+  setActionButtonsBusy(true);
+  $('#btn-seed').textContent = 'Seeding...';
+  $('#dry-results').classList.remove('hidden');
+  $('#dry-heading').textContent = 'Seeding Feed...';
+  $('#dry-summary').textContent = 'Fetching Toppreise feed and recording current items in state.json...';
+  $('#dry-reasons').replaceChildren();
+  $('#dry-tables').replaceChildren();
+  $('#dry-logs').textContent = 'Waiting for seed output...';
+  $('#dry-log-details').open = true;
+  $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  try {
+    const res = await api('/api/seed', 'POST', {});
+    renderDryRunResult(res);
+    showGlobalMsg('ok', 'Seeded ' + (res.summary?.filtered ?? 0) + ' items (0 Discord posts).');
+  } catch (err) {
+    renderDryRunResult({ ok: false, mode: 'seed', finishedAt: Date.now(), error: err.message, logs: [] });
+    showGlobalMsg('err', err.message);
+  } finally {
+    $('#btn-seed').textContent = 'Seed Feed';
+    setActionButtonsBusy(false);
+    await loadStatus();
+  }
+}
+
+async function executeLiveRun() {
+  if (isDirty()) {
+    showGlobalMsg('warn', 'Save or discard your config changes before running live.');
+    return;
+  }
+  const maxPosts = Number(savedConfig?.posting?.maxPostsPerRun ?? 5);
+  if (!window.confirm('Scan now and post up to ' + maxPosts + ' qualified deal' + (maxPosts === 1 ? '' : 's') + ' to Discord?')) return;
+  showingActionResult = true;
+  setActionButtonsBusy(true);
+  $('#btn-run-live').textContent = 'Running...';
+  $('#dry-results').classList.remove('hidden');
+  $('#dry-heading').textContent = 'Live Run in Progress...';
+  $('#dry-summary').textContent = 'Scanning Toppreise, verifying price charts, and posting qualified deals...';
+  $('#dry-reasons').replaceChildren();
+  $('#dry-tables').replaceChildren();
+  $('#dry-logs').textContent = 'Waiting for live run output...';
+  $('#dry-log-details').open = true;
+  $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  try {
+    const res = await api('/api/run', 'POST', {});
+    renderDryRunResult(res);
+    showGlobalMsg('ok', 'Live run finished: posted ' + (res.summary?.posted ?? 0) + ' deal(s).');
+  } catch (err) {
+    renderDryRunResult({ ok: false, mode: 'live', finishedAt: Date.now(), error: err.message, logs: [] });
+    showGlobalMsg('err', err.message);
+  } finally {
+    $('#btn-run-live').textContent = 'Run Live';
+    setActionButtonsBusy(false);
     await loadStatus();
   }
 }
@@ -1353,6 +1461,8 @@ $('#btn-clear-cache').addEventListener('click', async () => {
     showGlobalMsg('err', err.message);
   }
 });
+$('#btn-seed').addEventListener('click', executeSeed);
+$('#btn-run-live').addEventListener('click', executeLiveRun);
 $('#btn-dry-run').addEventListener('click', () => {
   if (isDirty()) $('#dirty-dry-prompt').classList.remove('hidden');
   else executeDryRun();
@@ -1362,7 +1472,10 @@ $('#btn-save-and-dry').addEventListener('click', async () => {
 });
 $('#btn-dry-saved').addEventListener('click', executeDryRun);
 $('#btn-dry-cancel').addEventListener('click', () => $('#dirty-dry-prompt').classList.add('hidden'));
-$('#btn-close-dry').addEventListener('click', () => $('#dry-results').classList.add('hidden'));
+$('#btn-close-dry').addEventListener('click', () => {
+  showingActionResult = false;
+  $('#dry-results').classList.add('hidden');
+});
 
 (async function init() {
   try {

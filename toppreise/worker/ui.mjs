@@ -59,15 +59,17 @@ export function parseUiArgs(argv, env = process.env) {
   return opts;
 }
 
+function buildWorkerEnv(envPath) {
+  const merged = { ...process.env };
+  loadDotEnv(envPath, merged);
+  return merged;
+}
+
 function readWebhookStatus(envPath) {
-  const target = {
-    DISCORD_WEBHOOK_URL: process.env.DISCORD_WEBHOOK_URL,
-    DISCORD_ADMIN_WEBHOOK_URL: process.env.DISCORD_ADMIN_WEBHOOK_URL
-  };
-  loadDotEnv(envPath, target);
+  const env = buildWorkerEnv(envPath);
   return {
-    webhookConfigured: Boolean(String(target.DISCORD_WEBHOOK_URL || '').trim()),
-    adminWebhookConfigured: Boolean(String(target.DISCORD_ADMIN_WEBHOOK_URL || '').trim())
+    webhookConfigured: Boolean(String(env.DISCORD_WEBHOOK_URL || '').trim()),
+    adminWebhookConfigured: Boolean(String(env.DISCORD_ADMIN_WEBHOOK_URL || '').trim())
   };
 }
 
@@ -508,6 +510,66 @@ export function createUiServer(opts = {}, deps = {}) {
         state.priceCacheSig = '';
         saveStateAtomic(statePath, state, Date.now());
         sendJson(res, 200, { ok: true, cleared });
+        return;
+      }
+
+      if (method === 'POST' && urlPath === '/api/seed') {
+        await readJsonBody(req);
+        if (activeRun || isLockActive(`${statePath}.lock`)) {
+          sendJson(res, 409, { error: 'Worker run is currently active' });
+          return;
+        }
+        const startedAt = Date.now();
+        const logs = [];
+        activeRun = { mode: 'seed', startedAt };
+        try {
+          const result = await runWorkerFn(
+            { configPath, statePath, envPath, dryRun: false, seedOnly: true, limit: null },
+            { log: line => logs.push(String(line)), env: buildWorkerEnv(envPath) }
+          );
+          sendJson(res, 200, {
+            ok: true,
+            mode: 'seed',
+            finishedAt: Date.now(),
+            summary: result?.summary || {},
+            logs
+          });
+        } finally {
+          activeRun = null;
+        }
+        return;
+      }
+
+      if (method === 'POST' && urlPath === '/api/run') {
+        await readJsonBody(req);
+        if (!readWebhookStatus(envPath).webhookConfigured) {
+          sendJson(res, 400, { error: 'DISCORD_WEBHOOK_URL is not configured in .env' });
+          return;
+        }
+        if (activeRun || isLockActive(`${statePath}.lock`)) {
+          sendJson(res, 409, { error: 'Worker run is currently active' });
+          return;
+        }
+        const startedAt = Date.now();
+        const logs = [];
+        activeRun = { mode: 'live', startedAt };
+        try {
+          const result = await runWorkerFn(
+            { configPath, statePath, envPath, dryRun: false, seedOnly: false, limit: null },
+            { log: line => logs.push(String(line)), env: buildWorkerEnv(envPath) }
+          );
+          sendJson(res, 200, {
+            ok: true,
+            mode: 'live',
+            finishedAt: Date.now(),
+            summary: result?.summary || {},
+            winners: (result?.winners || []).map(serializeDealResult),
+            nearMisses: (result?.nearMisses || []).map(serializeDealResult),
+            logs
+          });
+        } finally {
+          activeRun = null;
+        }
         return;
       }
 

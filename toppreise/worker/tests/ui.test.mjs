@@ -231,4 +231,82 @@ describe('worker localhost Web UI', () => {
     });
     assert.equal(badOrigin.status, 403);
   });
+
+  it('handles /api/seed and /api/run with .env injection, webhook guard, and 409 overlap protection', async () => {
+    const calls = [];
+    let release;
+    const gate = new Promise(r => { release = r; });
+
+    const { base, envPath } = await startServer({}, {
+      runWorkerFn: async (opts, deps) => {
+        calls.push({ opts, webhook: deps.env?.DISCORD_WEBHOOK_URL || '' });
+        deps.log(`[mock:${opts.seedOnly ? 'seed' : 'live'}]`);
+        if (opts.seedOnly) await gate;
+        return {
+          summary: { status: 'ok', mode: opts.seedOnly ? 'seed' : 'live', seen: 4, filtered: 3, checked: 2, qualified: 1, posted: opts.seedOnly ? 0 : 1, errors: 0 },
+          winners: opts.seedOnly ? [] : [{ card: { pid: '1', title: 'GPU', url: 'https://www.toppreise.ch/p1', price: 499, offerCount: 4 }, verdict: { scorePct: 35, savingsChf: 150 } }],
+          nearMisses: []
+        };
+      }
+    });
+
+    // Clear webhook in .env -> /api/run must return 400
+    fs.writeFileSync(envPath, '');
+    const noHookRes = await fetch(`${base}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(noHookRes.status, 400);
+
+    // Restore webhook in .env -> takes effect without restarting UI server
+    fs.writeFileSync(envPath, 'DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/111/live-token\n');
+
+    // Cross-origin blocked on both endpoints
+    const badSeedOrigin = await fetch(`${base}/api/seed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: '{}'
+    });
+    assert.equal(badSeedOrigin.status, 403);
+
+    // Start seed run; concurrent /api/run must return 409
+    const seedPromise = fetch(`${base}/api/seed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    await new Promise(r => setTimeout(r, 20));
+    const overlapRun = await fetch(`${base}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(overlapRun.status, 409);
+
+    release();
+    const seedRes = await seedPromise;
+    assert.equal(seedRes.status, 200);
+    const seedBody = await seedRes.json();
+    assert.equal(seedBody.mode, 'seed');
+    assert.equal(seedBody.summary.filtered, 3);
+    assert.deepEqual(seedBody.logs, ['[mock:seed]']);
+    assert.equal(calls[0].opts.seedOnly, true);
+    assert.equal(calls[0].opts.dryRun, false);
+
+    // Live run now succeeds and receives .env webhook in deps.env
+    const liveRes = await fetch(`${base}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(liveRes.status, 200);
+    const liveBody = await liveRes.json();
+    assert.equal(liveBody.mode, 'live');
+    assert.equal(liveBody.summary.posted, 1);
+    assert.equal(liveBody.winners[0].title, 'GPU');
+    assert.equal(calls[1].opts.seedOnly, false);
+    assert.equal(calls[1].opts.dryRun, false);
+    assert.equal(calls[1].webhook, 'https://discord.com/api/webhooks/111/live-token');
+  });
 });
