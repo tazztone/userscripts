@@ -22,7 +22,7 @@ test('custom-feed-view: returns normalized default profile when none saved', () 
   const profiles = getFeedProfiles();
   assert.equal(profiles.length, 1);
   assert.equal(profiles[0].id, 'default');
-  assert.deepEqual(profiles[0].ratings, ['2', '4']);
+  assert.deepEqual(profiles[0].ratings, ['2']);
   assert.equal(getActiveFeedProfile().id, 'default');
 });
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.639
+// @version      2.18.640
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -6486,7 +6486,7 @@ const SHADOW_MODAL_STYLES = `
   const DEFAULT_FEED_PROFILE = Object.freeze({
     id: 'default',
     name: 'Mein Tiefstpreis-Feed',
-    ratings: ['2', '4'],
+    ratings: ['2'],
     categoryMode: 'sync',
     includeCatIds: [],
     minPriceChf: 0,
@@ -6524,7 +6524,7 @@ const SHADOW_MODAL_STYLES = `
     const validRatings = Array.isArray(src.ratings)
       ? Array.from(new Set(src.ratings.map(String).filter(r => Object.hasOwn(PRICE_RATING_SOURCES, r))))
       : [];
-    const ratings = validRatings.length > 0 ? validRatings : ['2', '4'];
+    const ratings = validRatings.length > 0 ? validRatings : ['2'];
     const categoryMode = src.categoryMode === 'custom' ? 'custom' : 'sync';
     const includeCatIds = Array.isArray(src.includeCatIds)
       ? Array.from(new Set(src.includeCatIds.map(normalizeCatId).filter(Boolean)))
@@ -32467,7 +32467,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.639';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.640';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

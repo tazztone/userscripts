@@ -4,7 +4,7 @@
     "name": "Mein Tiefstpreis-Feed",
     "q": "",
     "urls": [],
-    "ratings": ["2", "4"],
+    "ratings": ["2"],
     "categoryMode": "custom",
     "includeCatIds": ["c200"],
     "minPriceChf": 0,

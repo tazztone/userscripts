@@ -962,7 +962,7 @@ function updateSummary(cfg) {
           const found = meta.ratings.find(r => r.code === code);
           return found ? found.badge : code;
         }).join(' + ')
-      : 'default ratings';
+      : 'Sehr niedrig';
     const availOpt = meta.availability.find(a => a.value === cfg.feed.availability);
     p.append('Scans ');
     appendBold(p, catLabel);

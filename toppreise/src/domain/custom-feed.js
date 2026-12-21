@@ -61,7 +61,7 @@ export const STATIC_ROOT_CATEGORIES = Object.freeze([
 export const DEFAULT_FEED_PROFILE = Object.freeze({
   id: 'default',
   name: 'Mein Tiefstpreis-Feed',
-  ratings: ['2', '4'],
+  ratings: ['2'],
   categoryMode: 'sync',
   includeCatIds: [],
   minPriceChf: 0,
@@ -99,7 +99,7 @@ export function normalizeFeedProfile(raw = {}) {
   const validRatings = Array.isArray(src.ratings)
     ? Array.from(new Set(src.ratings.map(String).filter(r => Object.hasOwn(PRICE_RATING_SOURCES, r))))
     : [];
-  const ratings = validRatings.length > 0 ? validRatings : ['2', '4'];
+  const ratings = validRatings.length > 0 ? validRatings : ['2'];
   const categoryMode = src.categoryMode === 'custom' ? 'custom' : 'sync';
   const includeCatIds = Array.isArray(src.includeCatIds)
     ? Array.from(new Set(src.includeCatIds.map(normalizeCatId).filter(Boolean)))
