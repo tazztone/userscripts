@@ -5,7 +5,7 @@
 
 import { CONFIG, updateConfig, getDiscordChannels } from '../state/config.js';
 import { priceToCents } from '../domain/price.js';
-import { getSharedDeal } from '../scanner/cache.js';
+import { getSharedDeal, getAlarmRecord } from '../scanner/cache.js';
 import { isDiscordWebhookUrl } from '../features/share-discord.js';
 import { triggerProcessListings } from '../page/adapter.js';
 import { openSettingsAt } from './modal.js';
@@ -85,7 +85,9 @@ function withConfirmGate(opts, runner) {
   }
   const qualifiedItems = opts.mode === 'discord'
     ? items.filter(it => it.isVerifiedDeal && it.pid && it.cardPrice > 0 && !getSharedDeal(it.pid, priceToCents(it.cardPrice)))
-    : items;
+    : opts.mode === 'alarms'
+      ? items.filter(it => it.pid && !getAlarmRecord(it.pid))
+      : items;
   const qualifiedCount = qualifiedItems.length;
   openBatchConfirmDialog({
     title: opts.title,
@@ -93,10 +95,10 @@ function withConfirmGate(opts, runner) {
     count: items.length,
     isThresholdWarn: items.length >= (CONFIG.BATCH_CONFIRM_THRESHOLD ?? 10),
     mode: opts.mode || 'generic',
-    items,
+    items: opts.mode === 'alarms' ? qualifiedItems : items,
     qualifiedCount,
     onConfirm: (cfg) => {
-      const base = opts.mode === 'discord' ? qualifiedItems : items;
+      const base = (opts.mode === 'discord' || opts.mode === 'alarms') ? qualifiedItems : items;
       const sliced = cfg.limit && cfg.limit < base.length ? base.slice(0, cfg.limit) : base;
       runner(sliced, cfg);
     }

@@ -333,6 +333,11 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
           if (toggle) toggle.checked = val === true;
           break;
         }
+        case 'ALARM_ASK_PERCENT': {
+          const toggle = shadow.getElementById('tp-alarm-ask-percent-toggle');
+          if (toggle) toggle.checked = val === true;
+          break;
+        }
       }
     } catch (err) {
       console.warn('[Toppreise-Suite] syncUiControl error', err);
@@ -369,7 +374,7 @@ export function syncUiControl(key, val, opts = {}, shadowRoot = null) {
         floatingThreshInput.value = `≥${val}%`;
       }
     } else if (
-      (key === 'ALARM_ENABLED' || key === 'ALARM_TARGET_PERCENT' || key === 'ALARM_DURATION_DAYS' || key === 'ALARM_AUTO_SUBMIT')
+      (key === 'ALARM_ENABLED' || key === 'ALARM_TARGET_PERCENT' || key === 'ALARM_DURATION_DAYS' || key === 'ALARM_AUTO_SUBMIT' || key === 'ALARM_ASK_PERCENT')
       && !opts.silent
     ) {
       notifyAlarmConfig();

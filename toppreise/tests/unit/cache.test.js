@@ -783,3 +783,54 @@ describe('prunePriceStatsCache noShippingSeries & cross-tab dealer/shared/ASIN s
     }
   });
 });
+
+describe('alarm record tracking (tp_alarm_v1_)', () => {
+  it('persists per-pid alarm records with duration expiry and survives clearPriceStatsCache()', async () => {
+    const {
+      ALARM_CACHE_PREFIX,
+      getAlarmRecord,
+      setAlarmRecord,
+      clearAlarmRecords,
+      prunePriceStatsCache,
+      clearPriceStatsCache,
+      applyCacheBroadcast,
+      setAlarmCacheSyncListener
+    } = await import('../../src/scanner/cache.js');
+    const s = memStorage();
+    const rec = setAlarmRecord('12345', { targetPriceCents: 6000, targetPct: 60, durationDays: 90 }, s);
+    assert.ok(rec);
+    assert.equal(getAlarmRecord('12345', s)?.targetPriceCents, 6000);
+    assert.equal(getAlarmRecord('12345', s)?.targetPct, 60);
+
+    // Survives 30 days (unlike 48h/14d price stats TTL) and regular clearPriceStatsCache()
+    const expired = { time: Date.now() - 95 * DAY, targetPriceCents: 5000, targetPct: 50, durationDays: 90 };
+    const activeOld = { time: Date.now() - 30 * DAY, targetPriceCents: 7000, targetPct: 70, durationDays: 730 };
+    s.setItem(ALARM_CACHE_PREFIX + 'expired1', JSON.stringify(expired));
+    s.setItem(ALARM_CACHE_PREFIX + 'oldactive1', JSON.stringify(activeOld));
+    prunePriceStatsCache(s);
+    assert.equal(getAlarmRecord('expired1', s), null);
+    assert.equal(s.getItem(ALARM_CACHE_PREFIX + 'expired1'), null);
+    assert.equal(getAlarmRecord('oldactive1', s)?.targetPct, 70);
+    assert.equal(getAlarmRecord('12345', s)?.targetPct, 60);
+
+    clearPriceStatsCache(s);
+    assert.equal(getAlarmRecord('12345', s)?.targetPct, 60, 'regular cache clear keeps alarms');
+
+    assert.equal(clearAlarmRecords(s), 2);
+    assert.equal(getAlarmRecord('12345', s), null);
+
+    // Cross-tab broadcast updates RAM listener
+    const seen = [];
+    setAlarmCacheSyncListener(m => seen.push(m));
+    try {
+      applyCacheBroadcast({ type: 'alarm', pid: '999', entry: { time: Date.now(), targetPriceCents: 4500, targetPct: 50, durationDays: 365 } });
+      applyCacheBroadcast({ type: 'alarm-clear' });
+      assert.equal(seen.length, 2);
+      assert.equal(seen[0].pid, '999');
+      assert.equal(seen[1].type, 'alarm-clear');
+    } finally {
+      setAlarmCacheSyncListener(null);
+    }
+  });
+});
+

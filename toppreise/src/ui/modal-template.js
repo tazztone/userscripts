@@ -244,6 +244,16 @@ export function ensureModalSection(shadow) {
                 <span class="tp-slider"></span>
               </label>
             </div>
+            <div class="tp-settings-group tp-switch-container">
+              <div class="tp-switch-label">
+                <label title="Zeigt vor dem Ausfüllen bzw. Senden eine Schnellauswahl (50–90% oder eigener Wert).">Zielpreis vor dem Setzen abfragen</label>
+                <span class="tp-switch-desc">Öffnet eine Preset-Auswahl (50–90% oder eigener Wert) statt sofort den gespeicherten Zielpreis zu verwenden</span>
+              </div>
+              <label class="tp-switch tp-blue">
+                <input type="checkbox" id="tp-alarm-ask-percent-toggle">
+                <span class="tp-slider"></span>
+              </label>
+            </div>
           </div>
           <div class="tp-settings-group">
             <label title="Zielpreis als Prozent des aktuellen Preises für den Preisalarm.">Zielpreis (% des aktuellen Preises)</label>

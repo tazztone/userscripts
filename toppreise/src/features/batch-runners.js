@@ -50,6 +50,7 @@ export async function runSingleBatchAlarm(pid, card = null, { targetPct, duratio
     watchdog = setTimeout(() => finish({ status: 'error', reason: 'timeout' }), (CONFIG.ALARM_FALLBACK_TIMEOUT_MS || 5000) + 10000);
 
     const batchOpts = {
+      pid: pidKey,
       targetPct,
       durationDays,
       autoSubmit: true,

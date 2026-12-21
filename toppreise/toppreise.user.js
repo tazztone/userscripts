@@ -1169,7 +1169,58 @@ const STYLES_BADGES = `
   }
   .tp-alarm-off { opacity: .45 !important; }
   .tp-alarm-fill, .tp-alarm-auto { position: relative !important; outline: 2px solid #3b82f6 !important; outline-offset: 2px; border-radius: 4px; }
+  .tp-alarm-ask { outline-style: dashed !important; }
   .tp-alarm-auto::after { content: "\\26A1"; position: absolute; top: -10px; right: -10px; font-size: 12px; line-height: 1; }
+  .tp-alarm-done { opacity: 1 !important; pointer-events: auto !important; box-shadow: 0 0 10px rgba(16, 185, 129, 0.85) !important; border-radius: 4px; }
+  button.tp-card-alarm-btn.tp-alarm-done { opacity: 1 !important; pointer-events: auto !important; }
+  .tp-card-alarm-group:has(.tp-alarm-done) { opacity: 1 !important; pointer-events: auto !important; }
+  .tp-alarm-pct-panel { max-width: min(380px, 94vw) !important; display: flex !important; flex-direction: column !important; gap: 12px !important; }
+  .tp-alarm-pct-body { display: flex !important; flex-direction: column !important; gap: 12px !important; font-size: 13px !important; }
+  .tp-alarm-pct-hint { margin: 0 !important; color: var(--tp-txt-mid, #475569) !important; font-size: 12px !important; }
+  .tp-alarm-pct-presets { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 6px !important; }
+  .tp-alarm-pct-btn {
+    padding: 8px 4px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--tp-bdr, rgba(15, 23, 42, 0.2)) !important;
+    background: var(--tp-bg-sub, #f1f5f9) !important;
+    color: var(--tp-txt, #0f172a) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    cursor: pointer !important;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease !important;
+  }
+  .tp-alarm-pct-btn:hover, .tp-alarm-pct-btn:focus-visible {
+    border-color: #3b82f6 !important;
+    outline: none !important;
+  }
+  .tp-alarm-pct-btn.tp-active {
+    background: #3b82f6 !important;
+    border-color: #2563eb !important;
+    color: #ffffff !important;
+  }
+  .tp-alarm-pct-custom {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    flex-wrap: wrap !important;
+  }
+  .tp-alarm-pct-custom-controls { display: inline-flex !important; align-items: center !important; gap: 8px !important; }
+  .tp-alarm-pct-custom input[type="number"] {
+    width: 72px !important;
+    padding: 5px 8px !important;
+    border-radius: 6px !important;
+    border: 1px solid var(--tp-bdr, rgba(15, 23, 42, 0.2)) !important;
+    background: var(--tp-bg, #ffffff) !important;
+    color: var(--tp-txt, #0f172a) !important;
+    font-size: 13px !important;
+  }
+  .tp-alarm-btn-primary {
+    background: #3b82f6 !important;
+    border-color: #2563eb !important;
+    color: #ffffff !important;
+  }
+  .tp-alarm-pct-error { color: #dc2626 !important; font-size: 12px !important; }
   .tp-alarm-cog { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; margin-left: 6px; padding: 2px 4px; border: none; border-radius: 4px; background: transparent; color: inherit; font-size: 14px; line-height: 1; cursor: pointer; opacity: .75; }
   .tp-alarm-cog:hover, .tp-alarm-cog:focus-visible { opacity: 1; }
   .tp-alarm-cog:focus-visible { outline: 2px solid var(--tp-focus, #3b82f6); outline-offset: 2px; }
@@ -1178,8 +1229,8 @@ const STYLES_BADGES = `
     .tp-share-btn:not(.tp-share-done):not(:disabled),
     .tp-review-search-btn,
     button.tp-dealer-name.tp-dealer-btn:not(:disabled),
-    .tp-card-alarm-group,
-    button.tp-card-alarm-btn:not(:disabled) {
+    .tp-card-alarm-group:not(:has(.tp-alarm-done)),
+    button.tp-card-alarm-btn:not(.tp-alarm-done):not(:disabled) {
       opacity: 0.45 !important;
       pointer-events: auto !important;
       touch-action: manipulation !important;
@@ -7174,9 +7225,11 @@ const SHADOW_MODAL_STYLES = `
   const DEALER_CACHE_PREFIX = 'tp_dealer_v1_';
   const SHARED_CACHE_PREFIX = 'tp_shared_v1_';
   const ASIN_CACHE_PREFIX = 'tp_asin_v1_';
+  const ALARM_CACHE_PREFIX = 'tp_alarm_v1_';
   // Janitor-Funktionen (prune/count/clear) betreuen alle Prefixe: Händlerdaten,
   // ASIN-Zuordnungen und Geteilt-Markierungen sind abgeleitete Produktdaten mit
-  // derselben TTL wie die Preishistorie.
+  // derselben TTL wie die Preishistorie. ALARM_CACHE_PREFIX bleibt bewusst
+  // ausserhalb (eigene Laufzeit 90–730 Tage; nur Ablaufdatum oder Voll-Reset).
   const CACHE_PREFIXES = [STATS_CACHE_PREFIX, DEALER_CACHE_PREFIX, SHARED_CACHE_PREFIX, ASIN_CACHE_PREFIX];
   const MAX_MEMORY_CACHE_ITEMS = 2000;
   let idbHistoryHydrated = false;
@@ -7190,6 +7243,7 @@ const SHADOW_MODAL_STYLES = `
   // Hoisted var (no initializer) so circular ESM registration never hits TDZ or resets to null.
   var dealerCacheSyncListener;
   var asinCacheSyncListener;
+  var alarmCacheSyncListener;
   let hydratePromise = null;
   let hydrateRetryTimer = null;
   let touchFlushTimer = null;
@@ -7210,12 +7264,14 @@ const SHADOW_MODAL_STYLES = `
   let lsStatsLen = -1;
   const sharedDealMem = new Map();
   let sharedLsLen = -1;
+  const alarmMem = new Map();
+  let alarmLsLen = -1;
   let storageListenerBound = false;
   function bindStorageInvalidation() {
     if (storageListenerBound) return;
     try {
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-        window.addEventListener('storage', () => { lsStatsLen = -1; sharedLsLen = -1; });
+        window.addEventListener('storage', () => { lsStatsLen = -1; sharedLsLen = -1; alarmLsLen = -1; });
         storageListenerBound = true;
       }
     } catch {}
@@ -7246,6 +7302,21 @@ const SHADOW_MODAL_STYLES = `
       sharedLsLen = storage.length;
     } catch { sharedLsLen = -1; }
   }
+  function syncAlarmIndex(storage) {
+    if (!storage || storage.length === alarmLsLen) return;
+    alarmMem.clear();
+    try {
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (!k || !k.startsWith(ALARM_CACHE_PREFIX)) continue;
+        try {
+          const parsed = JSON.parse(storage.getItem(k));
+          if (parsed && typeof parsed === 'object') alarmMem.set(k.slice(ALARM_CACHE_PREFIX.length), parsed);
+        } catch {}
+      }
+      alarmLsLen = storage.length;
+    } catch { alarmLsLen = -1; }
+  }
   const hasKnownIdbKey = key => knownIdbKeys.has(key);
   function setPriceCacheChangeListener(fn) {
     priceCacheChangeListener = typeof fn === 'function' ? fn : null;
@@ -7255,6 +7326,9 @@ const SHADOW_MODAL_STYLES = `
   }
   function setAsinCacheSyncListener(fn) {
     asinCacheSyncListener = typeof fn === 'function' ? fn : null;
+  }
+  function setAlarmCacheSyncListener(fn) {
+    alarmCacheSyncListener = typeof fn === 'function' ? fn : null;
   }
   const notifyPriceCacheChange = () => { try { priceCacheChangeListener?.(); } catch {} };
   function resetCacheHydrationForTesting() {
@@ -7274,6 +7348,8 @@ const SHADOW_MODAL_STYLES = `
     lsStatsLen = -1;
     sharedDealMem.clear();
     sharedLsLen = -1;
+    alarmMem.clear();
+    alarmLsLen = -1;
   }
 
   // Negative entries expire fast (retry soon) — except "no shipping series"
@@ -7340,6 +7416,13 @@ const SHADOW_MODAL_STYLES = `
       notifyPriceCacheChange();
     } else if (msg.type === 'asin' && msg.pid) {
       try { asinCacheSyncListener?.(msg); } catch {}
+    } else if (msg.type === 'alarm' && msg.pid && msg.entry) {
+      alarmMem.set(String(msg.pid), msg.entry);
+      try { alarmCacheSyncListener?.(msg); } catch {}
+    } else if (msg.type === 'alarm-clear') {
+      alarmMem.clear();
+      alarmLsLen = -1;
+      try { alarmCacheSyncListener?.(msg); } catch {}
     }
   }
 
@@ -7599,12 +7682,20 @@ const SHADOW_MODAL_STYLES = `
           } catch (e) {
             keysToRemove.push(key);
           }
+        } else if (key && key.startsWith(ALARM_CACHE_PREFIX)) {
+          try {
+            const parsed = JSON.parse(storage.getItem(key) || 'null');
+            if (!isAlarmRecordActive(parsed, now)) keysToRemove.push(key);
+          } catch {
+            keysToRemove.push(key);
+          }
         }
       }
 
       keysToRemove.forEach(k => storage.removeItem(k));
       lsStatsLen = -1;
       sharedLsLen = -1;
+      alarmLsLen = -1;
 
       let active = entries;
       if (totalBytes > MAX_CACHE_BYTES && active.length > 0) {
@@ -8070,6 +8161,90 @@ const SHADOW_MODAL_STYLES = `
     if (!explicitStorage) broadcastCache({ type: 'shared', pid: String(productId), priceCents, time: entry.time });
   }
 
+  // Gesetzte Preisalarme pro Produkt-ID: eigene Laufzeit (90–730 Tage) statt
+  // 48h-Cache-TTL; bleibt bei Preisänderungen und regulärem "Cache leeren"
+  // erhalten und wird erst bei Ablauf oder "Alle Daten löschen" entfernt.
+  function isAlarmRecordActive(entry, now = Date.now()) {
+    if (!entry || typeof entry !== 'object') return false;
+    const time = Number(entry.time);
+    const days = Number(entry.durationDays);
+    if (!Number.isFinite(time) || time <= 0 || !Number.isFinite(days) || days <= 0) return false;
+    return now < time + days * STATS_DAY_MS;
+  }
+
+  function getAlarmRecord(productId, storage = null) {
+    if (!productId) return null;
+    const pidKey = String(productId);
+    const explicitStorage = storage !== null && storage !== undefined;
+    storage = resolveStorage(storage);
+    if (!explicitStorage && storage) {
+      bindStorageInvalidation();
+      syncAlarmIndex(storage);
+      const mem = alarmMem.get(pidKey);
+      return isAlarmRecordActive(mem) ? mem : null;
+    }
+    try {
+      const raw = storage?.getItem(ALARM_CACHE_PREFIX + pidKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return isAlarmRecordActive(parsed) ? parsed : null;
+    } catch (e) {}
+    return null;
+  }
+
+  function setAlarmRecord(productId, { targetPriceCents = 0, targetPct = 0, durationDays = 730 } = {}, storage = null) {
+    if (!productId) return null;
+    const pidKey = String(productId);
+    const explicitStorage = storage !== null && storage !== undefined;
+    storage = resolveStorage(storage);
+    const durNum = Number(durationDays);
+    const cleanDur = Number.isFinite(durNum) && durNum > 0 ? durNum : 730;
+    const cleanPrice = Number.isFinite(Number(targetPriceCents)) && Number(targetPriceCents) > 0
+      ? Math.round(Number(targetPriceCents))
+      : 0;
+    const cleanPct = Number.isFinite(Number(targetPct)) && Number(targetPct) > 0
+      ? Math.round(Number(targetPct))
+      : 0;
+    const entry = {
+      time: Date.now(),
+      targetPriceCents: cleanPrice,
+      targetPct: cleanPct,
+      durationDays: cleanDur
+    };
+    if (!explicitStorage && storage) { bindStorageInvalidation(); syncAlarmIndex(storage); }
+    safeStorageSet(storage, ALARM_CACHE_PREFIX + pidKey, JSON.stringify(entry));
+    if (!explicitStorage && storage) {
+      alarmMem.set(pidKey, entry);
+      alarmLsLen = storage.length;
+    }
+    if (!explicitStorage) broadcastCache({ type: 'alarm', pid: pidKey, entry });
+    return entry;
+  }
+
+  function clearAlarmRecords(storage = null) {
+    const explicitStorage = storage !== null && storage !== undefined;
+    storage = resolveStorage(storage);
+    alarmMem.clear();
+    alarmLsLen = -1;
+    let removed = 0;
+    try {
+      if (storage) {
+        const keysToRemove = [];
+        for (let i = 0; i < storage.length; i++) {
+          const k = storage.key(i);
+          if (k && k.startsWith(ALARM_CACHE_PREFIX)) keysToRemove.push(k);
+        }
+        for (const k of keysToRemove) {
+          storage.removeItem(k);
+          removed++;
+        }
+        alarmLsLen = storage.length;
+      }
+    } catch (e) {}
+    if (!explicitStorage) broadcastCache({ type: 'alarm-clear' });
+    return removed;
+  }
+
   function getCachedAsinState(productId, storage = null) {
     if (!productId) return { hit: false, asin: null, unavailable: false, domain: '' };
     storage = resolveStorage(storage);
@@ -8244,6 +8419,7 @@ const SHADOW_MODAL_STYLES = `
     ALARM_TARGET_PERCENT: { type: 'float', default: 0.60, min: 0.05, max: 0.99 },
     ALARM_DURATION_DAYS: { type: 'enum', default: '730', allowed: ['90', '180', '365', '730'] },
     ALARM_AUTO_SUBMIT: { type: 'bool', default: false },
+    ALARM_ASK_PERCENT: { type: 'bool', default: false },
     ALARM_FALLBACK_TIMEOUT_MS: { type: 'int', default: 5000, min: 1000, max: 30000 },
     OBSERVER_DEBOUNCE_MS: { type: 'int', default: 200, min: 0, max: 2000 },
     DEBUG: { type: 'bool', default: false }
@@ -8325,7 +8501,7 @@ const SHADOW_MODAL_STYLES = `
     },
     alarm: {
       label: 'Preisalarm',
-      keys: ['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT']
+      keys: ['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'ALARM_ASK_PERCENT']
     },
     discord: {
       label: 'Discord-Optionen',
@@ -8828,7 +9004,7 @@ const SHADOW_MODAL_STYLES = `
 
 
   // Keys that update chrome/css directly and skip a full processListings() re-render.
-  const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'HIDE_ADS', 'HIDE_PRICE_BADGES']);
+  const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'ALARM_ASK_PERCENT', 'HIDE_ADS', 'HIDE_PRICE_BADGES']);
   const CONFIG_BC_NAME = 'tp_suite_config_v1';
   let configChannel = null;
 
@@ -9349,6 +9525,11 @@ const SHADOW_MODAL_STYLES = `
             if (toggle) toggle.checked = val === true;
             break;
           }
+          case 'ALARM_ASK_PERCENT': {
+            const toggle = shadow.getElementById('tp-alarm-ask-percent-toggle');
+            if (toggle) toggle.checked = val === true;
+            break;
+          }
         }
       } catch (err) {
         console.warn('[Toppreise-Suite] syncUiControl error', err);
@@ -9385,7 +9566,7 @@ const SHADOW_MODAL_STYLES = `
           floatingThreshInput.value = `≥${val}%`;
         }
       } else if (
-        (key === 'ALARM_ENABLED' || key === 'ALARM_TARGET_PERCENT' || key === 'ALARM_DURATION_DAYS' || key === 'ALARM_AUTO_SUBMIT')
+        (key === 'ALARM_ENABLED' || key === 'ALARM_TARGET_PERCENT' || key === 'ALARM_DURATION_DAYS' || key === 'ALARM_AUTO_SUBMIT' || key === 'ALARM_ASK_PERCENT')
         && !opts.silent
       ) {
         notifyAlarmConfig();
@@ -24015,6 +24196,16 @@ const SHADOW_MODAL_STYLES = `
                   <span class="tp-slider"></span>
                 </label>
               </div>
+              <div class="tp-settings-group tp-switch-container">
+                <div class="tp-switch-label">
+                  <label title="Zeigt vor dem Ausfüllen bzw. Senden eine Schnellauswahl (50–90% oder eigener Wert).">Zielpreis vor dem Setzen abfragen</label>
+                  <span class="tp-switch-desc">Öffnet eine Preset-Auswahl (50–90% oder eigener Wert) statt sofort den gespeicherten Zielpreis zu verwenden</span>
+                </div>
+                <label class="tp-switch tp-blue">
+                  <input type="checkbox" id="tp-alarm-ask-percent-toggle">
+                  <span class="tp-slider"></span>
+                </label>
+              </div>
             </div>
             <div class="tp-settings-group">
               <label title="Zielpreis als Prozent des aktuellen Preises für den Preisalarm.">Zielpreis (% des aktuellen Preises)</label>
@@ -24258,6 +24449,7 @@ const SHADOW_MODAL_STYLES = `
     const alarmTargetRange = shadow.getElementById('tp-alarm-target-range');
     const alarmTargetVal = shadow.getElementById('tp-alarm-target-val');
     const alarmAutoSubmitToggle = shadow.getElementById('tp-alarm-autosubmit-toggle');
+    const alarmAskPercentToggle = shadow.getElementById('tp-alarm-ask-percent-toggle');
     const heatmapIntensityRange = shadow.getElementById('tp-heatmap-intensity-range');
     const heatmapIntensityVal = shadow.getElementById('tp-heatmap-intensity-val');
     const heatmapScaleMinRange = shadow.getElementById('tp-heatmap-scale-min-range');
@@ -24327,7 +24519,7 @@ const SHADOW_MODAL_STYLES = `
     const aboutVersion = shadow.getElementById('tp-about-version');
     const aboutHandler = shadow.getElementById('tp-about-handler');
     const aboutOpenDiagBtn = shadow.getElementById('tp-about-open-diag-btn');
-    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, hidePriceBadgesToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, heatmapIntensityRange, heatmapIntensityVal, heatmapScaleMinRange, heatmapScaleMinVal, heatmapScaleMaxRange, heatmapScaleMaxVal, heatmapScalePreview, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
+    return { shadow, dialog, fabButton, btnResetDefaults, btnClose, btnSave, marginRange, marginVal, filterRememberPerPageTypeToggle, profileActiveBadge, opacityRange, opacityVal, hideAdsToggle, hidePriceBadgesToggle, shippingToggle, sortNone, sortDesc, sortAsc, sortDiscount, alarmEnabledToggle, alarmTargetRange, alarmTargetVal, alarmAutoSubmitToggle, alarmAskPercentToggle, heatmapIntensityRange, heatmapIntensityVal, heatmapScaleMinRange, heatmapScaleMinVal, heatmapScaleMaxRange, heatmapScaleMaxVal, heatmapScalePreview, bestpreiseModeToggle, bestpreiseWeightRange, bestpreiseWeightVal, bestpreiseWeightDesc, bestpreiseMinPointsRange, bestpreiseMinPointsVal, bestpreiseHorizonRange, bestpreiseHorizonVal, bestpreiseHorizonDesc, cacheTtlSelect, cacheNegTtlSelect, cacheMemoryRange, cacheMemoryVal, cacheDiskRange, cacheDiskVal, cacheStatsLabel, cacheClearBtn, sightingsStatsLabel, sightingsClearBtn, dataResetBtn, realDealMinRange, realDealMinVal, sparklinesToggle, keepaChartToggle, reviewSearchToggle, reviewKeywordInput, reviewKeywordReset, reviewKeywordPreview, reviewKeywordPreviewNoPrice, reviewKeywordPreviewNoPriceRow, reviewKeywordPreviewWarn, reviewAiModeToggle, tavilyEnabledToggle, tavilyApiKeyInput, tavilyApiKeyReveal, tavilyApiKeyEditor, tavilyApiKeyStatus, tavilySearchDepth, tavilyMaxResults, ...collectAiSectionElements(shadow), dealerAutofetchToggle, discordPrimaryName, discordChannelsList, discordExtraChannels, discordAddChannelBtn, discordWebhookInput, discordWebhookReveal, discordWebhookEditor, discordWebhookStatus, discordDealerEmbedToggle, discordProductEmbedToggle, discordForumTitleToggle, discordLayoutInput, discordLayoutPreview, discordLayoutCount, discordLayoutError, discordLayoutReset, exportBtn, importBtn, importFile, aboutVersion, aboutHandler, aboutOpenDiagBtn, layoutTimer: 0 };
   }
 
   // Built lazily (was setupUI-local): kompakt reads DEFAULT_LAYOUT, which
@@ -24716,6 +24908,7 @@ const SHADOW_MODAL_STYLES = `
       if (!window.confirm('Wirklich ALLE Suite-Daten löschen? Preis-/Händler-Cache und sämtliche Einstellungen (inkl. Discord-Webhook) werden auf Standard zurückgesetzt.')) return;
       cancelBatchDealCheck();
       const removed = clearPriceStatsCache();
+      clearAlarmRecords();
       clearSightings();
       if (isIdbAvailable()) idbClear(IDB_STORES.FEED_SNAPSHOTS);
       clearDealerMemory();
@@ -24957,6 +25150,7 @@ const SHADOW_MODAL_STYLES = `
       if (checkedDur) updates.ALARM_DURATION_DAYS = String(parseInt(checkedDur.value, 10) || 730);
 
       updates.ALARM_AUTO_SUBMIT = els.alarmAutoSubmitToggle.checked;
+      if (els.alarmAskPercentToggle) updates.ALARM_ASK_PERCENT = els.alarmAskPercentToggle.checked;
       const rawHeat = parseInt(els.heatmapIntensityVal.value, 10);
       updates.HEATMAP_INTENSITY = clampIntensity01((isNaN(rawHeat) ? 100 : rawHeat) / 100);
       if (els.heatmapScaleMinVal || els.heatmapScaleMaxVal) {
@@ -26861,14 +27055,32 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
+
+
   const ALARM_DURATIONS = ['90', '180', '365', '730'];
   const DURATION_LABELS = { 90: '3 Monate', 180: '6 Monate', 365: '1 Jahr', 730: '2 Jahre' };
+  const ALARM_PCT_PRESETS = Object.freeze([50, 60, 70, 80, 90]);
   const clampAlarmTarget = v =>
     (Number.isFinite(v) ? Math.min(0.99, Math.max(0.05, v)) : 0.60);
   const normalizeAlarmDuration = v => {
     const s = String(v);
     return ALARM_DURATIONS.includes(s) ? s : '730';
   };
+
+  function formatAlarmRecordTooltip(record) {
+    if (!record || typeof record !== 'object') return '';
+    const priceCents = Number(record.targetPriceCents) || 0;
+    const pct = Number(record.targetPct) || 0;
+    const dur = record.durationDays ? normalizeAlarmDuration(record.durationDays) : null;
+    const durLabel = dur ? (DURATION_LABELS[dur] || `${dur} Tage`) : '';
+    const pricePart = priceCents > 0 ? `CHF ${(priceCents / 100).toFixed(2)}` : '';
+    const metaParts = [];
+    if (pct > 0) metaParts.push(`${pct}%`);
+    if (durLabel) metaParts.push(durLabel);
+    const meta = metaParts.length ? ` (${metaParts.join(' · ')})` : '';
+    return pricePart ? `✓ Alarm gesetzt: ${pricePart}${meta}` : `✓ Alarm gesetzt${meta}`;
+  }
 
   function formatAlarmToast(targetPrice, durationDays) {
     const dur = durationDays ? normalizeAlarmDuration(durationDays) : null;
@@ -26990,6 +27202,225 @@ const SHADOW_MODAL_STYLES = `
     return cog;
   }
 
+  const isAlarmSuccessNode = modal => Boolean(
+    modal?.querySelector?.('.success:not(button),.confirmation:not(button),[class*="success" i]:not(button),[class*="confirm" i]:not(button)')
+  );
+
+  function resolveFormProductId(formEl, explicitPid = null) {
+    if (explicitPid != null && String(explicitPid).trim() !== '') return String(explicitPid).trim();
+    const inputPid = formEl?.querySelector?.('input[name="im_nimf_pid"]')?.value;
+    if (inputPid && String(inputPid).trim() !== '') return String(inputPid).trim();
+    const card = formEl?.closest?.('.Plugin_Product, .mixedBrowsingListProduct');
+    const cardPid = card ? getCardProductId(card) : null;
+    if (cardPid) return String(cardPid);
+    try {
+      const detailPid = getDetailProductId();
+      if (detailPid) return String(detailPid);
+    } catch {}
+    return '';
+  }
+
+  function resolveBellProductId(bell) {
+    const dsPid = bell?.dataset?.tpPid;
+    if (dsPid) return String(dsPid);
+    const wrapperPid = bell?.closest?.('.Plugin_NewInfoMailButton')?.getAttribute?.('data-prod-id');
+    if (wrapperPid) return String(wrapperPid);
+    const card = bell?.closest?.('.Plugin_Product, .mixedBrowsingListProduct');
+    const cardPid = card ? getCardProductId(card) : null;
+    if (cardPid) return String(cardPid);
+    if (bell?.id === 'mock-alarm-bell' || bell?.closest?.('.f_priceContainer, .f_priceContainerFixIE, .Page_DetailProduct')) {
+      try {
+        const detailPid = getDetailProductId();
+        if (detailPid) return String(detailPid);
+      } catch {}
+    }
+    return '';
+  }
+
+  let pendingNativeOverride = null;
+  const setPendingNativeOverride = (pid, targetPct) => {
+    if (!pid || !Number.isFinite(targetPct)) return;
+    pendingNativeOverride = { pid: String(pid), targetPct, expiresAt: Date.now() + 10000 };
+  };
+  const consumePendingNativeOverride = pid => {
+    if (!pendingNativeOverride) return null;
+    if (Date.now() > pendingNativeOverride.expiresAt) {
+      pendingNativeOverride = null;
+      return null;
+    }
+    if (pid && pendingNativeOverride.pid === String(pid)) {
+      const pct = pendingNativeOverride.targetPct;
+      pendingNativeOverride = null;
+      return pct;
+    }
+    return null;
+  };
+
+  let activePctPopout = null;
+
+  function closeAlarmPercentPopout() {
+    const cur = activePctPopout;
+    if (!cur) {
+      if (typeof document !== 'undefined') document.getElementById?.('tp-alarm-pct-popout')?.remove();
+      return;
+    }
+    activePctPopout = null;
+    cur.cancel();
+  }
+
+  function openAlarmPercentPopout({
+    autoSubmit = CONFIG.ALARM_AUTO_SUBMIT === true,
+    defaultPct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100),
+    durationDays = CONFIG.ALARM_DURATION_DAYS
+  } = {}) {
+    if (typeof document === 'undefined') return Promise.resolve(null);
+    if (activePctPopout) return activePctPopout.promise;
+
+    const initPct = Math.max(5, Math.min(99, Math.round(Number(defaultPct) || 60)));
+    const dur = normalizeAlarmDuration(durationDays);
+    const durLabel = DURATION_LABELS[dur] || `${dur} Tage`;
+
+    let entry = null;
+    const promise = new Promise(resolve => {
+      let settled = false;
+      let closeShell = null;
+      const settle = value => {
+        if (settled) return;
+        settled = true;
+        if (activePctPopout?.settle === settle) activePctPopout = null;
+        resolve(value);
+      };
+
+      const { panel, mount, close } = createPopoutDialog({
+        id: 'tp-alarm-pct-popout',
+        label: 'Zielpreis wählen',
+        title: '🔔 Zielpreis wählen',
+        panelClass: 'tp-alarm-pct-panel',
+        onClose: () => settle(null)
+      });
+      closeShell = close;
+
+      const body = document.createElement('div');
+      body.className = 'tp-alarm-pct-body';
+
+      const hint = document.createElement('p');
+      hint.className = 'tp-alarm-pct-hint';
+      hint.textContent = `Zielpreis (% des aktuellen Preises) · Laufzeit: ${durLabel}`;
+      body.appendChild(hint);
+
+      const presetsWrap = document.createElement('div');
+      presetsWrap.className = 'tp-alarm-pct-presets';
+      const presetButtons = [];
+      const syncPresetActive = val => {
+        for (const btn of presetButtons) {
+          btn.classList.toggle('tp-active', Number(btn.dataset.pct) === val);
+        }
+      };
+      const choose = pctInt => {
+        const clamped = clampAlarmTarget(pctInt / 100);
+        settle(clamped);
+        closeShell();
+      };
+      for (const p of ALARM_PCT_PRESETS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tp-alarm-pct-btn' + (p === initPct ? ' tp-active' : '');
+        btn.textContent = `${p}%`;
+        btn.dataset.pct = String(p);
+        btn.addEventListener('click', () => choose(p));
+        presetButtons.push(btn);
+        presetsWrap.appendChild(btn);
+      }
+      body.appendChild(presetsWrap);
+
+      const customRow = document.createElement('div');
+      customRow.className = 'tp-alarm-pct-custom';
+      const customLabel = document.createElement('label');
+      customLabel.htmlFor = 'tp-alarm-pct-input';
+      customLabel.textContent = 'Eigener Wert (%):';
+
+      const customControls = document.createElement('div');
+      customControls.className = 'tp-alarm-pct-custom-controls';
+
+      const customInput = document.createElement('input');
+      customInput.type = 'number';
+      customInput.id = 'tp-alarm-pct-input';
+      customInput.min = '5';
+      customInput.max = '99';
+      customInput.step = '1';
+      customInput.value = String(initPct);
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.id = 'tp-alarm-pct-confirm';
+      confirmBtn.className = 'tp-popout-btn tp-alarm-btn-primary';
+      confirmBtn.textContent = autoSubmit ? 'Senden' : 'Übernehmen';
+
+      customControls.append(customInput, confirmBtn);
+      customRow.append(customLabel, customControls);
+      body.appendChild(customRow);
+
+      const errorEl = document.createElement('div');
+      errorEl.id = 'tp-alarm-pct-error';
+      errorEl.className = 'tp-alarm-pct-error';
+      errorEl.hidden = true;
+      body.appendChild(errorEl);
+
+      const submitCustom = () => {
+        const raw = String(customInput.value ?? '').trim();
+        const parsed = Number(raw);
+        if (!raw || !Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 5 || parsed > 99) {
+          errorEl.textContent = 'Bitte eine ganze Zahl zwischen 5 und 99 eingeben.';
+          errorEl.hidden = false;
+          customInput.focus?.();
+          return;
+        }
+        errorEl.hidden = true;
+        choose(parsed);
+      };
+
+      customInput.addEventListener('input', () => {
+        errorEl.hidden = true;
+        const v = parseInt(customInput.value, 10);
+        syncPresetActive(Number.isFinite(v) ? v : -1);
+      });
+      customInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitCustom();
+        }
+      });
+      confirmBtn.addEventListener('click', submitCustom);
+
+      panel.appendChild(body);
+
+      const footer = document.createElement('div');
+      footer.className = 'tp-popout-footer';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'tp-popout-btn';
+      cancelBtn.textContent = 'Abbrechen';
+      cancelBtn.addEventListener('click', () => closeShell());
+      footer.appendChild(cancelBtn);
+      panel.appendChild(footer);
+
+      entry = {
+        promise: null,
+        settle,
+        cancel: () => {
+          settle(null);
+          closeShell();
+        }
+      };
+      activePctPopout = entry;
+      mount();
+      const activeBtn = presetButtons.find(b => b.classList.contains('tp-active'));
+      (activeBtn || customInput).focus?.();
+    });
+    if (entry) entry.promise = promise;
+    return promise;
+  }
+
   function refreshAlarmBellDecor(root = null) {
     try {
       if (typeof document === 'undefined') return;
@@ -26997,15 +27428,20 @@ const SHADOW_MODAL_STYLES = `
       const bells = findAlarmBells(scopeRoot);
       if (!bells.length) return;
       const state = alarmBellState();
+      const askMode = state !== 'off' && CONFIG.ALARM_ASK_PERCENT === true;
       const nextClass = `tp-alarm-${state}`;
       const pct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100);
       const dur = normalizeAlarmDuration(CONFIG.ALARM_DURATION_DAYS);
       const durLabel = DURATION_LABELS[dur] || dur;
-      const nextTitle = state === 'off'
+      const baseTitle = state === 'off'
         ? 'Preisalarm AUS — ⚙ für Einstellungen'
         : state === 'fill'
-          ? `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`
-          : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`;
+          ? (askMode
+            ? `Preisalarm: fragt Ziel-% ab / ${durLabel} — klicken zum Prüfen`
+            : `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`)
+          : (askMode
+            ? `Preisalarm AUTO: fragt Ziel-% ab / ${durLabel}, sendet selbst`
+            : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`);
       for (const bell of bells) {
         // Idempotent paint: the observer ignores [data-tp-alarm-state] owners,
         // but conditional writes keep unrelated attribute loops quiet too.
@@ -27013,6 +27449,17 @@ const SHADOW_MODAL_STYLES = `
           bell.classList.remove('tp-alarm-off', 'tp-alarm-fill', 'tp-alarm-auto');
           bell.classList.add(nextClass);
         }
+        if (bell.classList.contains('tp-alarm-ask') !== askMode) {
+          bell.classList.toggle('tp-alarm-ask', askMode);
+        }
+        const pid = resolveBellProductId(bell);
+        const record = pid ? getAlarmRecord(pid) : null;
+        const isDone = Boolean(record);
+        if (bell.classList.contains('tp-alarm-done') !== isDone) {
+          bell.classList.toggle('tp-alarm-done', isDone);
+        }
+        const doneNote = isDone ? formatAlarmRecordTooltip(record) : '';
+        const nextTitle = doneNote ? `${baseTitle}\n${doneNote}` : baseTitle;
         if (bell.getAttribute('data-tp-alarm-state') !== state) bell.setAttribute('data-tp-alarm-state', state);
         if (bell.title !== nextTitle) bell.title = nextTitle;
         ensureAlarmCog(bell);
@@ -27056,11 +27503,42 @@ const SHADOW_MODAL_STYLES = `
     };
     const failBatch = reason => settleBatch({ status: 'error', reason });
     // Attempt machine: a fresh fill only from idle-like states — in-flight
-    // (filled/scheduled/submitted) or confirmed attempts never refill, so a
-    // replaced modal can never paint another attempt's status.
+    // (awaiting-percent/filled/scheduled/submitted) or confirmed attempts never
+    // refill, so a replaced modal can never paint another attempt's status.
     const alarmState = modalContainer.dataset.tpAlarmState;
     if (alarmState) return;
     clearAlarmTimers(modalContainer);
+
+    const resolvedPid = resolveFormProductId(modalContainer, opts?.pid ?? batchOpts?.pid ?? null);
+    const explicitOverride = opts?.targetPctOverride;
+    const nativeOverride = (!batchOpts && explicitOverride == null)
+      ? consumePendingNativeOverride(resolvedPid)
+      : null;
+    const hasOverride = batchOpts != null || explicitOverride != null || nativeOverride != null;
+    const chosenPctRatio = batchOpts
+      ? batchOpts.targetPct
+      : (explicitOverride != null ? explicitOverride : (nativeOverride != null ? nativeOverride : CONFIG.ALARM_TARGET_PERCENT));
+
+    if (!batchOpts && !hasOverride && CONFIG.ALARM_ASK_PERCENT === true) {
+      modalContainer.dataset.tpAlarmState = 'awaiting-percent';
+      const pickedPromise = openAlarmPercentPopout({
+        autoSubmit: CONFIG.ALARM_AUTO_SUBMIT === true,
+        defaultPct: Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100),
+        durationDays: CONFIG.ALARM_DURATION_DAYS
+      });
+      pickedPromise.then(pickedPct => {
+        if (!modalContainer.isConnected || modalContainer.dataset.tpAlarmState !== 'awaiting-percent') return;
+        if (pickedPct == null) {
+          modalContainer.dataset.tpAlarmState = 'cancelled';
+          const dismissFn = modalContainer._tpDismissDialog;
+          if (typeof dismissFn === 'function') dismissFn();
+          return;
+        }
+        delete modalContainer.dataset.tpAlarmState;
+        processPriceAlarmModal(modalContainer, { ...(opts || {}), targetPctOverride: pickedPct, pid: resolvedPid || undefined });
+      });
+      return;
+    }
 
     const shippingFirst = modalContainer.querySelector('.shippingPrice .Plugin_Price');
     const productFirst = modalContainer.querySelector('.productPrice .Plugin_Price');
@@ -27071,14 +27549,17 @@ const SHADOW_MODAL_STYLES = `
 
     const presentValue = parsePrice(priceEl.textContent);
     if (!(presentValue > 0)) return failBatch('invalid-price');
+    const effectivePctRatio = clampAlarmTarget(chosenPctRatio);
     // Full snapshot: the 300ms submit revalidates every field below — a basis
     // toggle, route change, or foreign fill mid-wait aborts silently.
     const snapshot = {
       url: location.href,
       basis: isShippingPriceActive(),
       priceText: priceEl.textContent,
-      target: (presentValue * clampAlarmTarget(batchOpts ? batchOpts.targetPct : CONFIG.ALARM_TARGET_PERCENT)).toFixed(2),
-      duration: normalizeAlarmDuration(batchOpts ? batchOpts.durationDays : CONFIG.ALARM_DURATION_DAYS)
+      target: (presentValue * effectivePctRatio).toFixed(2),
+      targetPct: Math.round(effectivePctRatio * 100),
+      duration: normalizeAlarmDuration(batchOpts ? batchOpts.durationDays : CONFIG.ALARM_DURATION_DAYS),
+      pid: resolvedPid
     };
     const targetPrice = snapshot.target;
     const duration = snapshot.duration;
@@ -27102,6 +27583,18 @@ const SHADOW_MODAL_STYLES = `
     modalContainer.dataset.tpAlarmProcessed = 'true';
     modalContainer.dataset.tpAlarmState = 'filled';
     modalContainer.dataset.tpAlarmAttempt = String(++alarmAttemptSeq);
+
+    const recordConfirmed = (snap, livePriceVal) => {
+      const pidToSave = snap.pid || resolveFormProductId(modalContainer);
+      if (!pidToSave) return;
+      const priceCents = priceToCents(livePriceVal ?? parsePrice(snap.target));
+      setAlarmRecord(pidToSave, {
+        targetPriceCents: priceCents,
+        targetPct: snap.targetPct,
+        durationDays: snap.duration
+      });
+      refreshAlarmBellDecor();
+    };
 
     if (batchOpts ? batchOpts.autoSubmit === true : CONFIG.ALARM_AUTO_SUBMIT === true) {
       const reqModal = modalContainer;
@@ -27151,13 +27644,14 @@ const SHADOW_MODAL_STYLES = `
         observer = new MutationObserver(() => {
           if (
             reqModal.dataset.tpAlarmState === 'submitted'
-            && reqModal.querySelector('.success:not(button),.confirmation:not(button),[class*="success" i]:not(button),[class*="confirm" i]:not(button)')
+            && isAlarmSuccessNode(reqModal)
           ) {
             try { observer.disconnect(); } catch {}
             clearTimeout(submitTimer);
             clearTimeout(fallbackTimer);
             reqModal._tpAlarmObserver = null;
             if (reqModal.dataset.tpAlarmAttempt === reqAttempt) reqModal.dataset.tpAlarmState = 'confirmed';
+            recordConfirmed(reqSnap);
             showToast(formatAlarmToast(reqSnap.target, reqSnap.duration));
             delete reqModal._tpCancelBatchAlarm;
             settleBatch({ status: 'confirmed', targetPrice: reqSnap.target });
@@ -27215,6 +27709,35 @@ const SHADOW_MODAL_STYLES = `
         showToast('⚠️ Preisalarm Übermittlungsfehler');
         failBatch('submit-error');
       }
+    } else {
+      // Passive confirmation observer for fill-only mode so manually submitted
+      // alarms are recorded just like auto-submitted ones.
+      const reqModal = modalContainer;
+      const reqSnap = snapshot;
+      const reqAttempt = modalContainer.dataset.tpAlarmAttempt;
+      try {
+        const dialogRoot = reqModal.closest?.('.AbstractDialog, .AbstractDialog_NewInfoMailFormDialog') || document.querySelector('#tmpAbstractDialogContainer') || document.body;
+        const manualObserver = new MutationObserver(() => {
+          if (!reqModal.isConnected || reqModal.dataset.tpAlarmAttempt !== reqAttempt) {
+            try { manualObserver.disconnect(); } catch {}
+            reqModal._tpAlarmObserver = null;
+            return;
+          }
+          if (isAlarmSuccessNode(reqModal)) {
+            try { manualObserver.disconnect(); } catch {}
+            reqModal._tpAlarmObserver = null;
+            reqModal.dataset.tpAlarmState = 'confirmed';
+            const livePriceVal = parsePrice(priceInput.value);
+            const livePct = (livePriceVal > 0 && presentValue > 0)
+              ? Math.round(clampAlarmTarget(livePriceVal / presentValue) * 100)
+              : reqSnap.targetPct;
+            const liveDur = reqModal.querySelector('input[name="im_nimf_du"]')?.value || reqSnap.duration;
+            recordConfirmed({ ...reqSnap, targetPct: livePct, duration: normalizeAlarmDuration(liveDur) }, livePriceVal > 0 ? livePriceVal : undefined);
+          }
+        });
+        manualObserver.observe(dialogRoot, { childList: true, subtree: true });
+        reqModal._tpAlarmObserver = manualObserver;
+      } catch {}
     }
   }
 
@@ -27222,6 +27745,8 @@ const SHADOW_MODAL_STYLES = `
   const inFlightAlarmPids = new Set();
 
   function closeFetchedAlarmDialogs() {
+    closeAlarmPercentPopout();
+    pendingNativeOverride = null;
     for (const dismiss of Array.from(activeAlarmDismissers)) {
       try { dismiss(); } catch {}
     }
@@ -27231,7 +27756,7 @@ const SHADOW_MODAL_STYLES = `
   // Materializes a fetched NewInfoMailButton response: dialog shell + form body.
   // Returns false without touching the page when the response is unusable, so
   // the caller can fall back to direct navigation.
-  async function openFetchedAlarmDialog(html, batchOpts = null) {
+  async function openFetchedAlarmDialog(html, batchOpts = null, { targetPctOverride = null, pid = null } = {}) {
     if (typeof DOMParser !== 'function') return false;
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const tpl = doc.querySelector(SELECTORS.alarm.lazyDialog);
@@ -27358,7 +27883,10 @@ const SHADOW_MODAL_STYLES = `
     } else {
       showManualFallback();
     }
-    processPriceAlarmModal(formEl);
+    const passOpts = {};
+    if (targetPctOverride != null) passOpts.targetPctOverride = targetPctOverride;
+    if (pid != null) passOpts.pid = pid;
+    processPriceAlarmModal(formEl, Object.keys(passOpts).length ? passOpts : null);
     return true;
   }
 
@@ -27390,6 +27918,17 @@ const SHADOW_MODAL_STYLES = `
     if (inFlightAlarmPids.has(pidKey)) return;
     inFlightAlarmPids.add(pidKey);
     try {
+      let targetPctOverride = null;
+      if (CONFIG.ALARM_ENABLED !== false && CONFIG.ALARM_ASK_PERCENT === true) {
+        const picked = await openAlarmPercentPopout({
+          autoSubmit: CONFIG.ALARM_AUTO_SUBMIT === true,
+          defaultPct: Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100),
+          durationDays: CONFIG.ALARM_DURATION_DAYS
+        });
+        if (picked == null) return;
+        targetPctOverride = picked;
+      }
+
       // 1. Check if card or nearby DOM already has a native bell anchor.
       // On Custom Feed imported cards, skip native bell click: snapshot CSRF tokens
       // may be stale and host dialog JS can mutate location.hash / history.
@@ -27398,6 +27937,7 @@ const SHADOW_MODAL_STYLES = `
         ? card?.querySelector?.('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, a[href*="NewInfoMail"]')
         : null;
       if (localBell) {
+        if (targetPctOverride != null) setPendingNativeOverride(pidKey, targetPctOverride);
         localBell.click();
         return;
       }
@@ -27411,7 +27951,7 @@ const SHADOW_MODAL_STYLES = `
           delete mockForm.dataset.tpAlarmProcessed;
           delete mockForm.dataset.tpAlarmState;
         }
-        processPriceAlarmModal(mockForm);
+        processPriceAlarmModal(mockForm, { pid: pidKey, ...(targetPctOverride != null ? { targetPctOverride } : null) });
         return;
       }
 
@@ -27420,7 +27960,7 @@ const SHADOW_MODAL_STYLES = `
       // wrapper; a synthetic trigger has none, so it always throws on live.
       try {
         const { res, body: html } = await fetchAlarmButtonHtml(pidKey, { label: 'open' });
-        if (res.ok && await openFetchedAlarmDialog(html)) return;
+        if (res.ok && await openFetchedAlarmDialog(html, null, { targetPctOverride, pid: pidKey })) return;
       } catch (err) {
         logActivity('warn', 'price-alarm', 'Failed to open price alarm modal', err?.message || String(err));
       }
@@ -27445,6 +27985,10 @@ const SHADOW_MODAL_STYLES = `
       delete live.dataset.tpAlarmState;
       delete live.dataset.tpAlarmProcessed;
     }
+    refreshAlarmBellDecor();
+  });
+
+  setAlarmCacheSyncListener(() => {
     refreshAlarmBellDecor();
   });
 
@@ -27499,6 +28043,7 @@ const SHADOW_MODAL_STYLES = `
       watchdog = setTimeout(() => finish({ status: 'error', reason: 'timeout' }), (CONFIG.ALARM_FALLBACK_TIMEOUT_MS || 5000) + 10000);
 
       const batchOpts = {
+        pid: pidKey,
         targetPct,
         durationDays,
         autoSubmit: true,
@@ -27920,6 +28465,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   let activeConfirmCleanup = null;
   let activeAiPopoutCleanup = null;
 
@@ -27979,7 +28525,7 @@ const SHADOW_MODAL_STYLES = `
       body.appendChild(warn);
     }
 
-    const maxItems = mode === 'discord' ? Math.max(0, qualifiedCount) : count;
+    const maxItems = (mode === 'discord' || mode === 'alarms') ? Math.max(0, qualifiedCount) : count;
 
     let limitInput = null;
     if (maxItems > 1) {
@@ -28007,6 +28553,17 @@ const SHADOW_MODAL_STYLES = `
     let pctInput = null;
     let selectedDuration = String(CONFIG.ALARM_DURATION_DAYS || '730');
     if (mode === 'alarms') {
+      const skippedCount = Math.max(0, count - qualifiedCount);
+      if (skippedCount > 0 || qualifiedCount === 0) {
+        const skipNote = document.createElement('div');
+        skipNote.className = 'tp-batch-dialog-hint';
+        skipNote.id = 'tp-batch-alarm-skip-hint';
+        skipNote.textContent = qualifiedCount === 0
+          ? 'Alle ausgewählten Angebote haben bereits einen aktiven Preisalarm.'
+          : `${skippedCount} bereits gesetzte${skippedCount === 1 ? 'r Alarm wird' : ' Alarme werden'} übersprungen.`;
+        body.appendChild(skipNote);
+      }
+
       const pctRow = document.createElement('div');
       pctRow.className = 'tp-batch-dialog-row';
       const pctLbl = document.createElement('label');
@@ -28017,9 +28574,43 @@ const SHADOW_MODAL_STYLES = `
       pctInput.id = 'tp-batch-alarm-pct';
       pctInput.min = '5';
       pctInput.max = '99';
-      pctInput.value = String(Math.round((Number.isFinite(CONFIG.ALARM_TARGET_PERCENT) ? CONFIG.ALARM_TARGET_PERCENT : 0.6) * 100));
+      const initialPct = Math.round((Number.isFinite(CONFIG.ALARM_TARGET_PERCENT) ? CONFIG.ALARM_TARGET_PERCENT : 0.6) * 100);
+      pctInput.value = String(initialPct);
       pctRow.append(pctLbl, pctInput);
       body.appendChild(pctRow);
+
+      if (CONFIG.ALARM_ASK_PERCENT === true) {
+        const presetRow = document.createElement('div');
+        presetRow.className = 'tp-batch-dialog-row';
+        const presetLbl = document.createElement('span');
+        presetLbl.textContent = 'Presets:';
+        const presetPills = document.createElement('div');
+        presetPills.className = 'tp-batch-dur-pills tp-batch-pct-pills';
+        const syncPctPills = val => {
+          presetPills.querySelectorAll('.tp-batch-pill').forEach(b => {
+            b.classList.toggle('tp-active', Number(b.dataset.pct) === val);
+          });
+        };
+        for (const p of ALARM_PCT_PRESETS) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'tp-batch-pill' + (p === initialPct ? ' tp-active' : '');
+          btn.textContent = `${p}%`;
+          btn.dataset.pct = String(p);
+          btn.addEventListener('click', () => {
+            pctInput.value = String(p);
+            syncPctPills(p);
+            pctInput.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          presetPills.appendChild(btn);
+        }
+        pctInput.addEventListener('input', () => {
+          const parsed = parseInt(pctInput.value, 10);
+          syncPctPills(Number.isFinite(parsed) ? parsed : -1);
+        });
+        presetRow.append(presetLbl, presetPills);
+        body.appendChild(presetRow);
+      }
 
       const durRow = document.createElement('div');
       durRow.className = 'tp-batch-dialog-row';
@@ -28129,7 +28720,8 @@ const SHADOW_MODAL_STYLES = `
     const updateConfirmLabel = () => {
       const n = currentLimit();
       confirmBtn.textContent = n > 0 ? `${actionLabel} (${n})` : actionLabel;
-      confirmBtn.disabled = (mode === 'discord' && (qualifiedCount === 0 || validChannels.length === 0));
+      confirmBtn.disabled = (mode === 'discord' && (qualifiedCount === 0 || validChannels.length === 0))
+        || (mode === 'alarms' && qualifiedCount === 0);
     };
     updateConfirmLabel();
     limitInput?.addEventListener('input', updateConfirmLabel);
@@ -28368,7 +28960,9 @@ const SHADOW_MODAL_STYLES = `
     }
     const qualifiedItems = opts.mode === 'discord'
       ? items.filter(it => it.isVerifiedDeal && it.pid && it.cardPrice > 0 && !getSharedDeal(it.pid, priceToCents(it.cardPrice)))
-      : items;
+      : opts.mode === 'alarms'
+        ? items.filter(it => it.pid && !getAlarmRecord(it.pid))
+        : items;
     const qualifiedCount = qualifiedItems.length;
     openBatchConfirmDialog({
       title: opts.title,
@@ -28376,10 +28970,10 @@ const SHADOW_MODAL_STYLES = `
       count: items.length,
       isThresholdWarn: items.length >= (CONFIG.BATCH_CONFIRM_THRESHOLD ?? 10),
       mode: opts.mode || 'generic',
-      items,
+      items: opts.mode === 'alarms' ? qualifiedItems : items,
       qualifiedCount,
       onConfirm: (cfg) => {
-        const base = opts.mode === 'discord' ? qualifiedItems : items;
+        const base = (opts.mode === 'discord' || opts.mode === 'alarms') ? qualifiedItems : items;
         const sliced = cfg.limit && cfg.limit < base.length ? base.slice(0, cfg.limit) : base;
         runner(sliced, cfg);
       }
@@ -32158,7 +32752,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
   let lastKnownBaseUrl = typeof location !== 'undefined' ? `${location.pathname || ''}${location.search || ''}` : '';
   let lastNavWasTraverse = false;
   const OBSERVE_OPTS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'href', 'data-entity-id', 'data-tp-product-id', 'data-current_url', 'data-current-url'] };
-  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-native-chart-keepa,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-group-footer,.tp-cat-subcat-pill';
+  const TP_OWNED_SEL = '#tp-root,#tp-duplicate-instance-banner,#tp-suite-filter-bar,#tp-floating-check-cta,#tp-batch-popover,#tp-batch-confirm-popout,#tp-batch-ai-popout,#tp-alarm-pct-popout,#tp-sparkline-popout,#tp-ai-launcher-popover,#tp-ai-popout,.tp-popout-backdrop,#tp-empty-state-notice,.tp-injected-badge,.tp-card-subline-row,.tp-card-meta-footer,.tp-card-dealer-row,.tp-sparkline-container,.tp-card-historical-price,.tp-share-btn,.tp-dealer-name,.tp-review-search-btn,#tp-detail-subline,.tp-detail-subline,#tp-detail-share-btn,#tp-detail-sparkline,.tp-detail-review-btn,.tp-native-chart-keepa,.tp-alarm-cog,.tp-card-alarm-group,.tp-card-alarm-btn,.tp-alarm-status,[data-tp-alarm-state],#tp-nav-custom-feed,#tp-custom-feed-header,#tp-custom-feed-config-dialog,#tp-cf-load-more-bar,.tp-sighting-badge,.tp-sighting-badge-wrap,.tp-cat-group-header,.tp-cat-group-footer,.tp-cat-subcat-pill';
   const TP_CARD_SEL = '.Plugin_Product,.mixedBrowsingListProduct';
   const isOwnedNode = n => n?.nodeType === 1 && !!n.closest?.(TP_OWNED_SEL);
   const cardOf = n => {

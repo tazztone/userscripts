@@ -73,9 +73,11 @@ export const statsKey = (productId, useShippingOverride) => {
 export const DEALER_CACHE_PREFIX = 'tp_dealer_v1_';
 export const SHARED_CACHE_PREFIX = 'tp_shared_v1_';
 export const ASIN_CACHE_PREFIX = 'tp_asin_v1_';
+export const ALARM_CACHE_PREFIX = 'tp_alarm_v1_';
 // Janitor-Funktionen (prune/count/clear) betreuen alle Prefixe: Händlerdaten,
 // ASIN-Zuordnungen und Geteilt-Markierungen sind abgeleitete Produktdaten mit
-// derselben TTL wie die Preishistorie.
+// derselben TTL wie die Preishistorie. ALARM_CACHE_PREFIX bleibt bewusst
+// ausserhalb (eigene Laufzeit 90–730 Tage; nur Ablaufdatum oder Voll-Reset).
 const CACHE_PREFIXES = [STATS_CACHE_PREFIX, DEALER_CACHE_PREFIX, SHARED_CACHE_PREFIX, ASIN_CACHE_PREFIX];
 export const MAX_MEMORY_CACHE_ITEMS = 2000;
 let idbHistoryHydrated = false;
@@ -89,6 +91,7 @@ let priceCacheChangeListener = null;
 // Hoisted var (no initializer) so circular ESM registration never hits TDZ or resets to null.
 var dealerCacheSyncListener;
 var asinCacheSyncListener;
+var alarmCacheSyncListener;
 let hydratePromise = null;
 let hydrateRetryTimer = null;
 let touchFlushTimer = null;
@@ -109,12 +112,14 @@ const lsStatsKeys = new Set();
 let lsStatsLen = -1;
 const sharedDealMem = new Map();
 let sharedLsLen = -1;
+const alarmMem = new Map();
+let alarmLsLen = -1;
 let storageListenerBound = false;
 function bindStorageInvalidation() {
   if (storageListenerBound) return;
   try {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('storage', () => { lsStatsLen = -1; sharedLsLen = -1; });
+      window.addEventListener('storage', () => { lsStatsLen = -1; sharedLsLen = -1; alarmLsLen = -1; });
       storageListenerBound = true;
     }
   } catch {}
@@ -145,6 +150,21 @@ function syncSharedDealsIndex(storage) {
     sharedLsLen = storage.length;
   } catch { sharedLsLen = -1; }
 }
+function syncAlarmIndex(storage) {
+  if (!storage || storage.length === alarmLsLen) return;
+  alarmMem.clear();
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (!k || !k.startsWith(ALARM_CACHE_PREFIX)) continue;
+      try {
+        const parsed = JSON.parse(storage.getItem(k));
+        if (parsed && typeof parsed === 'object') alarmMem.set(k.slice(ALARM_CACHE_PREFIX.length), parsed);
+      } catch {}
+    }
+    alarmLsLen = storage.length;
+  } catch { alarmLsLen = -1; }
+}
 export const hasKnownIdbKey = key => knownIdbKeys.has(key);
 export function setPriceCacheChangeListener(fn) {
   priceCacheChangeListener = typeof fn === 'function' ? fn : null;
@@ -154,6 +174,9 @@ export function setDealerCacheSyncListener(fn) {
 }
 export function setAsinCacheSyncListener(fn) {
   asinCacheSyncListener = typeof fn === 'function' ? fn : null;
+}
+export function setAlarmCacheSyncListener(fn) {
+  alarmCacheSyncListener = typeof fn === 'function' ? fn : null;
 }
 const notifyPriceCacheChange = () => { try { priceCacheChangeListener?.(); } catch {} };
 export function resetCacheHydrationForTesting() {
@@ -173,6 +196,8 @@ export function resetCacheHydrationForTesting() {
   lsStatsLen = -1;
   sharedDealMem.clear();
   sharedLsLen = -1;
+  alarmMem.clear();
+  alarmLsLen = -1;
 }
 
 // Negative entries expire fast (retry soon) — except "no shipping series"
@@ -239,6 +264,13 @@ export function applyCacheBroadcast(msg) {
     notifyPriceCacheChange();
   } else if (msg.type === 'asin' && msg.pid) {
     try { asinCacheSyncListener?.(msg); } catch {}
+  } else if (msg.type === 'alarm' && msg.pid && msg.entry) {
+    alarmMem.set(String(msg.pid), msg.entry);
+    try { alarmCacheSyncListener?.(msg); } catch {}
+  } else if (msg.type === 'alarm-clear') {
+    alarmMem.clear();
+    alarmLsLen = -1;
+    try { alarmCacheSyncListener?.(msg); } catch {}
   }
 }
 
@@ -498,12 +530,20 @@ export function prunePriceStatsCache(storage = null, forceEvict = false) {
         } catch (e) {
           keysToRemove.push(key);
         }
+      } else if (key && key.startsWith(ALARM_CACHE_PREFIX)) {
+        try {
+          const parsed = JSON.parse(storage.getItem(key) || 'null');
+          if (!isAlarmRecordActive(parsed, now)) keysToRemove.push(key);
+        } catch {
+          keysToRemove.push(key);
+        }
       }
     }
 
     keysToRemove.forEach(k => storage.removeItem(k));
     lsStatsLen = -1;
     sharedLsLen = -1;
+    alarmLsLen = -1;
 
     let active = entries;
     if (totalBytes > MAX_CACHE_BYTES && active.length > 0) {
@@ -967,6 +1007,90 @@ export function setSharedDeal(productId, priceCents, storage = null) {
     sharedLsLen = storage.length;
   }
   if (!explicitStorage) broadcastCache({ type: 'shared', pid: String(productId), priceCents, time: entry.time });
+}
+
+// Gesetzte Preisalarme pro Produkt-ID: eigene Laufzeit (90–730 Tage) statt
+// 48h-Cache-TTL; bleibt bei Preisänderungen und regulärem "Cache leeren"
+// erhalten und wird erst bei Ablauf oder "Alle Daten löschen" entfernt.
+function isAlarmRecordActive(entry, now = Date.now()) {
+  if (!entry || typeof entry !== 'object') return false;
+  const time = Number(entry.time);
+  const days = Number(entry.durationDays);
+  if (!Number.isFinite(time) || time <= 0 || !Number.isFinite(days) || days <= 0) return false;
+  return now < time + days * STATS_DAY_MS;
+}
+
+export function getAlarmRecord(productId, storage = null) {
+  if (!productId) return null;
+  const pidKey = String(productId);
+  const explicitStorage = storage !== null && storage !== undefined;
+  storage = resolveStorage(storage);
+  if (!explicitStorage && storage) {
+    bindStorageInvalidation();
+    syncAlarmIndex(storage);
+    const mem = alarmMem.get(pidKey);
+    return isAlarmRecordActive(mem) ? mem : null;
+  }
+  try {
+    const raw = storage?.getItem(ALARM_CACHE_PREFIX + pidKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return isAlarmRecordActive(parsed) ? parsed : null;
+  } catch (e) {}
+  return null;
+}
+
+export function setAlarmRecord(productId, { targetPriceCents = 0, targetPct = 0, durationDays = 730 } = {}, storage = null) {
+  if (!productId) return null;
+  const pidKey = String(productId);
+  const explicitStorage = storage !== null && storage !== undefined;
+  storage = resolveStorage(storage);
+  const durNum = Number(durationDays);
+  const cleanDur = Number.isFinite(durNum) && durNum > 0 ? durNum : 730;
+  const cleanPrice = Number.isFinite(Number(targetPriceCents)) && Number(targetPriceCents) > 0
+    ? Math.round(Number(targetPriceCents))
+    : 0;
+  const cleanPct = Number.isFinite(Number(targetPct)) && Number(targetPct) > 0
+    ? Math.round(Number(targetPct))
+    : 0;
+  const entry = {
+    time: Date.now(),
+    targetPriceCents: cleanPrice,
+    targetPct: cleanPct,
+    durationDays: cleanDur
+  };
+  if (!explicitStorage && storage) { bindStorageInvalidation(); syncAlarmIndex(storage); }
+  safeStorageSet(storage, ALARM_CACHE_PREFIX + pidKey, JSON.stringify(entry));
+  if (!explicitStorage && storage) {
+    alarmMem.set(pidKey, entry);
+    alarmLsLen = storage.length;
+  }
+  if (!explicitStorage) broadcastCache({ type: 'alarm', pid: pidKey, entry });
+  return entry;
+}
+
+export function clearAlarmRecords(storage = null) {
+  const explicitStorage = storage !== null && storage !== undefined;
+  storage = resolveStorage(storage);
+  alarmMem.clear();
+  alarmLsLen = -1;
+  let removed = 0;
+  try {
+    if (storage) {
+      const keysToRemove = [];
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (k && k.startsWith(ALARM_CACHE_PREFIX)) keysToRemove.push(k);
+      }
+      for (const k of keysToRemove) {
+        storage.removeItem(k);
+        removed++;
+      }
+      alarmLsLen = storage.length;
+    }
+  } catch (e) {}
+  if (!explicitStorage) broadcastCache({ type: 'alarm-clear' });
+  return removed;
 }
 
 export function getCachedAsinState(productId, storage = null) {

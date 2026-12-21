@@ -6,6 +6,7 @@
 import { CONFIG, getDiscordChannels } from '../state/config.js';
 import { isDiscordWebhookUrl } from '../features/share-discord.js';
 import { createPopoutDialog } from './popout-dialog.js';
+import { ALARM_PCT_PRESETS } from '../features/price-alarm.js';
 import { formatVerdictHtml } from './badges/card-ai-popover.js';
 import { copyTextToClipboard } from '../features/batch-actions.js';
 import { showToast } from './toast.js';
@@ -69,7 +70,7 @@ export function openBatchConfirmDialog(opts = {}) {
     body.appendChild(warn);
   }
 
-  const maxItems = mode === 'discord' ? Math.max(0, qualifiedCount) : count;
+  const maxItems = (mode === 'discord' || mode === 'alarms') ? Math.max(0, qualifiedCount) : count;
 
   let limitInput = null;
   if (maxItems > 1) {
@@ -97,6 +98,17 @@ export function openBatchConfirmDialog(opts = {}) {
   let pctInput = null;
   let selectedDuration = String(CONFIG.ALARM_DURATION_DAYS || '730');
   if (mode === 'alarms') {
+    const skippedCount = Math.max(0, count - qualifiedCount);
+    if (skippedCount > 0 || qualifiedCount === 0) {
+      const skipNote = document.createElement('div');
+      skipNote.className = 'tp-batch-dialog-hint';
+      skipNote.id = 'tp-batch-alarm-skip-hint';
+      skipNote.textContent = qualifiedCount === 0
+        ? 'Alle ausgewählten Angebote haben bereits einen aktiven Preisalarm.'
+        : `${skippedCount} bereits gesetzte${skippedCount === 1 ? 'r Alarm wird' : ' Alarme werden'} übersprungen.`;
+      body.appendChild(skipNote);
+    }
+
     const pctRow = document.createElement('div');
     pctRow.className = 'tp-batch-dialog-row';
     const pctLbl = document.createElement('label');
@@ -107,9 +119,43 @@ export function openBatchConfirmDialog(opts = {}) {
     pctInput.id = 'tp-batch-alarm-pct';
     pctInput.min = '5';
     pctInput.max = '99';
-    pctInput.value = String(Math.round((Number.isFinite(CONFIG.ALARM_TARGET_PERCENT) ? CONFIG.ALARM_TARGET_PERCENT : 0.6) * 100));
+    const initialPct = Math.round((Number.isFinite(CONFIG.ALARM_TARGET_PERCENT) ? CONFIG.ALARM_TARGET_PERCENT : 0.6) * 100);
+    pctInput.value = String(initialPct);
     pctRow.append(pctLbl, pctInput);
     body.appendChild(pctRow);
+
+    if (CONFIG.ALARM_ASK_PERCENT === true) {
+      const presetRow = document.createElement('div');
+      presetRow.className = 'tp-batch-dialog-row';
+      const presetLbl = document.createElement('span');
+      presetLbl.textContent = 'Presets:';
+      const presetPills = document.createElement('div');
+      presetPills.className = 'tp-batch-dur-pills tp-batch-pct-pills';
+      const syncPctPills = val => {
+        presetPills.querySelectorAll('.tp-batch-pill').forEach(b => {
+          b.classList.toggle('tp-active', Number(b.dataset.pct) === val);
+        });
+      };
+      for (const p of ALARM_PCT_PRESETS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tp-batch-pill' + (p === initialPct ? ' tp-active' : '');
+        btn.textContent = `${p}%`;
+        btn.dataset.pct = String(p);
+        btn.addEventListener('click', () => {
+          pctInput.value = String(p);
+          syncPctPills(p);
+          pctInput.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        presetPills.appendChild(btn);
+      }
+      pctInput.addEventListener('input', () => {
+        const parsed = parseInt(pctInput.value, 10);
+        syncPctPills(Number.isFinite(parsed) ? parsed : -1);
+      });
+      presetRow.append(presetLbl, presetPills);
+      body.appendChild(presetRow);
+    }
 
     const durRow = document.createElement('div');
     durRow.className = 'tp-batch-dialog-row';
@@ -219,7 +265,8 @@ export function openBatchConfirmDialog(opts = {}) {
   const updateConfirmLabel = () => {
     const n = currentLimit();
     confirmBtn.textContent = n > 0 ? `${actionLabel} (${n})` : actionLabel;
-    confirmBtn.disabled = (mode === 'discord' && (qualifiedCount === 0 || validChannels.length === 0));
+    confirmBtn.disabled = (mode === 'discord' && (qualifiedCount === 0 || validChannels.length === 0))
+      || (mode === 'alarms' && qualifiedCount === 0);
   };
   updateConfirmLabel();
   limitInput?.addEventListener('input', updateConfirmLabel);

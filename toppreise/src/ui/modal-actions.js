@@ -5,7 +5,7 @@
 
 import { showToast } from './toast.js';
 import { CONFIG, DEFAULTS, SECRET_KEYS, PAGE_SCOPED_KEYS, RESET_GROUPS, updateConfigs, resetConfigToDefaults, updateBodyClasses, clampIntensity01, clampMinPoints, normalizeHeatmapScale, sanitizeReviewKeyword, sanitizeConfigValue, _getValue, _setValue } from '../state/config.js';
-import { clearPriceStatsCache, recomputeCachedMedians, STATS_CACHE_PREFIX } from '../scanner/cache.js';
+import { clearPriceStatsCache, clearAlarmRecords, recomputeCachedMedians, STATS_CACHE_PREFIX } from '../scanner/cache.js';
 import { clearSightings } from '../state/sightings.js';
 import { IDB_STORES, isIdbAvailable, idbClear } from '../state/idb.js';
 import { IGNORED_CATS_SNAPSHOT_KEY } from '../features/category-tree-model.js';
@@ -112,6 +112,7 @@ export function wireModalActions(els) {
     if (!window.confirm('Wirklich ALLE Suite-Daten löschen? Preis-/Händler-Cache und sämtliche Einstellungen (inkl. Discord-Webhook) werden auf Standard zurückgesetzt.')) return;
     cancelBatchDealCheck();
     const removed = clearPriceStatsCache();
+    clearAlarmRecords();
     clearSightings();
     if (isIdbAvailable()) idbClear(IDB_STORES.FEED_SNAPSHOTS);
     clearDealerMemory();
@@ -353,6 +354,7 @@ export function wireModalActions(els) {
     if (checkedDur) updates.ALARM_DURATION_DAYS = String(parseInt(checkedDur.value, 10) || 730);
 
     updates.ALARM_AUTO_SUBMIT = els.alarmAutoSubmitToggle.checked;
+    if (els.alarmAskPercentToggle) updates.ALARM_ASK_PERCENT = els.alarmAskPercentToggle.checked;
     const rawHeat = parseInt(els.heatmapIntensityVal.value, 10);
     updates.HEATMAP_INTENSITY = clampIntensity01((isNaN(rawHeat) ? 100 : rawHeat) / 100);
     if (els.heatmapScaleMinVal || els.heatmapScaleMaxVal) {

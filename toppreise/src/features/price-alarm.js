@@ -9,22 +9,40 @@
 
 import { CONFIG, setAlarmConfigListener } from '../state/config.js';
 import { openSettingsAt } from '../ui/modal.js';
-import { parsePrice } from '../domain/price.js';
-import { isShippingPriceActive, getPageLang, isCustomFeedPage } from '../page/adapter.js';
+import { parsePrice, priceToCents } from '../domain/price.js';
+import { isShippingPriceActive, getPageLang, isCustomFeedPage, getDetailProductId } from '../page/adapter.js';
+import { getCardProductId } from '../page/cards.js';
 import { SELECTORS } from '../page/selectors.js';
 import { showToast } from '../ui/toast.js';
+import { createPopoutDialog } from '../ui/popout-dialog.js';
 import { fetchWithTimeout } from '../state/net.js';
 import { logActivity } from '../state/activity-log.js';
 import { sanitizeImportedNode } from '../page/sanitize.js';
+import { getAlarmRecord, setAlarmRecord, setAlarmCacheSyncListener } from '../scanner/cache.js';
 
 const ALARM_DURATIONS = ['90', '180', '365', '730'];
 const DURATION_LABELS = { 90: '3 Monate', 180: '6 Monate', 365: '1 Jahr', 730: '2 Jahre' };
+export const ALARM_PCT_PRESETS = Object.freeze([50, 60, 70, 80, 90]);
 export const clampAlarmTarget = v =>
   (Number.isFinite(v) ? Math.min(0.99, Math.max(0.05, v)) : 0.60);
 export const normalizeAlarmDuration = v => {
   const s = String(v);
   return ALARM_DURATIONS.includes(s) ? s : '730';
 };
+
+export function formatAlarmRecordTooltip(record) {
+  if (!record || typeof record !== 'object') return '';
+  const priceCents = Number(record.targetPriceCents) || 0;
+  const pct = Number(record.targetPct) || 0;
+  const dur = record.durationDays ? normalizeAlarmDuration(record.durationDays) : null;
+  const durLabel = dur ? (DURATION_LABELS[dur] || `${dur} Tage`) : '';
+  const pricePart = priceCents > 0 ? `CHF ${(priceCents / 100).toFixed(2)}` : '';
+  const metaParts = [];
+  if (pct > 0) metaParts.push(`${pct}%`);
+  if (durLabel) metaParts.push(durLabel);
+  const meta = metaParts.length ? ` (${metaParts.join(' · ')})` : '';
+  return pricePart ? `✓ Alarm gesetzt: ${pricePart}${meta}` : `✓ Alarm gesetzt${meta}`;
+}
 
 export function formatAlarmToast(targetPrice, durationDays) {
   const dur = durationDays ? normalizeAlarmDuration(durationDays) : null;
@@ -146,6 +164,225 @@ function ensureAlarmCog(bell) {
   return cog;
 }
 
+const isAlarmSuccessNode = modal => Boolean(
+  modal?.querySelector?.('.success:not(button),.confirmation:not(button),[class*="success" i]:not(button),[class*="confirm" i]:not(button)')
+);
+
+function resolveFormProductId(formEl, explicitPid = null) {
+  if (explicitPid != null && String(explicitPid).trim() !== '') return String(explicitPid).trim();
+  const inputPid = formEl?.querySelector?.('input[name="im_nimf_pid"]')?.value;
+  if (inputPid && String(inputPid).trim() !== '') return String(inputPid).trim();
+  const card = formEl?.closest?.('.Plugin_Product, .mixedBrowsingListProduct');
+  const cardPid = card ? getCardProductId(card) : null;
+  if (cardPid) return String(cardPid);
+  try {
+    const detailPid = getDetailProductId();
+    if (detailPid) return String(detailPid);
+  } catch {}
+  return '';
+}
+
+function resolveBellProductId(bell) {
+  const dsPid = bell?.dataset?.tpPid;
+  if (dsPid) return String(dsPid);
+  const wrapperPid = bell?.closest?.('.Plugin_NewInfoMailButton')?.getAttribute?.('data-prod-id');
+  if (wrapperPid) return String(wrapperPid);
+  const card = bell?.closest?.('.Plugin_Product, .mixedBrowsingListProduct');
+  const cardPid = card ? getCardProductId(card) : null;
+  if (cardPid) return String(cardPid);
+  if (bell?.id === 'mock-alarm-bell' || bell?.closest?.('.f_priceContainer, .f_priceContainerFixIE, .Page_DetailProduct')) {
+    try {
+      const detailPid = getDetailProductId();
+      if (detailPid) return String(detailPid);
+    } catch {}
+  }
+  return '';
+}
+
+let pendingNativeOverride = null;
+const setPendingNativeOverride = (pid, targetPct) => {
+  if (!pid || !Number.isFinite(targetPct)) return;
+  pendingNativeOverride = { pid: String(pid), targetPct, expiresAt: Date.now() + 10000 };
+};
+const consumePendingNativeOverride = pid => {
+  if (!pendingNativeOverride) return null;
+  if (Date.now() > pendingNativeOverride.expiresAt) {
+    pendingNativeOverride = null;
+    return null;
+  }
+  if (pid && pendingNativeOverride.pid === String(pid)) {
+    const pct = pendingNativeOverride.targetPct;
+    pendingNativeOverride = null;
+    return pct;
+  }
+  return null;
+};
+
+let activePctPopout = null;
+
+export function closeAlarmPercentPopout() {
+  const cur = activePctPopout;
+  if (!cur) {
+    if (typeof document !== 'undefined') document.getElementById?.('tp-alarm-pct-popout')?.remove();
+    return;
+  }
+  activePctPopout = null;
+  cur.cancel();
+}
+
+export function openAlarmPercentPopout({
+  autoSubmit = CONFIG.ALARM_AUTO_SUBMIT === true,
+  defaultPct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100),
+  durationDays = CONFIG.ALARM_DURATION_DAYS
+} = {}) {
+  if (typeof document === 'undefined') return Promise.resolve(null);
+  if (activePctPopout) return activePctPopout.promise;
+
+  const initPct = Math.max(5, Math.min(99, Math.round(Number(defaultPct) || 60)));
+  const dur = normalizeAlarmDuration(durationDays);
+  const durLabel = DURATION_LABELS[dur] || `${dur} Tage`;
+
+  let entry = null;
+  const promise = new Promise(resolve => {
+    let settled = false;
+    let closeShell = null;
+    const settle = value => {
+      if (settled) return;
+      settled = true;
+      if (activePctPopout?.settle === settle) activePctPopout = null;
+      resolve(value);
+    };
+
+    const { panel, mount, close } = createPopoutDialog({
+      id: 'tp-alarm-pct-popout',
+      label: 'Zielpreis wählen',
+      title: '🔔 Zielpreis wählen',
+      panelClass: 'tp-alarm-pct-panel',
+      onClose: () => settle(null)
+    });
+    closeShell = close;
+
+    const body = document.createElement('div');
+    body.className = 'tp-alarm-pct-body';
+
+    const hint = document.createElement('p');
+    hint.className = 'tp-alarm-pct-hint';
+    hint.textContent = `Zielpreis (% des aktuellen Preises) · Laufzeit: ${durLabel}`;
+    body.appendChild(hint);
+
+    const presetsWrap = document.createElement('div');
+    presetsWrap.className = 'tp-alarm-pct-presets';
+    const presetButtons = [];
+    const syncPresetActive = val => {
+      for (const btn of presetButtons) {
+        btn.classList.toggle('tp-active', Number(btn.dataset.pct) === val);
+      }
+    };
+    const choose = pctInt => {
+      const clamped = clampAlarmTarget(pctInt / 100);
+      settle(clamped);
+      closeShell();
+    };
+    for (const p of ALARM_PCT_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tp-alarm-pct-btn' + (p === initPct ? ' tp-active' : '');
+      btn.textContent = `${p}%`;
+      btn.dataset.pct = String(p);
+      btn.addEventListener('click', () => choose(p));
+      presetButtons.push(btn);
+      presetsWrap.appendChild(btn);
+    }
+    body.appendChild(presetsWrap);
+
+    const customRow = document.createElement('div');
+    customRow.className = 'tp-alarm-pct-custom';
+    const customLabel = document.createElement('label');
+    customLabel.htmlFor = 'tp-alarm-pct-input';
+    customLabel.textContent = 'Eigener Wert (%):';
+
+    const customControls = document.createElement('div');
+    customControls.className = 'tp-alarm-pct-custom-controls';
+
+    const customInput = document.createElement('input');
+    customInput.type = 'number';
+    customInput.id = 'tp-alarm-pct-input';
+    customInput.min = '5';
+    customInput.max = '99';
+    customInput.step = '1';
+    customInput.value = String(initPct);
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.id = 'tp-alarm-pct-confirm';
+    confirmBtn.className = 'tp-popout-btn tp-alarm-btn-primary';
+    confirmBtn.textContent = autoSubmit ? 'Senden' : 'Übernehmen';
+
+    customControls.append(customInput, confirmBtn);
+    customRow.append(customLabel, customControls);
+    body.appendChild(customRow);
+
+    const errorEl = document.createElement('div');
+    errorEl.id = 'tp-alarm-pct-error';
+    errorEl.className = 'tp-alarm-pct-error';
+    errorEl.hidden = true;
+    body.appendChild(errorEl);
+
+    const submitCustom = () => {
+      const raw = String(customInput.value ?? '').trim();
+      const parsed = Number(raw);
+      if (!raw || !Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 5 || parsed > 99) {
+        errorEl.textContent = 'Bitte eine ganze Zahl zwischen 5 und 99 eingeben.';
+        errorEl.hidden = false;
+        customInput.focus?.();
+        return;
+      }
+      errorEl.hidden = true;
+      choose(parsed);
+    };
+
+    customInput.addEventListener('input', () => {
+      errorEl.hidden = true;
+      const v = parseInt(customInput.value, 10);
+      syncPresetActive(Number.isFinite(v) ? v : -1);
+    });
+    customInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitCustom();
+      }
+    });
+    confirmBtn.addEventListener('click', submitCustom);
+
+    panel.appendChild(body);
+
+    const footer = document.createElement('div');
+    footer.className = 'tp-popout-footer';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'tp-popout-btn';
+    cancelBtn.textContent = 'Abbrechen';
+    cancelBtn.addEventListener('click', () => closeShell());
+    footer.appendChild(cancelBtn);
+    panel.appendChild(footer);
+
+    entry = {
+      promise: null,
+      settle,
+      cancel: () => {
+        settle(null);
+        closeShell();
+      }
+    };
+    activePctPopout = entry;
+    mount();
+    const activeBtn = presetButtons.find(b => b.classList.contains('tp-active'));
+    (activeBtn || customInput).focus?.();
+  });
+  if (entry) entry.promise = promise;
+  return promise;
+}
+
 export function refreshAlarmBellDecor(root = null) {
   try {
     if (typeof document === 'undefined') return;
@@ -153,15 +390,20 @@ export function refreshAlarmBellDecor(root = null) {
     const bells = findAlarmBells(scopeRoot);
     if (!bells.length) return;
     const state = alarmBellState();
+    const askMode = state !== 'off' && CONFIG.ALARM_ASK_PERCENT === true;
     const nextClass = `tp-alarm-${state}`;
     const pct = Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100);
     const dur = normalizeAlarmDuration(CONFIG.ALARM_DURATION_DAYS);
     const durLabel = DURATION_LABELS[dur] || dur;
-    const nextTitle = state === 'off'
+    const baseTitle = state === 'off'
       ? 'Preisalarm AUS — ⚙ für Einstellungen'
       : state === 'fill'
-        ? `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`
-        : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`;
+        ? (askMode
+          ? `Preisalarm: fragt Ziel-% ab / ${durLabel} — klicken zum Prüfen`
+          : `Preisalarm: trägt Ziel ${pct}% / ${durLabel} ein — klicken zum Prüfen`)
+        : (askMode
+          ? `Preisalarm AUTO: fragt Ziel-% ab / ${durLabel}, sendet selbst`
+          : `Preisalarm AUTO: Ziel ${pct}% / ${durLabel}, sendet selbst`);
     for (const bell of bells) {
       // Idempotent paint: the observer ignores [data-tp-alarm-state] owners,
       // but conditional writes keep unrelated attribute loops quiet too.
@@ -169,6 +411,17 @@ export function refreshAlarmBellDecor(root = null) {
         bell.classList.remove('tp-alarm-off', 'tp-alarm-fill', 'tp-alarm-auto');
         bell.classList.add(nextClass);
       }
+      if (bell.classList.contains('tp-alarm-ask') !== askMode) {
+        bell.classList.toggle('tp-alarm-ask', askMode);
+      }
+      const pid = resolveBellProductId(bell);
+      const record = pid ? getAlarmRecord(pid) : null;
+      const isDone = Boolean(record);
+      if (bell.classList.contains('tp-alarm-done') !== isDone) {
+        bell.classList.toggle('tp-alarm-done', isDone);
+      }
+      const doneNote = isDone ? formatAlarmRecordTooltip(record) : '';
+      const nextTitle = doneNote ? `${baseTitle}\n${doneNote}` : baseTitle;
       if (bell.getAttribute('data-tp-alarm-state') !== state) bell.setAttribute('data-tp-alarm-state', state);
       if (bell.title !== nextTitle) bell.title = nextTitle;
       ensureAlarmCog(bell);
@@ -212,11 +465,42 @@ export function processPriceAlarmModal(targetForm = null, opts = null) {
   };
   const failBatch = reason => settleBatch({ status: 'error', reason });
   // Attempt machine: a fresh fill only from idle-like states — in-flight
-  // (filled/scheduled/submitted) or confirmed attempts never refill, so a
-  // replaced modal can never paint another attempt's status.
+  // (awaiting-percent/filled/scheduled/submitted) or confirmed attempts never
+  // refill, so a replaced modal can never paint another attempt's status.
   const alarmState = modalContainer.dataset.tpAlarmState;
   if (alarmState) return;
   clearAlarmTimers(modalContainer);
+
+  const resolvedPid = resolveFormProductId(modalContainer, opts?.pid ?? batchOpts?.pid ?? null);
+  const explicitOverride = opts?.targetPctOverride;
+  const nativeOverride = (!batchOpts && explicitOverride == null)
+    ? consumePendingNativeOverride(resolvedPid)
+    : null;
+  const hasOverride = batchOpts != null || explicitOverride != null || nativeOverride != null;
+  const chosenPctRatio = batchOpts
+    ? batchOpts.targetPct
+    : (explicitOverride != null ? explicitOverride : (nativeOverride != null ? nativeOverride : CONFIG.ALARM_TARGET_PERCENT));
+
+  if (!batchOpts && !hasOverride && CONFIG.ALARM_ASK_PERCENT === true) {
+    modalContainer.dataset.tpAlarmState = 'awaiting-percent';
+    const pickedPromise = openAlarmPercentPopout({
+      autoSubmit: CONFIG.ALARM_AUTO_SUBMIT === true,
+      defaultPct: Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100),
+      durationDays: CONFIG.ALARM_DURATION_DAYS
+    });
+    pickedPromise.then(pickedPct => {
+      if (!modalContainer.isConnected || modalContainer.dataset.tpAlarmState !== 'awaiting-percent') return;
+      if (pickedPct == null) {
+        modalContainer.dataset.tpAlarmState = 'cancelled';
+        const dismissFn = modalContainer._tpDismissDialog;
+        if (typeof dismissFn === 'function') dismissFn();
+        return;
+      }
+      delete modalContainer.dataset.tpAlarmState;
+      processPriceAlarmModal(modalContainer, { ...(opts || {}), targetPctOverride: pickedPct, pid: resolvedPid || undefined });
+    });
+    return;
+  }
 
   const shippingFirst = modalContainer.querySelector('.shippingPrice .Plugin_Price');
   const productFirst = modalContainer.querySelector('.productPrice .Plugin_Price');
@@ -227,14 +511,17 @@ export function processPriceAlarmModal(targetForm = null, opts = null) {
 
   const presentValue = parsePrice(priceEl.textContent);
   if (!(presentValue > 0)) return failBatch('invalid-price');
+  const effectivePctRatio = clampAlarmTarget(chosenPctRatio);
   // Full snapshot: the 300ms submit revalidates every field below — a basis
   // toggle, route change, or foreign fill mid-wait aborts silently.
   const snapshot = {
     url: location.href,
     basis: isShippingPriceActive(),
     priceText: priceEl.textContent,
-    target: (presentValue * clampAlarmTarget(batchOpts ? batchOpts.targetPct : CONFIG.ALARM_TARGET_PERCENT)).toFixed(2),
-    duration: normalizeAlarmDuration(batchOpts ? batchOpts.durationDays : CONFIG.ALARM_DURATION_DAYS)
+    target: (presentValue * effectivePctRatio).toFixed(2),
+    targetPct: Math.round(effectivePctRatio * 100),
+    duration: normalizeAlarmDuration(batchOpts ? batchOpts.durationDays : CONFIG.ALARM_DURATION_DAYS),
+    pid: resolvedPid
   };
   const targetPrice = snapshot.target;
   const duration = snapshot.duration;
@@ -258,6 +545,18 @@ export function processPriceAlarmModal(targetForm = null, opts = null) {
   modalContainer.dataset.tpAlarmProcessed = 'true';
   modalContainer.dataset.tpAlarmState = 'filled';
   modalContainer.dataset.tpAlarmAttempt = String(++alarmAttemptSeq);
+
+  const recordConfirmed = (snap, livePriceVal) => {
+    const pidToSave = snap.pid || resolveFormProductId(modalContainer);
+    if (!pidToSave) return;
+    const priceCents = priceToCents(livePriceVal ?? parsePrice(snap.target));
+    setAlarmRecord(pidToSave, {
+      targetPriceCents: priceCents,
+      targetPct: snap.targetPct,
+      durationDays: snap.duration
+    });
+    refreshAlarmBellDecor();
+  };
 
   if (batchOpts ? batchOpts.autoSubmit === true : CONFIG.ALARM_AUTO_SUBMIT === true) {
     const reqModal = modalContainer;
@@ -307,13 +606,14 @@ export function processPriceAlarmModal(targetForm = null, opts = null) {
       observer = new MutationObserver(() => {
         if (
           reqModal.dataset.tpAlarmState === 'submitted'
-          && reqModal.querySelector('.success:not(button),.confirmation:not(button),[class*="success" i]:not(button),[class*="confirm" i]:not(button)')
+          && isAlarmSuccessNode(reqModal)
         ) {
           try { observer.disconnect(); } catch {}
           clearTimeout(submitTimer);
           clearTimeout(fallbackTimer);
           reqModal._tpAlarmObserver = null;
           if (reqModal.dataset.tpAlarmAttempt === reqAttempt) reqModal.dataset.tpAlarmState = 'confirmed';
+          recordConfirmed(reqSnap);
           showToast(formatAlarmToast(reqSnap.target, reqSnap.duration));
           delete reqModal._tpCancelBatchAlarm;
           settleBatch({ status: 'confirmed', targetPrice: reqSnap.target });
@@ -371,6 +671,35 @@ export function processPriceAlarmModal(targetForm = null, opts = null) {
       showToast('⚠️ Preisalarm Übermittlungsfehler');
       failBatch('submit-error');
     }
+  } else {
+    // Passive confirmation observer for fill-only mode so manually submitted
+    // alarms are recorded just like auto-submitted ones.
+    const reqModal = modalContainer;
+    const reqSnap = snapshot;
+    const reqAttempt = modalContainer.dataset.tpAlarmAttempt;
+    try {
+      const dialogRoot = reqModal.closest?.('.AbstractDialog, .AbstractDialog_NewInfoMailFormDialog') || document.querySelector('#tmpAbstractDialogContainer') || document.body;
+      const manualObserver = new MutationObserver(() => {
+        if (!reqModal.isConnected || reqModal.dataset.tpAlarmAttempt !== reqAttempt) {
+          try { manualObserver.disconnect(); } catch {}
+          reqModal._tpAlarmObserver = null;
+          return;
+        }
+        if (isAlarmSuccessNode(reqModal)) {
+          try { manualObserver.disconnect(); } catch {}
+          reqModal._tpAlarmObserver = null;
+          reqModal.dataset.tpAlarmState = 'confirmed';
+          const livePriceVal = parsePrice(priceInput.value);
+          const livePct = (livePriceVal > 0 && presentValue > 0)
+            ? Math.round(clampAlarmTarget(livePriceVal / presentValue) * 100)
+            : reqSnap.targetPct;
+          const liveDur = reqModal.querySelector('input[name="im_nimf_du"]')?.value || reqSnap.duration;
+          recordConfirmed({ ...reqSnap, targetPct: livePct, duration: normalizeAlarmDuration(liveDur) }, livePriceVal > 0 ? livePriceVal : undefined);
+        }
+      });
+      manualObserver.observe(dialogRoot, { childList: true, subtree: true });
+      reqModal._tpAlarmObserver = manualObserver;
+    } catch {}
   }
 }
 
@@ -378,6 +707,8 @@ const activeAlarmDismissers = new Set();
 const inFlightAlarmPids = new Set();
 
 export function closeFetchedAlarmDialogs() {
+  closeAlarmPercentPopout();
+  pendingNativeOverride = null;
   for (const dismiss of Array.from(activeAlarmDismissers)) {
     try { dismiss(); } catch {}
   }
@@ -387,7 +718,7 @@ export function closeFetchedAlarmDialogs() {
 // Materializes a fetched NewInfoMailButton response: dialog shell + form body.
 // Returns false without touching the page when the response is unusable, so
 // the caller can fall back to direct navigation.
-export async function openFetchedAlarmDialog(html, batchOpts = null) {
+export async function openFetchedAlarmDialog(html, batchOpts = null, { targetPctOverride = null, pid = null } = {}) {
   if (typeof DOMParser !== 'function') return false;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const tpl = doc.querySelector(SELECTORS.alarm.lazyDialog);
@@ -514,7 +845,10 @@ export async function openFetchedAlarmDialog(html, batchOpts = null) {
   } else {
     showManualFallback();
   }
-  processPriceAlarmModal(formEl);
+  const passOpts = {};
+  if (targetPctOverride != null) passOpts.targetPctOverride = targetPctOverride;
+  if (pid != null) passOpts.pid = pid;
+  processPriceAlarmModal(formEl, Object.keys(passOpts).length ? passOpts : null);
   return true;
 }
 
@@ -546,6 +880,17 @@ export async function openPriceAlarmForProduct(pid, card = null) {
   if (inFlightAlarmPids.has(pidKey)) return;
   inFlightAlarmPids.add(pidKey);
   try {
+    let targetPctOverride = null;
+    if (CONFIG.ALARM_ENABLED !== false && CONFIG.ALARM_ASK_PERCENT === true) {
+      const picked = await openAlarmPercentPopout({
+        autoSubmit: CONFIG.ALARM_AUTO_SUBMIT === true,
+        defaultPct: Math.round(clampAlarmTarget(CONFIG.ALARM_TARGET_PERCENT) * 100),
+        durationDays: CONFIG.ALARM_DURATION_DAYS
+      });
+      if (picked == null) return;
+      targetPctOverride = picked;
+    }
+
     // 1. Check if card or nearby DOM already has a native bell anchor.
     // On Custom Feed imported cards, skip native bell click: snapshot CSRF tokens
     // may be stale and host dialog JS can mutate location.hash / history.
@@ -554,6 +899,7 @@ export async function openPriceAlarmForProduct(pid, card = null) {
       ? card?.querySelector?.('.Plugin_NewInfoMailButton a.f_showNewInfoMailFormDialog, a[href*="NewInfoMail"]')
       : null;
     if (localBell) {
+      if (targetPctOverride != null) setPendingNativeOverride(pidKey, targetPctOverride);
       localBell.click();
       return;
     }
@@ -567,7 +913,7 @@ export async function openPriceAlarmForProduct(pid, card = null) {
         delete mockForm.dataset.tpAlarmProcessed;
         delete mockForm.dataset.tpAlarmState;
       }
-      processPriceAlarmModal(mockForm);
+      processPriceAlarmModal(mockForm, { pid: pidKey, ...(targetPctOverride != null ? { targetPctOverride } : null) });
       return;
     }
 
@@ -576,7 +922,7 @@ export async function openPriceAlarmForProduct(pid, card = null) {
     // wrapper; a synthetic trigger has none, so it always throws on live.
     try {
       const { res, body: html } = await fetchAlarmButtonHtml(pidKey, { label: 'open' });
-      if (res.ok && await openFetchedAlarmDialog(html)) return;
+      if (res.ok && await openFetchedAlarmDialog(html, null, { targetPctOverride, pid: pidKey })) return;
     } catch (err) {
       logActivity('warn', 'price-alarm', 'Failed to open price alarm modal', err?.message || String(err));
     }
@@ -601,5 +947,9 @@ setAlarmConfigListener(() => {
     delete live.dataset.tpAlarmState;
     delete live.dataset.tpAlarmProcessed;
   }
+  refreshAlarmBellDecor();
+});
+
+setAlarmCacheSyncListener(() => {
   refreshAlarmBellDecor();
 });

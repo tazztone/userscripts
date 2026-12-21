@@ -698,4 +698,213 @@ describe('Price alarm fallback URL hardening', () => {
       if (prevDOMParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = prevDOMParser;
     }
   });
+
+  it('exports ALARM_PCT_PRESETS [50,60,70,80,90] and formats alarm record tooltips', async () => {
+    const { ALARM_PCT_PRESETS, formatAlarmRecordTooltip } = await import('../../src/features/price-alarm.js');
+    assert.deepEqual([...ALARM_PCT_PRESETS], [50, 60, 70, 80, 90]);
+    assert.equal(
+      formatAlarmRecordTooltip({ targetPriceCents: 6000, targetPct: 60, durationDays: 730 }),
+      '✓ Alarm gesetzt: CHF 60.00 (60% · 2 Jahre)'
+    );
+    assert.equal(formatAlarmRecordTooltip(null), '');
+  });
+
+  it('pauses in awaiting-percent when ALARM_ASK_PERCENT is true without premature fill or mutating ALARM_TARGET_PERCENT', async () => {
+    const { processPriceAlarmModal, closeAlarmPercentPopout } = await import('../../src/features/price-alarm.js');
+    const prevDoc = globalThis.document;
+    const prevLoc = globalThis.location;
+    const prevAlarm = CONFIG.ALARM_ENABLED;
+    const prevAsk = CONFIG.ALARM_ASK_PERCENT;
+    const prevPct = CONFIG.ALARM_TARGET_PERCENT;
+    const prevAuto = CONFIG.ALARM_AUTO_SUBMIT;
+    const prevShip = CONFIG.USE_SHIPPING_PRICE;
+
+    CONFIG.ALARM_ENABLED = true;
+    CONFIG.ALARM_ASK_PERCENT = true;
+    CONFIG.ALARM_TARGET_PERCENT = 0.60;
+    CONFIG.ALARM_AUTO_SUBMIT = false;
+    CONFIG.USE_SHIPPING_PRICE = false;
+    globalThis.location = { href: 'https://www.toppreise.ch/preisvergleich/x-p555' };
+
+    const makeEl = tag => ({
+      tagName: String(tag || 'DIV').toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      value: '',
+      hidden: false,
+      disabled: false,
+      dataset: {},
+      style: {},
+      children: [],
+      listeners: {},
+      attrs: {},
+      classList: {
+        _set: new Set(),
+        add(c) { String(c).split(/\s+/).filter(Boolean).forEach(x => this._set.add(x)); },
+        remove(c) { this._set.delete(c); },
+        contains(c) { return this._set.has(c); },
+        toggle(c, force) { const next = force ?? !this._set.has(c); if (next) this._set.add(c); else this._set.delete(c); return next; }
+      },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      appendChild(c) { this.children.push(c); return c; },
+      append(...cs) { this.children.push(...cs); },
+      addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); },
+      removeEventListener() {},
+      dispatchEvent() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      focus() {},
+      remove() {}
+    });
+
+    const priceEl = { isConnected: true, textContent: 'CHF 100.00' };
+    const priceInput = { value: '', dispatchEvent() {} };
+    const durationHidden = { value: '', dispatchEvent() {} };
+    const formEl = {
+      isConnected: true,
+      dataset: {},
+      querySelector: sel => {
+        if (sel === '.productPrice .Plugin_Price') return priceEl;
+        if (sel === 'input#f_NewInfoMailForm_priceFrom') return priceInput;
+        if (sel === 'input[name="im_nimf_du"]') return durationHidden;
+        if (sel === 'input[name="im_nimf_pid"]') return { value: '555' };
+        return null;
+      },
+      closest: () => null
+    };
+
+    const appended = [];
+    globalThis.document = {
+      activeElement: null,
+      body: { appendChild: n => appended.push(n) },
+      createElement: makeEl,
+      getElementById: () => null,
+      querySelector: sel => (sel === SELECTORS.alarm.form ? formEl : null),
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {}
+    };
+
+    try {
+      processPriceAlarmModal(formEl);
+      assert.equal(formEl.dataset.tpAlarmState, 'awaiting-percent');
+      assert.equal(priceInput.value, '', 'must not fill before user picks preset');
+      assert.equal(appended.length, 1);
+      assert.equal(appended[0].id, 'tp-alarm-pct-popout');
+
+      // Cancelling cleans up and never fills
+      closeAlarmPercentPopout();
+      await Promise.resolve();
+      assert.equal(formEl.dataset.tpAlarmState, 'cancelled');
+      assert.equal(priceInput.value, '');
+
+      // Passing an explicit one-shot override fills 80% without mutating saved 60%
+      delete formEl.dataset.tpAlarmState;
+      processPriceAlarmModal(formEl, { targetPctOverride: 0.80, pid: '555' });
+      assert.equal(priceInput.value, '80.00');
+      assert.equal(CONFIG.ALARM_TARGET_PERCENT, 0.60);
+    } finally {
+      closeAlarmPercentPopout();
+      CONFIG.ALARM_ENABLED = prevAlarm;
+      CONFIG.ALARM_ASK_PERCENT = prevAsk;
+      CONFIG.ALARM_TARGET_PERCENT = prevPct;
+      CONFIG.ALARM_AUTO_SUBMIT = prevAuto;
+      CONFIG.USE_SHIPPING_PRICE = prevShip;
+      if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+      if (prevLoc === undefined) delete globalThis.location; else globalThis.location = prevLoc;
+    }
+  });
+
+  it('records alarm in cache on manual submit confirmation in fill-only mode', async () => {
+    const { processPriceAlarmModal } = await import('../../src/features/price-alarm.js');
+    const { getAlarmRecord, clearAlarmRecords } = await import('../../src/scanner/cache.js');
+    const prevDoc = globalThis.document;
+    const prevLoc = globalThis.location;
+    const prevWin = globalThis.window;
+    const prevObs = globalThis.MutationObserver;
+    const prevAlarm = CONFIG.ALARM_ENABLED;
+    const prevAuto = CONFIG.ALARM_AUTO_SUBMIT;
+    const prevAsk = CONFIG.ALARM_ASK_PERCENT;
+    const prevPct = CONFIG.ALARM_TARGET_PERCENT;
+    const prevDur = CONFIG.ALARM_DURATION_DAYS;
+    const prevShip = CONFIG.USE_SHIPPING_PRICE;
+
+    const store = new Map();
+    const ls = {
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: k => store.delete(k),
+      key: i => [...store.keys()][i] ?? null,
+      get length() { return store.size; }
+    };
+    globalThis.window = { localStorage: ls };
+    globalThis.location = { href: 'https://www.toppreise.ch/preisvergleich/x-p777' };
+    CONFIG.ALARM_ENABLED = true;
+    CONFIG.ALARM_AUTO_SUBMIT = false;
+    CONFIG.ALARM_ASK_PERCENT = false;
+    CONFIG.ALARM_TARGET_PERCENT = 0.70;
+    CONFIG.ALARM_DURATION_DAYS = '365';
+    CONFIG.USE_SHIPPING_PRICE = false;
+
+    let observerCb = null;
+    let confirmed = false;
+    globalThis.MutationObserver = class {
+      constructor(cb) { observerCb = cb; }
+      observe() {}
+      disconnect() {}
+    };
+
+    const priceEl = { isConnected: true, textContent: 'CHF 200.00' };
+    const priceInput = { value: '', dispatchEvent() {} };
+    const durationHidden = { value: '', dispatchEvent() {} };
+    const formEl = {
+      isConnected: true,
+      dataset: {},
+      closest: () => null,
+      querySelector: sel => {
+        if (sel === '.productPrice .Plugin_Price') return priceEl;
+        if (sel === 'input#f_NewInfoMailForm_priceFrom') return priceInput;
+        if (sel === 'input[name="im_nimf_du"]') return durationHidden;
+        if (sel === 'input[name="im_nimf_pid"]') return { value: '777' };
+        if (sel.includes('.success')) return confirmed ? {} : null;
+        return null;
+      }
+    };
+    globalThis.document = {
+      activeElement: null,
+      body: {},
+      getElementById: () => null,
+      querySelector: sel => (sel === SELECTORS.alarm.form ? formEl : null),
+      querySelectorAll: () => []
+    };
+
+    try {
+      clearAlarmRecords();
+      processPriceAlarmModal(formEl);
+      assert.equal(priceInput.value, '140.00');
+      assert.equal(getAlarmRecord('777'), null, 'not recorded before confirmation');
+      confirmed = true;
+      observerCb();
+      const rec = getAlarmRecord('777');
+      assert.ok(rec, 'recorded after manual confirmation');
+      assert.equal(rec.targetPriceCents, 14000);
+      assert.equal(rec.targetPct, 70);
+      assert.equal(rec.durationDays, 365);
+    } finally {
+      clearAlarmRecords();
+      CONFIG.ALARM_ENABLED = prevAlarm;
+      CONFIG.ALARM_AUTO_SUBMIT = prevAuto;
+      CONFIG.ALARM_ASK_PERCENT = prevAsk;
+      CONFIG.ALARM_TARGET_PERCENT = prevPct;
+      CONFIG.ALARM_DURATION_DAYS = prevDur;
+      CONFIG.USE_SHIPPING_PRICE = prevShip;
+      if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+      if (prevLoc === undefined) delete globalThis.location; else globalThis.location = prevLoc;
+      if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+      if (prevObs === undefined) delete globalThis.MutationObserver; else globalThis.MutationObserver = prevObs;
+    }
+  });
 });
+

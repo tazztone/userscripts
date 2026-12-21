@@ -237,7 +237,7 @@ export function updateBodyClasses() {
 export { syncUiControl };
 
 // Keys that update chrome/css directly and skip a full processListings() re-render.
-const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'HIDE_ADS', 'HIDE_PRICE_BADGES']);
+const FAST_SYNC_KEYS = new Set(['ALARM_ENABLED', 'ALARM_TARGET_PERCENT', 'ALARM_DURATION_DAYS', 'ALARM_AUTO_SUBMIT', 'ALARM_ASK_PERCENT', 'HIDE_ADS', 'HIDE_PRICE_BADGES']);
 const CONFIG_BC_NAME = 'tp_suite_config_v1';
 let configChannel = null;
 
