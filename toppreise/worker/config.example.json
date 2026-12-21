@@ -1,0 +1,43 @@
+{
+  "feed": {
+    "id": "main",
+    "name": "Mein Tiefstpreis-Feed",
+    "ratings": ["2", "4"],
+    "categoryMode": "custom",
+    "includeCatIds": ["c200"],
+    "minPriceChf": 0,
+    "maxPriceChf": 0,
+    "availability": "1",
+    "minYear": 2024,
+    "dealerId": "",
+    "sourceSort": "rd",
+    "pagesPerSource": 2
+  },
+  "filters": {
+    "negativeTerms": [],
+    "minOffers": 0,
+    "shippingBasis": "product"
+  },
+  "scoring": {
+    "horizonDays": 365,
+    "minPoints": 5,
+    "weightRecord": 0.5,
+    "minScorePct": 5,
+    "minSavingsChf": 5,
+    "requireQualified": true
+  },
+  "posting": {
+    "maxPostsPerRun": 5,
+    "cooldownHours": 72,
+    "realertDropPct": 5,
+    "forumMode": "auto",
+    "suppressProductEmbed": false,
+    "recipe": ""
+  },
+  "http": {
+    "feedPacingMs": 500,
+    "chartPacingMs": 700,
+    "timeoutMs": 15000,
+    "maxConsecutiveErrors": 3
+  }
+}

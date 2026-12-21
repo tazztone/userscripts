@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+/**
+ * One-shot Toppreise deal scanner CLI.
+ * Invoked manually or via systemd Type=oneshot timer.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  loadState,
+  saveStateAtomic,
+  dealKey,
+  shouldCheckPriceChart,
+  acquireLock,
+  releaseLock
+} from './lib/state.mjs';
+import {
+  fetchFeedCards,
+  fetchPriceSeries,
+  filterCandidates,
+  evaluateCandidate,
+  defaultSleep
+} from './lib/toppreise.mjs';
+import {
+  formatDealPayload,
+  sendDeal,
+  sendAdminAlert
+} from './lib/discord.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export function loadDotEnv(envPath, targetEnv = process.env) {
+  let raw = '';
+  try { raw = fs.readFileSync(envPath, 'utf-8'); } catch (err) {
+    if (err?.code === 'ENOENT') return;
+    throw err;
+  }
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (targetEnv[key] === undefined) targetEnv[key] = val;
+  }
+}
+
+export function parseArgs(argv) {
+  const opts = {
+    configPath: path.join(__dirname, 'config.json'),
+    statePath: path.join(__dirname, 'data', 'state.json'),
+    envPath: path.join(__dirname, '.env'),
+    dryRun: false,
+    seedOnly: false,
+    limit: null
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--seed-only') opts.seedOnly = true;
+    else if (a === '--config' && argv[i + 1]) opts.configPath = path.resolve(argv[++i]);
+    else if (a === '--state' && argv[i + 1]) opts.statePath = path.resolve(argv[++i]);
+    else if (a === '--env' && argv[i + 1]) opts.envPath = path.resolve(argv[++i]);
+    else if (a === '--limit' && argv[i + 1]) {
+      const n = parseInt(argv[++i], 10);
+      if (Number.isFinite(n) && n > 0) opts.limit = n;
+    }
+  }
+  return opts;
+}
+
+export async function runWorker(opts, deps = {}) {
+  const fetchFn = deps.fetchFn || globalThis.fetch;
+  const sleepFn = deps.sleepFn || defaultSleep;
+  const nowFn = deps.nowFn || Date.now;
+  const log = deps.log || console.log;
+  const env = deps.env || process.env;
+  const startedAt = nowFn();
+
+  const config = JSON.parse(fs.readFileSync(opts.configPath, 'utf-8'));
+  const basis = config.filters?.shippingBasis === 'shipping' ? 'shipping' : 'product';
+  const lockPath = `${opts.statePath}.lock`;
+
+  if (!opts.dryRun && !acquireLock(lockPath)) {
+    throw new Error(`Another worker instance holds lock ${lockPath}`);
+  }
+
+  const summary = {
+    startedAt,
+    finishedAt: startedAt,
+    status: 'ok',
+    mode: opts.seedOnly ? 'seed' : (opts.dryRun ? 'dry-run' : 'live'),
+    seen: 0,
+    filtered: 0,
+    checked: 0,
+    qualified: 0,
+    posted: 0,
+    errors: 0,
+    error: ''
+  };
+
+  const webhookUrl = String(env.DISCORD_WEBHOOK_URL || '').trim();
+  const adminWebhookUrl = String(env.DISCORD_ADMIN_WEBHOOK_URL || '').trim();
+  let state = null;
+
+  try {
+    if (!opts.dryRun && !opts.seedOnly && !webhookUrl) {
+      throw new Error('DISCORD_WEBHOOK_URL is required for live runs (use --dry-run or --seed-only)');
+    }
+
+    state = loadState(opts.statePath);
+    const { cards, session } = await fetchFeedCards(config, { fetchFn, sleepFn });
+    summary.seen = cards.length;
+
+    if (cards.length === 0) {
+      throw new Error('0 cards parsed from Toppreise feed (selector drift or empty/blocked response)');
+    }
+
+    const filtered = filterCandidates(cards, config.filters, config.feed);
+    summary.filtered = filtered.length;
+
+    const posting = config.posting || {};
+    const nowMs = nowFn();
+    const pending = filtered.filter(card => {
+      const entry = state.postedDeals[dealKey(card.pid, basis)];
+      return shouldCheckPriceChart(entry, card.priceCents, nowMs, posting);
+    });
+
+    if (opts.seedOnly) {
+      for (const card of filtered) {
+        const key = dealKey(card.pid, basis);
+        const existing = state.postedDeals[key];
+        state.postedDeals[key] = {
+          pid: card.pid,
+          basis,
+          title: card.title,
+          lastPostedPriceCents: existing?.lastPostedPriceCents ?? card.priceCents,
+          lastPostedAt: existing?.lastPostedAt ?? nowMs,
+          lastSeenAt: nowMs,
+          scorePct: existing?.scorePct ?? 0,
+          seeded: true
+        };
+      }
+      summary.finishedAt = nowFn();
+      state.runs.push(summary);
+      saveStateAtomic(opts.statePath, state, nowMs);
+      log(`[worker:seed] seen=${summary.seen} filtered=${summary.filtered} seeded=${filtered.length} durationMs=${summary.finishedAt - startedAt}`);
+      return { summary, winners: [] };
+    }
+
+    const chartPacingMs = Math.max(0, Number(config.http?.chartPacingMs ?? 700));
+    const maxErrors = Math.max(1, Number(config.http?.maxConsecutiveErrors ?? 3));
+    let consecutiveErrors = 0;
+    const winners = [];
+
+    for (let i = 0; i < pending.length; i++) {
+      const card = pending[i];
+      try {
+        const { series, actualBasis } = await fetchPriceSeries(card.pid, { basis, session, config, fetchFn, sleepFn });
+        consecutiveErrors = 0;
+        summary.checked++;
+        if (actualBasis !== basis || !series) continue;
+        const verdict = evaluateCandidate(card, series, config.scoring, nowMs);
+        if (verdict?.qualified) {
+          winners.push({ card, verdict });
+        }
+      } catch (err) {
+        summary.errors++;
+        consecutiveErrors++;
+        if (err?.wafBlocked) throw err;
+        if (consecutiveErrors >= maxErrors) {
+          throw new Error(`Aborting after ${consecutiveErrors} consecutive pricechart errors: ${err?.message || err}`);
+        }
+      }
+      if (i < pending.length - 1 && chartPacingMs > 0) await sleepFn(chartPacingMs);
+    }
+
+    winners.sort((a, b) => (b.verdict.scorePct - a.verdict.scorePct) || (b.verdict.savingsChf - a.verdict.savingsChf));
+    summary.qualified = winners.length;
+
+    const maxPosts = opts.limit ?? Math.max(1, Number(posting.maxPostsPerRun ?? 5));
+    const toPost = winners.slice(0, maxPosts);
+
+    if (opts.dryRun) {
+      for (const { card, verdict } of toPost) {
+        log(`[dry-run] -${verdict.scorePct}% (CHF ${verdict.savingsChf.toFixed(2)}) CHF ${card.price.toFixed(2)} | ${card.title} | ${card.url}`);
+      }
+      summary.finishedAt = nowFn();
+      log(`[worker:dry-run] seen=${summary.seen} filtered=${summary.filtered} pending=${pending.length} checked=${summary.checked} qualified=${summary.qualified} wouldPost=${toPost.length} errors=${summary.errors} durationMs=${summary.finishedAt - startedAt}`);
+      return { summary, winners: toPost };
+    }
+
+    for (const { card, verdict } of toPost) {
+      const payload = formatDealPayload(card, verdict.stats, posting);
+      await sendDeal(webhookUrl, payload, state, posting, { sleepFn });
+      const key = dealKey(card.pid, basis);
+      const postedAt = nowFn();
+      state.postedDeals[key] = {
+        pid: card.pid,
+        basis,
+        title: card.title,
+        lastPostedPriceCents: card.priceCents,
+        lastPostedAt: postedAt,
+        lastSeenAt: postedAt,
+        scorePct: verdict.scorePct
+      };
+      // Persist immediately after each webhook success so a mid-run failure never double-posts.
+      saveStateAtomic(opts.statePath, state, postedAt);
+      summary.posted++;
+      await sleepFn(400);
+    }
+
+    // Refresh lastSeenAt for already-tracked cards still present in feed.
+    for (const card of filtered) {
+      const key = dealKey(card.pid, basis);
+      if (state.postedDeals[key]) state.postedDeals[key].lastSeenAt = nowFn();
+    }
+
+    summary.finishedAt = nowFn();
+    state.runs.push(summary);
+    saveStateAtomic(opts.statePath, state, nowMs);
+    log(`[worker:live] seen=${summary.seen} filtered=${summary.filtered} checked=${summary.checked} qualified=${summary.qualified} posted=${summary.posted} errors=${summary.errors} durationMs=${summary.finishedAt - startedAt}`);
+    return { summary, winners: toPost };
+  } catch (err) {
+    summary.status = 'error';
+    summary.error = String(err?.message || err);
+    summary.finishedAt = nowFn();
+    if (!opts.dryRun) {
+      try {
+        const target = state || loadState(opts.statePath);
+        target.runs.push(summary);
+        saveStateAtomic(opts.statePath, target, nowFn());
+      } catch {}
+      await sendAdminAlert(adminWebhookUrl, `⚠️ toppreise-worker failed: ${summary.error}`, { fetchFn });
+    }
+    throw err;
+  } finally {
+    if (!opts.dryRun) releaseLock(lockPath);
+  }
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const opts = parseArgs(process.argv.slice(2));
+  loadDotEnv(opts.envPath);
+  runWorker(opts).catch(err => {
+    console.error(`[worker] fatal: ${err?.message || err}`);
+    process.exit(1);
+  });
+}
