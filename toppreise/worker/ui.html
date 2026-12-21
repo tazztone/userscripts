@@ -455,6 +455,10 @@
           <h2>2. Deal Rules (Filters &amp; Scoring)</h2>
           <p class="card-desc">Applies to all fetched products (both Feed Builder and Raw URLs) before verifying price charts.</p>
         </div>
+        <div class="row-inline" style="gap:6px;">
+          <span class="hint">Preset:</span>
+          <div id="deal-presets" class="segmented" role="group" aria-label="Deal strictness presets"></div>
+        </div>
       </div>
       <div style="display:grid;gap:16px;">
         <div>
@@ -678,6 +682,12 @@ const REASON_LABELS = {
   'empty-feed': 'no matching products on Toppreise',
   'error': 'fetch error'
 };
+const DEAL_PRESETS = [
+  { id: 'relaxed', label: 'Relaxed', minScorePct: 15, minSavingsChf: 10, minPriceChf: 15, minOffers: 1, weightRecord: 0.65 },
+  { id: 'balanced', label: 'Balanced', minScorePct: 25, minSavingsChf: 20, minPriceChf: 30, minOffers: 2, weightRecord: 0.75 },
+  { id: 'strict', label: 'Strict', minScorePct: 30, minSavingsChf: 35, minPriceChf: 50, minOffers: 3, weightRecord: 0.75 },
+  { id: 'banger', label: 'Banger Only', minScorePct: 40, minSavingsChf: 75, minPriceChf: 100, minOffers: 3, weightRecord: 0.85 }
+];
 
 let meta = { categories: [], ratings: [], availability: [], sorts: [], layoutTokens: [], defaultRecipe: '' };
 let savedConfig = null;
@@ -758,6 +768,46 @@ function setCatMode(mode) {
 function updateWeightLabel(v) {
   const rec = Math.round(Number(v) * 100);
   $('#weight-label').textContent = 'Score balance: ' + rec + '% Prev Low / ' + (100 - rec) + '% Median';
+}
+
+function renderDealPresets() {
+  const box = $('#deal-presets');
+  box.replaceChildren();
+  for (const p of DEAL_PRESETS) {
+    const rec = Math.round(p.weightRecord * 100);
+    const btn = el('button', {
+      type: 'button',
+      'data-preset': p.id,
+      title: 'Min -' + p.minScorePct + '%, CHF ' + p.minSavingsChf + ' savings, min price CHF ' + p.minPriceChf + ', ' + p.minOffers + '+ offers, ' + rec + '/' + (100 - rec) + ' balance',
+      text: p.label
+    });
+    btn.addEventListener('click', () => {
+      getField('scoring.minScorePct').value = p.minScorePct;
+      getField('scoring.minSavingsChf').value = p.minSavingsChf;
+      getField('feed.minPriceChf').value = p.minPriceChf;
+      getField('filters.minOffers').value = p.minOffers;
+      getField('scoring.weightRecord').value = p.weightRecord;
+      updateWeightLabel(p.weightRecord);
+      onConfigEdited();
+    });
+    box.appendChild(btn);
+  }
+}
+
+function syncPresetHighlight(cfg) {
+  const f = cfg?.feed || {};
+  const fl = cfg?.filters || {};
+  const sc = cfg?.scoring || {};
+  for (const p of DEAL_PRESETS) {
+    const match =
+      Number(sc.minScorePct) === p.minScorePct &&
+      Number(sc.minSavingsChf) === p.minSavingsChf &&
+      Number(f.minPriceChf) === p.minPriceChf &&
+      Number(fl.minOffers) === p.minOffers &&
+      Math.abs(Number(sc.weightRecord) - p.weightRecord) < 0.001;
+    const btn = $('#deal-presets button[data-preset="' + p.id + '"]');
+    if (btn) btn.classList.toggle('active', match);
+  }
 }
 
 function populateSelect(sel, options) {
@@ -887,6 +937,7 @@ function fillForm(cfg) {
 
   $('#cfg-raw').value = JSON.stringify(cfg, null, 2);
   updateDirtyState();
+  syncPresetHighlight(cfg);
   updateSummary(cfg);
   schedulePreview(cfg, true);
 }
@@ -1100,6 +1151,7 @@ function onConfigEdited() {
   const cfg = readFormConfig();
   $('#cfg-raw').value = JSON.stringify(cfg, null, 2);
   updateDirtyState();
+  syncPresetHighlight(cfg);
   updateSummary(cfg);
   schedulePreview(cfg);
 }
@@ -1483,6 +1535,7 @@ $('#btn-close-dry').addEventListener('click', () => {
     meta = metaData;
     populateSelect(getField('feed.availability'), meta.availability);
     populateSelect(getField('feed.sourceSort'), meta.sorts);
+    renderDealPresets();
     renderTokenChips();
     fillForm(cfgData.config);
     renderWarnings(cfgData.warnings);
