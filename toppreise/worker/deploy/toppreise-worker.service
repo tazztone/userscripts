@@ -1,0 +1,20 @@
+[Unit]
+Description=Toppreise.ch Deal Scanner Worker (one-shot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=toppreise
+Group=toppreise
+WorkingDirectory=/opt/toppreise-worker/toppreise/worker
+EnvironmentFile=/opt/toppreise-worker/toppreise/worker/.env
+ExecStart=/usr/bin/node /opt/toppreise-worker/toppreise/worker/cli.mjs
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/toppreise-worker/toppreise/worker/data
+
+[Install]
+WantedBy=multi-user.target
