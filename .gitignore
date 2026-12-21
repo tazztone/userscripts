@@ -50,3 +50,8 @@ toppreise/tools/snapshots/
 toppreise/docs/videos/
 toppreise/site/demo/toppreise.user.js
 public/
+
+# Toppreise worker secrets & local state
+toppreise/worker/.env
+toppreise/worker/config.json
+toppreise/worker/data/
