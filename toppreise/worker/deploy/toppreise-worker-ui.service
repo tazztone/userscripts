@@ -1,0 +1,23 @@
+[Unit]
+Description=Toppreise.ch Deal Scanner Worker Web UI (localhost only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=toppreise
+Group=toppreise
+WorkingDirectory=/opt/toppreise-worker/toppreise/worker
+Environment=WORKER_UI_HOST=127.0.0.1
+Environment=WORKER_UI_PORT=8787
+ExecStart=/usr/bin/node /opt/toppreise-worker/toppreise/worker/ui.mjs
+Restart=on-failure
+RestartSec=5
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/toppreise-worker/toppreise/worker
+
+[Install]
+WantedBy=multi-user.target

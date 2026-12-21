@@ -51,6 +51,7 @@ npm run worker:seed
 - **`http.rejectCacheHours`**: defaults to `24`. Non-qualified `pricechart` results are cached in `state.priceCache` for that TTL while card price and scoring signature (`priceCacheSig`) match; any scoring change invalidates the cache automatically.
 - **Default Discord layout**: when `posting.recipe` is empty and a `/produktsuche` card omits dealer name, the worker uses `DEFAULT_WORKER_LAYOUT` (`# {price} +{offers}`) so offer count stays on the price line instead of creating an orphan `+N` line.
 - **Transient retries**: feed `GET` and `pricechart` `POST` retry once on `429`/`5xx`; `403` and `Kurze Prüfung` never retry.
+- **Empty feed vs selector drift**: a `0`-card page with Toppreise's browsing shell and `data-state-hits="0"` is recorded as a clean `ok` run (`empty-feed`); `0` cards on a non-empty or unexpected page still throws and alerts `DISCORD_ADMIN_WEBHOOK_URL` (with automatic `thread_name` fallback for Forum admin webhooks).
 - **WAF findings**: `GET /produktsuche` must not send `X-Requested-With`; `POST /plugins/product/pricechart` requires session cookies from the feed response + `Referer` + browser `User-Agent` (bare POST returns `403`).
 
 ## 2b. Local Web UI
@@ -60,7 +61,7 @@ npm run worker:ui
 # Open http://127.0.0.1:8787
 ```
 
-Edits/validates `config.json` with plain-English controls (category chips, labeled ratings/availability/sort from `custom-feed.js`, Feed Builder vs Raw URLs toggle, collapsed Advanced section, sticky save bar with Save & Dry-Run prompt), live config summary + clickable fetch URL preview, live sample Discord message preview, run history (`cacheHits` + human-readable rejection reasons), posted/seeded deals, webhook status (booleans only — never exposes `.env` secrets), clears `priceCache`, and triggers read-only dry-runs (last UI dry-run result & expanded log persist in `data/last-dry-run.json`). On Proxmox, forward localhost instead of exposing port `8787`:
+Edits/validates `config.json` with plain-English controls (category chips, labeled ratings/availability/sort from `custom-feed.js`, Feed Builder vs Raw URLs toggle, Deal Rules strictness presets `Relaxed` / `Balanced` / `Strict` / `Banger Only`, collapsed Advanced section, sticky save bar with Save & Dry-Run prompt), live config summary + clickable fetch URL preview, live sample Discord message preview, run history (`cacheHits` + human-readable rejection reasons), posted/seeded deals, webhook status (booleans only — never exposes `.env` secrets), clears `priceCache`, and triggers confirmed **Seed Feed**, **Run Dry-Run** (last result & expanded log persist in `data/last-dry-run.json`), and **Run Live** actions. On Proxmox, forward localhost instead of exposing port `8787`:
 
 ```bash
 ssh -L 8787:127.0.0.1:8787 <user>@192.168.1.111
@@ -88,6 +89,14 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now toppreise-worker.timer
 systemctl list-timers toppreise-worker.timer
 journalctl -u toppreise-worker.service -n 50
+```
+
+Optional always-on localhost Web UI (access via `ssh -L 8787:127.0.0.1:8787 <user>@192.168.1.111`):
+
+```bash
+sudo cp deploy/toppreise-worker-ui.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now toppreise-worker-ui.service
 ```
 
 Timer schedule uses `OnCalendar=*-*-* 00/4:00:00` (every 4 hours with up to 10m random jitter). Edit that line to adjust frequency.
