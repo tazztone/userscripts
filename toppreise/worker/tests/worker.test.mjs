@@ -1,0 +1,296 @@
+import { describe, it, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  loadState,
+  saveStateAtomic,
+  dealKey,
+  shouldCheckPriceChart,
+  acquireLock,
+  releaseLock
+} from '../lib/state.mjs';
+import {
+  extractCardsFromHtml,
+  filterCandidates,
+  evaluateCandidate,
+  pickPriceSeries,
+  updateCookieJar,
+  serializeCookieJar
+} from '../lib/toppreise.mjs';
+import {
+  formatDealPayload,
+  sendDeal,
+  sendAdminAlert
+} from '../lib/discord.mjs';
+import { runWorker, loadDotEnv, parseArgs } from '../cli.mjs';
+
+const DAY = 86400 * 1000;
+const HOUR = 3600 * 1000;
+const FAKE_HOOK = 'https://discord.com/api/webhooks/123456789/abcdef_token';
+
+const tmpDirs = [];
+function makeTmpDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-worker-test-'));
+  tmpDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tmpDirs.length) {
+    const dir = tmpDirs.pop();
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+const SAMPLE_CARD_HTML = `
+<html><body>
+  <div class="Plugin_Product" data-entity-id="853103">
+    <div class="product-image">
+      <img class="Plugin_Image" src="/img/p/853103.jpg" alt="Test SSD" />
+    </div>
+    <div class="productDetails">
+      <a class="bold" href="/preisvergleich/SSD/Crucial-T700-2TB-p853103">Crucial T700 2TB NVMe SSD</a>
+    </div>
+    <div class="Plugin_PriceInformation">
+      <div class="productPrice"><span class="Plugin_Price">CHF 199.90</span></div>
+      <div class="shippingPrice"><span class="Plugin_Price">CHF 206.90</span></div>
+    </div>
+    <div class="Plugin_DealerRelProdPriceInfo">
+      <span class="title">Digitec</span>
+      <a href="/go/123">Offer</a>
+      <div class="productPrice"><span class="Plugin_Price">CHF 199.90</span></div>
+      <div class="shippingPrice"><span class="Plugin_Price">CHF 206.90</span></div>
+    </div>
+    <div class="offers">12 Angebote</div>
+    <span class="badge-dif">-18%</span>
+  </div>
+  <div class="Plugin_Product" data-entity-id="999001">
+    <div class="productDetails">
+      <a class="bold" href="/preisvergleich/Kabel/USB-Kabel-2m-p999001">USB Kabel 2m</a>
+    </div>
+    <div class="Plugin_PriceInformation">
+      <div class="productPrice"><span class="Plugin_Price">CHF 12.00</span></div>
+    </div>
+    <div class="offers">2 Angebote</div>
+  </div>
+</body></html>
+`;
+
+function makeSeries(prices, nowMs = Date.now()) {
+  const start = nowMs - (prices.length - 1) * DAY;
+  return prices.map((p, i) => [start + i * DAY, p]);
+}
+
+describe('state ledger & cooldown gating', () => {
+  it('isolates product and shipping bases in dealKey', () => {
+    assert.equal(dealKey('123', 'product'), '123:product');
+    assert.equal(dealKey('123', 'shipping'), '123:shipping');
+    assert.notEqual(dealKey('123', 'product'), dealKey('123', 'shipping'));
+  });
+
+  it('gates pricechart checks during cooldown unless price drops >= realertDropPct', () => {
+    const now = 1_700_000_000_000;
+    const opts = { cooldownHours: 72, realertDropPct: 5 };
+    const posted = { lastPostedPriceCents: 10000, lastPostedAt: now - 12 * HOUR };
+
+    assert.equal(shouldCheckPriceChart(undefined, 10000, now, opts), true);
+    assert.equal(shouldCheckPriceChart(posted, 10000, now, opts), false);
+    assert.equal(shouldCheckPriceChart(posted, 9600, now, opts), false);
+    assert.equal(shouldCheckPriceChart(posted, 9500, now, opts), true);
+    assert.equal(shouldCheckPriceChart(posted, 9900, now + 73 * HOUR, opts), true);
+    assert.equal(shouldCheckPriceChart(posted, 10000, now + 73 * HOUR, opts), false);
+  });
+
+  it('saves atomically, caps runs at 50, and prunes stale postedDeals', () => {
+    const dir = makeTmpDir();
+    const statePath = path.join(dir, 'state.json');
+    const now = 1_700_000_000_000;
+
+    assert.deepEqual(loadState(statePath).postedDeals, {});
+    const runs = Array.from({ length: 65 }, (_, i) => ({ status: 'ok', i }));
+    saveStateAtomic(statePath, {
+      forumDetected: { k: true },
+      postedDeals: {
+        'fresh:product': { pid: 'fresh', lastSeenAt: now - DAY, lastPostedPriceCents: 5000 },
+        'stale:product': { pid: 'stale', lastSeenAt: now - 150 * DAY, lastPostedPriceCents: 5000 }
+      },
+      runs
+    }, now);
+
+    const loaded = loadState(statePath);
+    assert.equal(loaded.runs.length, 50);
+    assert.equal(loaded.runs[0].i, 15);
+    assert.ok(loaded.postedDeals['fresh:product']);
+    assert.equal(loaded.postedDeals['stale:product'], undefined);
+    assert.equal(loaded.forumDetected.k, true);
+  });
+
+  it('recovers stale PID locks and prevents double locking', () => {
+    const dir = makeTmpDir();
+    const lockPath = path.join(dir, 'worker.lock');
+    assert.equal(acquireLock(lockPath), true);
+    assert.equal(acquireLock(lockPath), false);
+    releaseLock(lockPath);
+
+    fs.writeFileSync(lockPath, '999999\n');
+    assert.equal(acquireLock(lockPath), true);
+    releaseLock(lockPath);
+  });
+});
+
+describe('toppreise extraction, filtering & scoring', () => {
+  it('reuses page/cards.js + product-offers.js via linkedom for both bases', () => {
+    const prod = extractCardsFromHtml(SAMPLE_CARD_HTML, { basis: 'product' });
+    assert.equal(prod.length, 2);
+    assert.equal(prod[0].pid, '853103');
+    assert.equal(prod[0].price, 199.9);
+    assert.equal(prod[0].priceShipping, 206.9);
+    assert.equal(prod[0].offerCount, 12);
+    assert.equal(prod[0].siteDiff, -18);
+    assert.equal(prod[0].dealer, 'Digitec');
+    assert.match(prod[0].url, /Crucial-T700-2TB-p853103$/);
+    assert.match(prod[0].imageUrl, /\/img\/p\/853103\.jpg$/);
+
+    const ship = extractCardsFromHtml(SAMPLE_CARD_HTML, { basis: 'shipping' });
+    assert.equal(ship[0].price, 206.9);
+    assert.equal(ship[0].basis, 'shipping');
+  });
+
+  it('applies negative terms (short word-boundary vs long substring), minOffers, and price bounds', () => {
+    const cards = extractCardsFromHtml(SAMPLE_CARD_HTML, { basis: 'product' });
+    assert.equal(filterCandidates(cards, { minOffers: 5 }).length, 1);
+    assert.equal(filterCandidates(cards, { negativeTerms: ['kabel'] }).length, 1);
+    // Short term "usb" must match word boundary, not inside unrelated tokens.
+    assert.equal(filterCandidates(cards, { negativeTerms: ['usb'] }).length, 1);
+    assert.equal(filterCandidates(cards, { negativeTerms: ['ssd'] }).length, 1);
+    assert.equal(filterCandidates(cards, { negativeTerms: ['cruc'] }).length, 1);
+    assert.equal(filterCandidates(cards, {}, { minPriceChf: 50, maxPriceChf: 250 }).length, 1);
+  });
+
+  it('evaluates verified lows, rejects markups, and gates unqualified fallback histories', () => {
+    const now = Date.now();
+    const card = { pid: '1', price: 80, priceCents: 8000, title: 'Deal' };
+    const goodSeries = makeSeries([120, 120, 115, 110, 110, 105, 100, 100, 100, 80], now);
+    const qualified = evaluateCandidate(card, goodSeries, { minPoints: 5, weightRecord: 0.5, minScorePct: 5, minSavingsChf: 5 }, now);
+    assert.equal(qualified.qualified, true);
+    assert.equal(qualified.reason, 'blend');
+    assert.ok(qualified.scorePct >= 15);
+    assert.ok(qualified.savingsChf > 10);
+
+    const markupCard = { pid: '1', price: 130, priceCents: 13000, title: 'Expensive' };
+    const markup = evaluateCandidate(markupCard, goodSeries, { minPoints: 5 }, now);
+    assert.equal(markup.qualified, false);
+    assert.equal(markup.reason, 'markup');
+
+    const thinSeries = makeSeries([100, 90, 80], now);
+    assert.equal(evaluateCandidate(card, thinSeries, { minPoints: 5, requireQualified: true }, now).qualified, false);
+    assert.equal(evaluateCandidate(card, thinSeries, { minPoints: 5, requireQualified: false, minScorePct: 5, minSavingsChf: 1 }, now).qualified, true);
+  });
+
+  it('picks correct shipping/product series and serializes session cookies', () => {
+    const prodSeries = [[1, 10]];
+    const shipSeries = [[1, 15]];
+    assert.equal(pickPriceSeries([prodSeries, shipSeries], 'product').series, prodSeries);
+    assert.equal(pickPriceSeries([prodSeries, shipSeries], 'shipping').series, shipSeries);
+
+    const jar = new Map();
+    updateCookieJar(jar, { getSetCookie: () => ['PHPSESSID=abc; Path=/; HttpOnly', 'waf=123; Secure'] });
+    assert.equal(serializeCookieJar(jar), 'PHPSESSID=abc; waf=123');
+  });
+});
+
+describe('discord delivery & end-to-end CLI', () => {
+  it('formats payload and retries forum thread mode on 405', async () => {
+    const deal = { pid: '853103', title: 'Crucial T700', url: 'https://www.toppreise.ch/p853103', price: 199.9, dealer: 'Digitec', offerCount: 12, imageUrl: 'https://www.toppreise.ch/img/p/853103.jpg' };
+    const stats = { tiefstpreis: 199.9, previousLow: 230, medianPrice: 250, horizonDays: 365, isNewAllTimeLow: true };
+    const payload = formatDealPayload(deal, stats, {});
+    assert.match(payload.content, /Crucial T700/);
+    assert.match(payload.content, /CHF 199\.90/);
+
+    const origFetch = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      if (calls.length === 1) return new Response('{"code":220001}', { status: 400 });
+      return new Response('{"id":"msg1","channel_id":"th1"}', { status: 200 });
+    };
+    try {
+      const state = { forumDetected: {} };
+      const res = await sendDeal(FAKE_HOOK, payload, state, { forumMode: 'auto' }, { sleepFn: async () => {} });
+      assert.equal(res.ok, true);
+      assert.equal(res.forum, true);
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1].body.thread_name, 'Crucial T700');
+      assert.equal(Object.values(state.forumDetected)[0], true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('skips admin alert when webhook unset and handles env parsing', async () => {
+    assert.equal(await sendAdminAlert('', 'boom'), false);
+    const dir = makeTmpDir();
+    const envPath = path.join(dir, '.env');
+    fs.writeFileSync(envPath, 'FOO="bar"\nEXISTING=override\n');
+    const target = { EXISTING: 'keep' };
+    loadDotEnv(envPath, target);
+    assert.equal(target.FOO, 'bar');
+    assert.equal(target.EXISTING, 'keep');
+    assert.equal(parseArgs(['--dry-run', '--limit', '3']).limit, 3);
+  });
+
+  it('runs --seed-only and --dry-run end-to-end without posting to Discord', async () => {
+    const dir = makeTmpDir();
+    const cfgPath = path.join(dir, 'config.json');
+    const statePath = path.join(dir, 'state.json');
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      feed: { id: 't', ratings: ['4'], categoryMode: 'custom', includeCatIds: ['c200'], pagesPerSource: 1 },
+      filters: { negativeTerms: [], minOffers: 5, shippingBasis: 'product' },
+      scoring: { horizonDays: 365, minPoints: 5, weightRecord: 0.5, minScorePct: 5, minSavingsChf: 5, requireQualified: true },
+      posting: { maxPostsPerRun: 5, cooldownHours: 72, realertDropPct: 5 },
+      http: { feedPacingMs: 0, chartPacingMs: 0, timeoutMs: 5000 }
+    }));
+
+    const now = Date.now();
+    const series = makeSeries([280, 270, 260, 250, 250, 240, 230, 225, 220, 199.9], now);
+    const fetchCalls = [];
+    const fetchFn = async url => {
+      fetchCalls.push(String(url));
+      if (String(url).includes('/produktsuche')) {
+        return new Response(SAMPLE_CARD_HTML, { status: 200, headers: { 'set-cookie': 's=1; Path=/' } });
+      }
+      if (String(url).includes('/pricechart')) {
+        return new Response(JSON.stringify([series, []]), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const seed = await runWorker(
+      { configPath: cfgPath, statePath, dryRun: false, seedOnly: true, limit: null },
+      { fetchFn, sleepFn: async () => {}, nowFn: () => now, log: () => {}, env: {} }
+    );
+    assert.equal(seed.summary.filtered, 1);
+    assert.equal(seed.summary.posted, 0);
+    assert.equal(fetchCalls.filter(u => u.includes('/pricechart')).length, 0);
+
+    // Immediate dry-run after seed must skip pricechart due to cooldown gate.
+    const dryAfterSeed = await runWorker(
+      { configPath: cfgPath, statePath, dryRun: true, seedOnly: false, limit: null },
+      { fetchFn, sleepFn: async () => {}, nowFn: () => now + HOUR, log: () => {}, env: {} }
+    );
+    assert.equal(dryAfterSeed.summary.checked, 0);
+    assert.equal(fetchCalls.filter(u => u.includes('/pricechart')).length, 0);
+
+    // Dry-run against fresh state checks pricechart and qualifies the deal without writing state.
+    const freshState = path.join(dir, 'fresh.json');
+    const dryFresh = await runWorker(
+      { configPath: cfgPath, statePath: freshState, dryRun: true, seedOnly: false, limit: null },
+      { fetchFn, sleepFn: async () => {}, nowFn: () => now, log: () => {}, env: {} }
+    );
+    assert.equal(dryFresh.summary.checked, 1);
+    assert.equal(dryFresh.summary.qualified, 1);
+    assert.equal(fs.existsSync(freshState), false);
+  });
+});
