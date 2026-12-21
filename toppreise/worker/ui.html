@@ -361,15 +361,15 @@
   <section id="dry-results" class="card hidden">
     <div class="card-head">
       <div>
-        <h2>Dry-Run Result</h2>
+        <h2 id="dry-heading">Dry-Run Result</h2>
         <p id="dry-summary" class="card-desc"></p>
       </div>
       <button id="btn-close-dry" class="ghost sm">Dismiss</button>
     </div>
     <div id="dry-reasons" class="chip-group" style="margin-bottom:12px;"></div>
     <div id="dry-tables"></div>
-    <details style="margin-top:12px;">
-      <summary>Raw dry-run log</summary>
+    <details id="dry-log-details" open style="margin-top:12px;">
+      <summary>Dry-run log</summary>
       <pre id="dry-logs"></pre>
     </details>
   </section>
@@ -1161,6 +1161,8 @@ async function loadStatus() {
     })
   );
 
+  if (data.lastDryRun) renderDryRunResult(data.lastDryRun);
+
   const runsPanel = $('#runs-panel');
   if (!data.runs.length) {
     runsPanel.replaceChildren(el('div', { className: 'empty', text: 'No runs recorded yet. Live and seed runs appear here.' }));
@@ -1227,32 +1229,51 @@ async function saveConfig() {
   }
 }
 
+function renderDryRunResult(res) {
+  const s = res.summary || {};
+  $('#dry-results').classList.remove('hidden');
+  $('#dry-heading').textContent = res.finishedAt
+    ? 'Last Dry-Run (' + fmtTime(res.finishedAt) + ')'
+    : 'Dry-Run Result';
+  if (res.ok === false || res.error) {
+    $('#dry-summary').textContent = 'Error: ' + (res.error || 'Dry-run failed');
+    $('#dry-reasons').replaceChildren();
+    $('#dry-tables').replaceChildren();
+    $('#dry-logs').textContent = (res.logs || []).join('\n') || 'No log output.';
+    $('#dry-log-details').open = true;
+    return;
+  }
+  $('#dry-summary').textContent =
+    'Scanned ' + (s.seen ?? 0) + ' items → ' + (s.filtered ?? 0) + ' matched filters → ' +
+    (s.checked ?? 0) + ' charts checked (' + (s.cacheHits ?? 0) + ' cached skips) → ' +
+    (s.qualified ?? 0) + ' qualified, ' + (s.errors ?? 0) + ' errors.';
+  renderReasonChips($('#dry-reasons'), s.reasons);
+  $('#dry-tables').replaceChildren(
+    renderDealTable('Would Post to Discord', 'Top deals that would be posted on a live run.', res.winners || [], false),
+    renderDealTable('Near Misses', 'Close to qualifying — lower Min Discount % or adjust Min Savings CHF to include these.', res.nearMisses || [], true)
+  );
+  $('#dry-logs').textContent = (res.logs || []).join('\n') || 'No log output.';
+  $('#dry-log-details').open = true;
+}
+
 async function executeDryRun() {
   $('#dirty-dry-prompt').classList.add('hidden');
   const btn = $('#btn-dry-run');
   btn.disabled = true;
   btn.textContent = 'Running...';
+  $('#dry-results').classList.remove('hidden');
+  $('#dry-heading').textContent = 'Dry-Run Running...';
+  $('#dry-summary').textContent = 'Checking Toppreise feed & price charts (usually 30–60s)...';
+  $('#dry-reasons').replaceChildren();
+  $('#dry-tables').replaceChildren();
+  $('#dry-logs').textContent = 'Waiting for run output...';
+  $('#dry-log-details').open = true;
+  $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   try {
     const res = await api('/api/dry-run', 'POST', {});
-    const s = res.summary || {};
-    $('#dry-results').classList.remove('hidden');
-    $('#dry-summary').textContent =
-      'Scanned ' + (s.seen ?? 0) + ' items → ' + (s.filtered ?? 0) + ' matched filters → ' +
-      (s.checked ?? 0) + ' charts checked (' + (s.cacheHits ?? 0) + ' cached skips) → ' +
-      (s.qualified ?? 0) + ' qualified, ' + (s.errors ?? 0) + ' errors.';
-    renderReasonChips($('#dry-reasons'), s.reasons);
-    $('#dry-tables').replaceChildren(
-      renderDealTable('Would Post to Discord', 'Top deals that would be posted on a live run.', res.winners || [], false),
-      renderDealTable('Near Misses', 'Close to qualifying — lower Min Discount % or adjust Min Savings CHF to include these.', res.nearMisses || [], true)
-    );
-    $('#dry-logs').textContent = (res.logs || []).join('\n');
-    $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    renderDryRunResult(res);
   } catch (err) {
-    $('#dry-results').classList.remove('hidden');
-    $('#dry-summary').textContent = 'Error: ' + err.message;
-    $('#dry-reasons').replaceChildren();
-    $('#dry-tables').replaceChildren();
-    $('#dry-logs').textContent = '';
+    renderDryRunResult({ ok: false, finishedAt: Date.now(), error: err.message, logs: [] });
   } finally {
     btn.disabled = false;
     btn.textContent = 'Run Dry-Run';

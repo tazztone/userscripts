@@ -60,7 +60,7 @@ npm run worker:ui
 # Open http://127.0.0.1:8787
 ```
 
-Edits/validates `config.json` with plain-English controls (category chips, labeled ratings/availability/sort from `custom-feed.js`, Feed Builder vs Raw URLs toggle, collapsed Advanced section, sticky save bar with Save & Dry-Run prompt), live config summary + clickable fetch URL preview, live sample Discord message preview, run history (`cacheHits` + human-readable rejection reasons), posted/seeded deals, webhook status (booleans only — never exposes `.env` secrets), clears `priceCache`, and triggers read-only dry-runs. On Proxmox, forward localhost instead of exposing port `8787`:
+Edits/validates `config.json` with plain-English controls (category chips, labeled ratings/availability/sort from `custom-feed.js`, Feed Builder vs Raw URLs toggle, collapsed Advanced section, sticky save bar with Save & Dry-Run prompt), live config summary + clickable fetch URL preview, live sample Discord message preview, run history (`cacheHits` + human-readable rejection reasons), posted/seeded deals, webhook status (booleans only — never exposes `.env` secrets), clears `priceCache`, and triggers read-only dry-runs (last UI dry-run result & expanded log persist in `data/last-dry-run.json`). On Proxmox, forward localhost instead of exposing port `8787`:
 
 ```bash
 ssh -L 8787:127.0.0.1:8787 <user>@192.168.1.111

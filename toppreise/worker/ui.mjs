@@ -92,6 +92,26 @@ function saveConfigAtomic(configPath, config) {
   }
 }
 
+function loadLastDryRun(filePath) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastDryRunAtomic(filePath, payload) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2) + '\n', 'utf-8');
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    try { fs.unlinkSync(tmpPath); } catch {}
+  }
+}
+
 function hasSearchQueryParam(urlStr) {
   try {
     return new URL(urlStr).searchParams.has('q');
@@ -388,6 +408,7 @@ export function createUiServer(opts = {}, deps = {}) {
   const configPath = opts.configPath || path.join(__dirname, 'config.json');
   const statePath = opts.statePath || path.join(__dirname, 'data', 'state.json');
   const envPath = opts.envPath || path.join(__dirname, '.env');
+  const lastDryRunPath = path.join(path.dirname(statePath), 'last-dry-run.json');
   const runWorkerFn = deps.runWorkerFn || runWorker;
   let activeRun = null;
 
@@ -425,7 +446,8 @@ export function createUiServer(opts = {}, deps = {}) {
             runCount: (state.runs || []).length
           },
           runs,
-          postedDeals
+          postedDeals,
+          lastDryRun: loadLastDryRun(lastDryRunPath)
         });
         return;
       }
@@ -503,13 +525,28 @@ export function createUiServer(opts = {}, deps = {}) {
             { configPath, statePath, envPath, dryRun: true, seedOnly: false, limit: null },
             { log: line => logs.push(String(line)) }
           );
-          sendJson(res, 200, {
+          const payload = {
             ok: true,
+            finishedAt: Date.now(),
             summary: result?.summary || {},
             winners: (result?.winners || []).map(serializeDealResult),
             nearMisses: (result?.nearMisses || []).map(serializeDealResult),
             logs
-          });
+          };
+          saveLastDryRunAtomic(lastDryRunPath, payload);
+          sendJson(res, 200, payload);
+        } catch (err) {
+          const failure = {
+            ok: false,
+            finishedAt: Date.now(),
+            error: String(err?.message || err),
+            summary: { status: 'error' },
+            winners: [],
+            nearMisses: [],
+            logs
+          };
+          saveLastDryRunAtomic(lastDryRunPath, failure);
+          throw err;
         } finally {
           activeRun = null;
         }

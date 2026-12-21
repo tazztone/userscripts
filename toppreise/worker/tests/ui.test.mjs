@@ -181,6 +181,12 @@ describe('worker localhost Web UI', () => {
     assert.equal(body.winners[0].title, 'SSD');
     assert.equal(body.nearMisses[0].reason, 'min-score');
     assert.deepEqual(body.logs, ['[worker:dry-run] mock']);
+
+    const statusAfter = await (await fetch(`${base}/api/status`)).json();
+    assert.ok(statusAfter.lastDryRun);
+    assert.equal(statusAfter.lastDryRun.winners[0].title, 'SSD');
+    assert.deepEqual(statusAfter.lastDryRun.logs, ['[worker:dry-run] mock']);
+    assert.ok(statusAfter.lastDryRun.finishedAt > 0);
   });
 
   it('serves /api/meta constants and /api/preview URLs + Discord sample safely', async () => {
