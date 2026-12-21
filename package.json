@@ -28,6 +28,7 @@
     "worker:dry": "npm --prefix toppreise/worker run dry-run",
     "worker:seed": "npm --prefix toppreise/worker run seed",
     "worker:run": "npm --prefix toppreise/worker run run",
+    "worker:ui": "npm --prefix toppreise/worker run ui",
     "worker:test": "npm --prefix toppreise/worker test"
   }
 }

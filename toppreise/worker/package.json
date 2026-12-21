@@ -15,6 +15,7 @@
     "run": "node cli.mjs",
     "dry-run": "node cli.mjs --dry-run",
     "seed": "node cli.mjs --seed-only",
+    "ui": "node ui.mjs",
     "test": "node --test tests/*.test.mjs"
   }
 }

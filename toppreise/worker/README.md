@@ -17,6 +17,7 @@ npm run worker:probe   # reachability & runtime check
 npm run worker:dry     # preview top verified deals (no posts, no state write)
 npm run worker:seed    # silence current deals into data/state.json (0 posts)
 npm run worker:run     # live run (posts up to maxPostsPerRun)
+npm run worker:ui      # localhost Web UI at http://127.0.0.1:8787
 npm run worker:test    # unit tests
 ```
 
@@ -47,7 +48,23 @@ npm run worker:seed
 - **`filters.shippingBasis`**: `"product"` or `"shipping"`. Ledger keys include the basis (`<pid>:<basis>`) so price comparisons never mix bases.
 - **`scoring.weightRecord`**: defaults to `0.75` (75% previous low / record margin, 25% rolling median), matching the userscript default.
 - **`posting.cooldownHours` / `realertDropPct`**: `pricechart` is skipped for already-posted deals during cooldown unless the card price drops by at least `realertDropPct`.
+- **`http.rejectCacheHours`**: defaults to `24`. Non-qualified `pricechart` results are cached in `state.priceCache` for that TTL while card price and scoring signature (`priceCacheSig`) match; any scoring change invalidates the cache automatically.
+- **Default Discord layout**: when `posting.recipe` is empty and a `/produktsuche` card omits dealer name, the worker uses `DEFAULT_WORKER_LAYOUT` (`# {price} +{offers}`) so offer count stays on the price line instead of creating an orphan `+N` line.
+- **Transient retries**: feed `GET` and `pricechart` `POST` retry once on `429`/`5xx`; `403` and `Kurze Prüfung` never retry.
 - **WAF findings**: `GET /produktsuche` must not send `X-Requested-With`; `POST /plugins/product/pricechart` requires session cookies from the feed response + `Referer` + browser `User-Agent` (bare POST returns `403`).
+
+## 2b. Local Web UI
+
+```bash
+npm run worker:ui
+# Open http://127.0.0.1:8787
+```
+
+Edits/validates `config.json` (form + raw JSON toggle), displays run history (`cacheHits` + rejection `reasons`), posted/seeded deals, webhook status (booleans only — never exposes `.env` secrets), clears `priceCache`, and triggers read-only dry-runs with winners & near-misses tables. On Proxmox, forward localhost instead of exposing port `8787`:
+
+```bash
+ssh -L 8787:127.0.0.1:8787 <user>@192.168.1.111
+```
 
 ## 3. Automated tests
 
