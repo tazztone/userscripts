@@ -1,0 +1,1351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toppreise Worker UI</title>
+<style>
+  :root {
+    --bg: #0e1015;
+    --surface: #151922;
+    --surface-2: #1c2230;
+    --input: #0f131b;
+    --line: #283042;
+    --line-strong: #39445c;
+    --fg: #edf0f6;
+    --muted: #9aa5b8;
+    --placeholder: #576277;
+    --accent: #5b8cff;
+    --accent-hover: #729cff;
+    --ok: #30d17c;
+    --ok-bg: rgba(48, 209, 124, 0.11);
+    --ok-line: rgba(48, 209, 124, 0.32);
+    --warn: #f6b73c;
+    --warn-bg: rgba(246, 183, 60, 0.11);
+    --warn-line: rgba(246, 183, 60, 0.35);
+    --bad: #ff6b6b;
+    --bad-bg: rgba(255, 107, 107, 0.12);
+    --bad-line: rgba(255, 107, 107, 0.35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  main {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 20px 20px 88px;
+    display: grid;
+    gap: 16px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .title-block h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .subtitle { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  h2 { font-size: 15px; margin: 0; letter-spacing: -0.01em; }
+  h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .pills, .actions, .row-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pill {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    cursor: default;
+  }
+  .pill.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-line); }
+  .pill.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+  .pill.bad { color: var(--bad); background: var(--bad-bg); border-color: var(--bad-line); }
+  .pill.info { color: #9fc0ff; background: rgba(91, 140, 255, 0.12); border-color: rgba(91, 140, 255, 0.35); }
+  button {
+    font: inherit;
+    font-size: 13px;
+    padding: 7px 13px;
+    border-radius: 8px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
+    color: var(--fg);
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover:not(:disabled) { background: #252d3e; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  button.ghost { background: transparent; border-color: var(--line); color: var(--muted); }
+  button.sm { font-size: 12px; padding: 4px 10px; border-radius: 6px; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .card-desc { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+  .summary-card {
+    border-color: rgba(91, 140, 255, 0.32);
+    background: linear-gradient(180deg, rgba(91, 140, 255, 0.08), var(--surface) 70%);
+  }
+  .summary-text { font-size: 14px; line-height: 1.55; margin: 0; }
+  .summary-text strong { color: #fff; font-weight: 600; }
+  .banner {
+    padding: 10px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .banner:last-child { margin-bottom: 0; }
+  .banner.warn { background: var(--warn-bg); border: 1px solid var(--warn-line); color: #ffe09a; }
+  .banner.err { background: var(--bad-bg); border: 1px solid var(--bad-line); color: #ffc0c0; }
+  .banner.ok { background: var(--ok-bg); border: 1px solid var(--ok-line); color: #a7f3cb; }
+  .segmented {
+    display: inline-flex;
+    background: var(--input);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .segmented button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 12px;
+    font-size: 12.5px;
+    border-radius: 6px;
+  }
+  .segmented button.active {
+    background: var(--surface-2);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 720px) { .grid-3 { grid-template-columns: 1fr; } }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field-label { font-size: 12.5px; font-weight: 600; color: var(--fg); }
+  .hint { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--fg);
+    cursor: pointer;
+    padding-top: 4px;
+  }
+  .check-row input { margin-top: 3px; }
+  input[type="text"], input[type="number"], input:not([type]), select, textarea {
+    font: inherit;
+    font-size: 13px;
+    color: var(--fg);
+    background: var(--input);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 7px 9px;
+    width: 100%;
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(91, 140, 255, 0.2);
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--placeholder);
+    opacity: 1;
+    font-style: italic;
+  }
+  textarea { min-height: 76px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12.5px; resize: vertical; }
+  .span-2 { grid-column: span 2; }
+  @media (max-width: 720px) { .span-2 { grid-column: span 1; } }
+  .chip-group { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: var(--input);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  .chip-check input { width: auto; margin: 0; accent-color: var(--accent); }
+  .chip-check.selected {
+    color: #fff;
+    background: rgba(91, 140, 255, 0.16);
+    border-color: rgba(91, 140, 255, 0.5);
+  }
+  .cat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 8px;
+    background: #0c0f15;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .slider-wrap { display: flex; flex-direction: column; gap: 4px; }
+  .slider-ends { display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--muted); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  details { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: #11151d; }
+  details > summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  details > summary::after { content: "+"; color: var(--muted); font-weight: 400; font-size: 16px; }
+  details[open] > summary::after { content: "−"; }
+  details[open] > summary { margin-bottom: 12px; }
+  .url-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .url-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 5px 8px;
+    background: var(--input);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .url-list a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .discord-preview {
+    background: #2b2d31;
+    border: 1px solid #3f4249;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .discord-thread {
+    font-weight: 700;
+    color: #fff;
+    font-size: 14px;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #3f4249;
+  }
+  .discord-meta { font-size: 11px; color: #b5bac1; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .discord-app-tag { background: #5865f2; color: #fff; font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: 3px; }
+  .discord-line { margin: 2px 0; word-break: break-word; }
+  .discord-h1 { font-size: 17px; font-weight: 700; color: #fff; }
+  .discord-h2 { font-size: 15px; font-weight: 700; color: #fff; }
+  .discord-sm { font-size: 11.5px; color: #b5bac1; }
+  .discord-url { color: #00a8fc; }
+  .token-btn {
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-size: 11.5px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--input);
+    border: 1px solid var(--line);
+    color: #9fc0ff;
+  }
+  .tabs { display: flex; gap: 8px; }
+  .tab.active { border-color: var(--accent); color: #fff; background: rgba(91, 140, 255, 0.14); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  a { color: #8ab4ff; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  pre {
+    background: var(--input);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 10px;
+    overflow: auto;
+    max-height: 220px;
+    font-size: 12px;
+    margin: 10px 0 0;
+  }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, SFMono-Regular, monospace; }
+  .hidden { display: none !important; }
+  .table-wrap { overflow-x: auto; }
+  .empty { padding: 14px; text-align: center; color: var(--muted); font-size: 13px; border: 1px dashed var(--line); border-radius: 8px; }
+  .save-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 16px;
+    border-radius: 12px;
+    background: rgba(21, 25, 34, 0.96);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--line);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .save-bar.dirty {
+    position: sticky;
+    bottom: 12px;
+    z-index: 20;
+    border-color: var(--warn-line);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="title-block">
+      <h1>Toppreise Worker UI</h1>
+      <p class="subtitle">Configure which Toppreise deals get verified and posted to Discord. Changes only take effect after saving.</p>
+      <div class="pills" id="status-pills"></div>
+    </div>
+    <div class="actions">
+      <button id="btn-refresh" class="ghost" title="Reload status and saved config from disk">Refresh</button>
+      <button id="btn-clear-cache" title="Clear cached non-qualifying checks so they are re-evaluated on next run">Clear Cache</button>
+      <button id="btn-dry-run" class="primary" title="Test the saved config live against Toppreise without posting to Discord">Run Dry-Run</button>
+    </div>
+  </header>
+
+  <div id="dirty-dry-prompt" class="banner warn hidden">
+    <span>You have unsaved changes — dry-run only tests the saved config.</span>
+    <div class="row-inline">
+      <button id="btn-save-and-dry" class="primary sm">Save &amp; Run Dry-Run</button>
+      <button id="btn-dry-saved" class="sm">Run Saved Config</button>
+      <button id="btn-dry-cancel" class="ghost sm">Cancel</button>
+    </div>
+  </div>
+
+  <div id="global-msg"></div>
+
+  <section class="card summary-card">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2>What this config will do</h2>
+      <span id="est-badge" class="pill info"></span>
+    </div>
+    <p id="summary-text" class="summary-text">Loading configuration...</p>
+    <div id="cfg-warnings" style="margin-top:10px;"></div>
+    <details id="url-preview-details" style="margin-top:12px;">
+      <summary id="url-preview-summary">Preview fetch URLs</summary>
+      <ul id="url-preview-list" class="url-list"></ul>
+    </details>
+  </section>
+
+  <section id="dry-results" class="card hidden">
+    <div class="card-head">
+      <div>
+        <h2>Dry-Run Result</h2>
+        <p id="dry-summary" class="card-desc"></p>
+      </div>
+      <button id="btn-close-dry" class="ghost sm">Dismiss</button>
+    </div>
+    <div id="dry-reasons" class="chip-group" style="margin-bottom:12px;"></div>
+    <div id="dry-tables"></div>
+    <details style="margin-top:12px;">
+      <summary>Raw dry-run log</summary>
+      <pre id="dry-logs"></pre>
+    </details>
+  </section>
+
+  <form id="cfg-form" style="display:grid;gap:16px;">
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>1. What to Scan</h2>
+          <p class="card-desc">Choose which Toppreise listings the worker fetches on each run.</p>
+        </div>
+        <div class="segmented" role="tablist" aria-label="Feed mode">
+          <button type="button" id="mode-builder" class="active">Feed Builder</button>
+          <button type="button" id="mode-urls">Raw Toppreise URLs</button>
+        </div>
+      </div>
+
+      <div id="panel-builder" style="display:grid;gap:14px;">
+        <div class="field">
+          <span class="field-label">Price rating badges to scan</span>
+          <div id="rating-chips" class="chip-group"></div>
+          <span class="hint">Matches Toppreise's own price rating filters. More badges = more items checked per run.</span>
+        </div>
+
+        <div class="field">
+          <div class="row-inline" style="justify-content:space-between;">
+            <span class="field-label">Categories</span>
+            <div class="segmented">
+              <button type="button" id="cat-all">All categories</button>
+              <button type="button" id="cat-custom" class="active">Selected categories</button>
+            </div>
+          </div>
+          <div id="cat-picker" style="display:grid;gap:8px;margin-top:4px;">
+            <input id="cat-search" type="text" placeholder="Filter categories (e.g. Computer, TV, Smartphones)...">
+            <div id="cat-grid" class="cat-grid"></div>
+            <label class="field">
+              <span class="hint">Optional extra subcategory IDs (comma-separated, e.g. <code>c255, c402</code>)</span>
+              <input id="cat-extra" type="text" placeholder="Leave empty if only using checkboxes above">
+            </label>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span class="field-label">Availability</span>
+            <select name="feed.availability"></select>
+            <span class="hint">Filters out out-of-stock or long-wait listings.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Sort order</span>
+            <select name="feed.sourceSort"></select>
+            <span class="hint">Which items appear first on page 1–N.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Pages per badge</span>
+            <input name="feed.pagesPerSource" type="number" min="1" max="20">
+            <span class="hint">~24 products per page. Higher = slower runs.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Min release year</span>
+            <input name="feed.minYear" type="number" min="0" max="2100">
+            <span class="hint">Skips older products. Set 0 for any year.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Min price (CHF)</span>
+            <input name="feed.minPriceChf" type="number" min="0" step="1">
+            <span class="hint">0 = no lower limit.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Max price (CHF)</span>
+            <input name="feed.maxPriceChf" type="number" min="0" step="1">
+            <span class="hint">0 = no upper limit.</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="panel-urls" class="hidden" style="display:grid;gap:8px;">
+        <label class="field">
+          <span class="field-label">Toppreise search URLs (one per line)</span>
+          <textarea name="feed.urls" rows="4" placeholder="Paste full https://www.toppreise.ch/produktsuche?... URLs here (one per line)"></textarea>
+          <span class="hint">Overrides the Feed Builder above. Avoid URLs containing <code>q=</code> — Toppreise blocks direct keyword searches with a "Kurze Prüfung" challenge page.</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>2. Deal Rules (Filters &amp; Scoring)</h2>
+          <p class="card-desc">Every scanned product is verified against its Toppreise price chart before qualifying.</p>
+        </div>
+      </div>
+      <div class="grid">
+        <label class="field">
+          <span class="field-label">Minimum discount score (%)</span>
+          <input name="scoring.minScorePct" type="number" min="0" max="100" step="0.5">
+          <span class="hint">Required weighted drop below previous low &amp; median.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Minimum savings (CHF)</span>
+          <input name="scoring.minSavingsChf" type="number" min="0" step="0.5">
+          <span class="hint">Raise to stop cheap cables/adapters from crowding out big CHF drops.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Minimum offers</span>
+          <input name="filters.minOffers" type="number" min="0">
+          <span class="hint">0 = any. 2+ skips single-shop pricing errors.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Price basis</span>
+          <select name="filters.shippingBasis">
+            <option value="product">Product price only</option>
+            <option value="shipping">Total incl. shipping</option>
+          </select>
+          <span class="hint">Ledger tracks each basis separately.</span>
+        </label>
+        <div class="field span-2">
+          <span class="field-label" id="weight-label">Score balance: 75% Prev Low / 25% Median</span>
+          <div class="slider-wrap">
+            <input name="scoring.weightRecord" type="range" min="0" max="1" step="0.05">
+            <div class="slider-ends">
+              <span>0% — Typical median</span>
+              <span>100% — Previous low</span>
+            </div>
+          </div>
+        </div>
+        <label class="field span-2">
+          <span class="field-label">Exclude words (comma-separated)</span>
+          <input name="filters.negativeTerms" type="text" placeholder="e.g. kabel, folie, ersatzteil, toner">
+          <span class="hint">Skips matching product titles or URLs. Short terms (≤3 chars) match whole words only.</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>3. Discord Posting</h2>
+          <p class="card-desc">Control posting rate limits, deduplication cooldown, and message layout.</p>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="grid">
+          <label class="field">
+            <span class="field-label">Max posts per run</span>
+            <input name="posting.maxPostsPerRun" type="number" min="1" max="50">
+            <span class="hint">Highest-scoring deals posted per scan.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Cooldown (hours)</span>
+            <input name="posting.cooldownHours" type="number" min="0">
+            <span class="hint">Skip re-checking a posted deal during this window.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Re-alert drop (%)</span>
+            <input name="posting.realertDropPct" type="number" min="0" max="100" step="0.5">
+            <span class="hint">Override cooldown if price drops this much further.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Channel type</span>
+            <select name="posting.forumMode">
+              <option value="auto">Auto-detect</option>
+              <option value="on">Forum channel (threads)</option>
+              <option value="off">Normal text channel</option>
+            </select>
+            <span class="hint">Auto-detect caches the result in state.json.</span>
+          </label>
+        </div>
+        <div class="field">
+          <span class="field-label">Sample Discord preview</span>
+          <div class="discord-preview" id="discord-preview"></div>
+          <span class="hint">Live preview using sample product data (CHF 199.90 vs prev low CHF 289.00 &amp; median CHF 319.00).</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <details id="advanced-details">
+        <summary>Advanced Settings (History, Timing, Templates &amp; Raw JSON)</summary>
+        <div style="display:grid;gap:14px;">
+          <div class="grid">
+            <label class="field">
+              <span class="field-label">Feed name</span>
+              <input name="feed.name" type="text">
+              <span class="hint">Display label saved in config.json.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">History horizon (days)</span>
+              <input name="scoring.horizonDays" type="number" min="1" max="3650">
+              <span class="hint">Window used for median &amp; low calculations.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Min history points</span>
+              <input name="scoring.minPoints" type="number" min="2" max="100">
+              <span class="hint">Prevents false alarms on brand-new listings.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Reject cache TTL (hours)</span>
+              <input name="http.rejectCacheHours" type="number" min="0" max="720">
+              <span class="hint">Skips re-fetching unchanged rejected products. 0 disables cache.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Feed pacing (ms)</span>
+              <input name="http.feedPacingMs" type="number" min="0">
+              <span class="hint">Pause between /produktsuche pages.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Chart pacing (ms)</span>
+              <input name="http.chartPacingMs" type="number" min="0">
+              <span class="hint">Pause between pricechart requests (avoid 429/403).</span>
+            </label>
+            <label class="field">
+              <span class="field-label">HTTP timeout (ms)</span>
+              <input name="http.timeoutMs" type="number" min="1000">
+              <span class="hint">Per-request abort timeout.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Max consecutive errors</span>
+              <input name="http.maxConsecutiveErrors" type="number" min="1">
+              <span class="hint">Aborts run after this many chart failures in a row.</span>
+            </label>
+          </div>
+
+          <div class="row-inline" style="gap:20px;">
+            <label class="check-row">
+              <input name="scoring.requireQualified" type="checkbox">
+              <span><strong>Require qualified history</strong> — skip products with too few price points</span>
+            </label>
+            <label class="check-row">
+              <input name="posting.suppressProductEmbed" type="checkbox">
+              <span><strong>Suppress product embed</strong> — hide Toppreise link preview card in Discord</span>
+            </label>
+          </div>
+
+          <label class="field">
+            <span class="field-label">Keyword search <code>q=</code> (usually blocked by Toppreise)</span>
+            <input name="feed.q" type="text" placeholder="Leave blank — direct HTTP q= hits Kurze Prüfung">
+            <span class="hint">Only works if Toppreise stops gating direct HTTP keyword queries.</span>
+          </label>
+
+          <div class="field">
+            <span class="field-label">Custom Discord message template (blank = worker default)</span>
+            <textarea name="posting.recipe" rows="4" placeholder="Leave blank to use default layout (merges +{offers} onto price line when dealer is empty)"></textarea>
+            <div id="token-chips" class="chip-group"></div>
+          </div>
+
+          <details id="raw-json-details">
+            <summary>Raw config.json editor</summary>
+            <div style="display:grid;gap:8px;">
+              <textarea id="cfg-raw" rows="12"></textarea>
+              <div class="row-inline">
+                <button type="button" id="btn-apply-raw" class="sm">Apply Raw JSON to Form</button>
+                <span class="hint">Validate and load raw JSON back into the visual controls above.</span>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+    </section>
+  </form>
+
+  <section class="card">
+    <div class="card-head">
+      <div class="tabs">
+        <button type="button" id="tab-runs" class="tab active">Recent Runs</button>
+        <button type="button" id="tab-deals" class="tab">Posted Deals</button>
+      </div>
+    </div>
+    <div id="runs-panel" class="table-wrap"></div>
+    <div id="deals-panel" class="table-wrap hidden"></div>
+  </section>
+
+  <div id="save-bar" class="save-bar">
+    <div class="row-inline">
+      <span id="dirty-indicator" class="pill ok">All changes saved</span>
+      <span id="save-hint" class="hint">Saved to config.json atomically.</span>
+    </div>
+    <div class="actions">
+      <button type="button" id="btn-revert" class="ghost hidden">Revert</button>
+      <button type="button" id="btn-save" class="primary">Save Config</button>
+    </div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const REASON_LABELS = {
+  'min-score': 'below min score',
+  'min-savings': 'below min savings',
+  'markup': 'above historic low',
+  'unqualified': 'too few history points',
+  'no-series': 'no chart data',
+  'error': 'fetch error'
+};
+
+let meta = { categories: [], ratings: [], availability: [], sorts: [], layoutTokens: [], defaultRecipe: '' };
+let savedConfig = null;
+let savedJson = '';
+let feedMode = 'builder';
+let catMode = 'custom';
+let selectedCats = new Set();
+let selectedRatings = new Set();
+let previewTimer = null;
+let lastPreviewSig = '';
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'text') node.textContent = v;
+    else if (k === 'className') node.className = v;
+    else if (k === 'checked') node.checked = Boolean(v);
+    else if (k === 'disabled') node.disabled = Boolean(v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) {
+    node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return node;
+}
+
+function getField(name) { return $('#cfg-form').elements.namedItem(name); }
+function fmtTime(ms) { return ms ? new Date(ms).toLocaleString() : '—'; }
+function reasonText(key) { return REASON_LABELS[key] || key; }
+function splitList(s) { return String(s || '').split(/[\n,]/).map(x => x.trim()).filter(Boolean); }
+
+function showGlobalMsg(cls, text) {
+  const box = $('#global-msg');
+  box.replaceChildren();
+  if (!text) return;
+  box.appendChild(el('div', { className: 'banner ' + cls }, [
+    el('span', { text }),
+    el('button', { type: 'button', className: 'ghost sm', text: 'Dismiss' })
+  ]));
+  box.querySelector('button').addEventListener('click', () => box.replaceChildren());
+}
+
+function renderReasonChips(container, reasons) {
+  container.replaceChildren();
+  const entries = Object.entries(reasons || {});
+  if (!entries.length) return;
+  for (const [k, v] of entries) {
+    container.appendChild(el('span', { className: 'pill', text: v + ' ' + reasonText(k) }));
+  }
+}
+
+function renderWarnings(warnings) {
+  const box = $('#cfg-warnings');
+  box.replaceChildren();
+  for (const w of warnings || []) {
+    box.appendChild(el('div', { className: 'banner warn', text: w }));
+  }
+}
+
+function setFeedMode(mode) {
+  feedMode = mode === 'urls' ? 'urls' : 'builder';
+  $('#mode-builder').classList.toggle('active', feedMode === 'builder');
+  $('#mode-urls').classList.toggle('active', feedMode === 'urls');
+  $('#panel-builder').classList.toggle('hidden', feedMode !== 'builder');
+  $('#panel-urls').classList.toggle('hidden', feedMode !== 'urls');
+}
+
+function setCatMode(mode) {
+  catMode = mode === 'all' ? 'all' : 'custom';
+  $('#cat-all').classList.toggle('active', catMode === 'all');
+  $('#cat-custom').classList.toggle('active', catMode === 'custom');
+  $('#cat-picker').classList.toggle('hidden', catMode !== 'custom');
+}
+
+function updateWeightLabel(v) {
+  const rec = Math.round(Number(v) * 100);
+  $('#weight-label').textContent = 'Score balance: ' + rec + '% Prev Low / ' + (100 - rec) + '% Median';
+}
+
+function populateSelect(sel, options) {
+  sel.replaceChildren();
+  for (const opt of options || []) {
+    sel.appendChild(el('option', { value: opt.value, text: opt.label + (opt.value ? ' (' + opt.value + ')' : '') }));
+  }
+}
+
+function renderRatingChips() {
+  const box = $('#rating-chips');
+  box.replaceChildren();
+  for (const r of meta.ratings) {
+    const active = selectedRatings.has(r.code);
+    const input = el('input', { type: 'checkbox', checked: active });
+    const label = el('label', { className: 'chip-check' + (active ? ' selected' : ''), title: 'Toppreise sfh code: pr~' + r.code }, [
+      input,
+      el('span', { text: r.badge })
+    ]);
+    input.addEventListener('change', () => {
+      if (input.checked) selectedRatings.add(r.code);
+      else selectedRatings.delete(r.code);
+      label.classList.toggle('selected', input.checked);
+      onConfigEdited();
+    });
+    box.appendChild(label);
+  }
+}
+
+function renderCategoryGrid() {
+  const query = $('#cat-search').value.trim().toLowerCase();
+  const box = $('#cat-grid');
+  box.replaceChildren();
+  for (const cat of meta.categories) {
+    if (query && !cat.title.toLowerCase().includes(query) && !cat.id.toLowerCase().includes(query)) continue;
+    const active = selectedCats.has(cat.id);
+    const input = el('input', { type: 'checkbox', checked: active });
+    const label = el('label', { className: 'chip-check' + (active ? ' selected' : ''), title: cat.id }, [
+      input,
+      el('span', { text: cat.title })
+    ]);
+    input.addEventListener('change', () => {
+      if (input.checked) selectedCats.add(cat.id);
+      else selectedCats.delete(cat.id);
+      label.classList.toggle('selected', input.checked);
+      onConfigEdited();
+    });
+    box.appendChild(label);
+  }
+}
+
+function renderTokenChips() {
+  const box = $('#token-chips');
+  box.replaceChildren(el('span', { className: 'hint', text: 'Insert token:' }));
+  for (const tok of meta.layoutTokens) {
+    const btn = el('button', { type: 'button', className: 'token-btn', text: '{' + tok + '}' });
+    btn.addEventListener('click', () => {
+      const ta = getField('posting.recipe');
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + '{' + tok + '}' + ta.value.slice(end);
+      ta.focus();
+      ta.selectionStart = ta.selectionEnd = start + tok.length + 2;
+      onConfigEdited();
+    });
+    box.appendChild(btn);
+  }
+}
+
+function catTitleFor(id) {
+  const found = meta.categories.find(c => c.id === id);
+  return found ? found.title : id;
+}
+
+function fillForm(cfg) {
+  savedConfig = cfg;
+  savedJson = JSON.stringify(cfg);
+
+  const hasUrls = Array.isArray(cfg.feed?.urls) && cfg.feed.urls.length > 0;
+  setFeedMode(hasUrls ? 'urls' : 'builder');
+  getField('feed.urls').value = (cfg.feed?.urls || []).join('\n');
+
+  selectedRatings = new Set((cfg.feed?.ratings || []).map(String));
+  renderRatingChips();
+
+  const rawCats = (cfg.feed?.includeCatIds || []).map(String);
+  const rootIds = new Set(meta.categories.map(c => c.id));
+  selectedCats = new Set(rawCats.filter(id => rootIds.has(id)));
+  $('#cat-extra').value = rawCats.filter(id => !rootIds.has(id)).join(', ');
+  setCatMode(cfg.feed?.categoryMode === 'all' || (cfg.feed?.categoryMode === 'custom' && rawCats.length === 0) ? 'all' : 'custom');
+  renderCategoryGrid();
+
+  getField('feed.name').value = cfg.feed?.name ?? '';
+  getField('feed.availability').value = cfg.feed?.availability ?? '1';
+  getField('feed.sourceSort').value = cfg.feed?.sourceSort ?? 'rd';
+  getField('feed.pagesPerSource').value = cfg.feed?.pagesPerSource ?? 2;
+  getField('feed.minYear').value = cfg.feed?.minYear ?? 0;
+  getField('feed.minPriceChf').value = cfg.feed?.minPriceChf ?? 0;
+  getField('feed.maxPriceChf').value = cfg.feed?.maxPriceChf ?? 0;
+  getField('feed.q').value = cfg.feed?.q ?? '';
+
+  getField('filters.negativeTerms').value = (cfg.filters?.negativeTerms || []).join(', ');
+  getField('filters.minOffers').value = cfg.filters?.minOffers ?? 0;
+  getField('filters.shippingBasis').value = cfg.filters?.shippingBasis ?? 'product';
+
+  getField('scoring.horizonDays').value = cfg.scoring?.horizonDays ?? 365;
+  getField('scoring.minPoints').value = cfg.scoring?.minPoints ?? 5;
+  const wr = cfg.scoring?.weightRecord ?? 0.75;
+  getField('scoring.weightRecord').value = wr;
+  updateWeightLabel(wr);
+  getField('scoring.minScorePct').value = cfg.scoring?.minScorePct ?? 5;
+  getField('scoring.minSavingsChf').value = cfg.scoring?.minSavingsChf ?? 5;
+  getField('scoring.requireQualified').checked = cfg.scoring?.requireQualified !== false;
+
+  getField('posting.maxPostsPerRun').value = cfg.posting?.maxPostsPerRun ?? 5;
+  getField('posting.cooldownHours').value = cfg.posting?.cooldownHours ?? 72;
+  getField('posting.realertDropPct').value = cfg.posting?.realertDropPct ?? 5;
+  getField('posting.forumMode').value = cfg.posting?.forumMode ?? 'auto';
+  getField('posting.suppressProductEmbed').checked = cfg.posting?.suppressProductEmbed === true;
+  getField('posting.recipe').value = cfg.posting?.recipe ?? '';
+
+  getField('http.feedPacingMs').value = cfg.http?.feedPacingMs ?? 500;
+  getField('http.chartPacingMs').value = cfg.http?.chartPacingMs ?? 700;
+  getField('http.rejectCacheHours').value = cfg.http?.rejectCacheHours ?? 24;
+  getField('http.timeoutMs').value = cfg.http?.timeoutMs ?? 15000;
+  getField('http.maxConsecutiveErrors').value = cfg.http?.maxConsecutiveErrors ?? 3;
+
+  $('#cfg-raw').value = JSON.stringify(cfg, null, 2);
+  updateDirtyState();
+  updateSummary(cfg);
+  schedulePreview(cfg, true);
+}
+
+function readFormConfig() {
+  const extraCats = splitList($('#cat-extra').value);
+  const cats = catMode === 'all' ? [] : Array.from(new Set([...selectedCats, ...extraCats]));
+  return {
+    feed: {
+      id: savedConfig?.feed?.id || 'main',
+      name: getField('feed.name').value.trim() || 'Mein Tiefstpreis-Feed',
+      q: getField('feed.q').value.trim(),
+      urls: feedMode === 'urls' ? getField('feed.urls').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean) : [],
+      ratings: Array.from(selectedRatings),
+      categoryMode: catMode === 'all' ? 'all' : 'custom',
+      includeCatIds: cats,
+      minPriceChf: Number(getField('feed.minPriceChf').value || 0),
+      maxPriceChf: Number(getField('feed.maxPriceChf').value || 0),
+      availability: getField('feed.availability').value,
+      minYear: Number(getField('feed.minYear').value || 0),
+      dealerId: savedConfig?.feed?.dealerId || '',
+      sourceSort: getField('feed.sourceSort').value || 'rd',
+      pagesPerSource: Number(getField('feed.pagesPerSource').value || 2)
+    },
+    filters: {
+      negativeTerms: splitList(getField('filters.negativeTerms').value),
+      minOffers: Number(getField('filters.minOffers').value || 0),
+      shippingBasis: getField('filters.shippingBasis').value
+    },
+    scoring: {
+      horizonDays: Number(getField('scoring.horizonDays').value || 365),
+      minPoints: Number(getField('scoring.minPoints').value || 5),
+      weightRecord: Number(getField('scoring.weightRecord').value),
+      minScorePct: Number(getField('scoring.minScorePct').value || 0),
+      minSavingsChf: Number(getField('scoring.minSavingsChf').value || 0),
+      requireQualified: getField('scoring.requireQualified').checked
+    },
+    posting: {
+      maxPostsPerRun: Number(getField('posting.maxPostsPerRun').value || 5),
+      cooldownHours: Number(getField('posting.cooldownHours').value || 72),
+      realertDropPct: Number(getField('posting.realertDropPct').value || 5),
+      forumMode: getField('posting.forumMode').value,
+      suppressProductEmbed: getField('posting.suppressProductEmbed').checked,
+      recipe: getField('posting.recipe').value.trim()
+    },
+    http: {
+      feedPacingMs: Number(getField('http.feedPacingMs').value || 0),
+      chartPacingMs: Number(getField('http.chartPacingMs').value || 0),
+      rejectCacheHours: Number(getField('http.rejectCacheHours').value || 0),
+      timeoutMs: Number(getField('http.timeoutMs').value || 15000),
+      maxConsecutiveErrors: Number(getField('http.maxConsecutiveErrors').value || 3)
+    }
+  };
+}
+
+function isDirty() {
+  return Boolean(savedJson) && JSON.stringify(readFormConfig()) !== savedJson;
+}
+
+function updateDirtyState() {
+  const dirty = isDirty();
+  const bar = $('#save-bar');
+  const pill = $('#dirty-indicator');
+  bar.classList.toggle('dirty', dirty);
+  pill.className = 'pill ' + (dirty ? 'warn' : 'ok');
+  pill.textContent = dirty ? 'Unsaved changes' : 'All changes saved';
+  $('#save-hint').textContent = dirty ? 'Save before running a dry-run to test your new rules.' : 'Saved to config.json atomically.';
+  $('#btn-revert').classList.toggle('hidden', !dirty);
+  if (!dirty) $('#dirty-dry-prompt').classList.add('hidden');
+}
+
+function appendBold(parent, text) {
+  parent.appendChild(el('strong', { text }));
+}
+
+function updateSummary(cfg) {
+  const p = $('#summary-text');
+  p.replaceChildren();
+  const usingUrls = Array.isArray(cfg.feed.urls) && cfg.feed.urls.length > 0;
+
+  if (usingUrls) {
+    p.append('Fetches ');
+    appendBold(p, cfg.feed.urls.length + ' custom Toppreise URL' + (cfg.feed.urls.length === 1 ? '' : 's'));
+    p.append('. ');
+  } else {
+    const catLabel = cfg.feed.includeCatIds.length
+      ? cfg.feed.includeCatIds.map(catTitleFor).join(', ')
+      : 'all categories';
+    const ratingLabels = cfg.feed.ratings.length
+      ? cfg.feed.ratings.map(code => {
+          const found = meta.ratings.find(r => r.code === code);
+          return found ? found.badge : code;
+        }).join(' + ')
+      : 'default ratings';
+    const availOpt = meta.availability.find(a => a.value === cfg.feed.availability);
+    p.append('Scans ');
+    appendBold(p, catLabel);
+    p.append(' for ');
+    appendBold(p, ratingLabels);
+    if (availOpt && availOpt.value) {
+      p.append(', ');
+      appendBold(p, availOpt.label);
+    }
+    if (cfg.feed.minYear > 0) {
+      p.append(', year ≥ ');
+      appendBold(p, String(cfg.feed.minYear));
+    }
+    if (cfg.feed.minPriceChf > 0 || cfg.feed.maxPriceChf > 0) {
+      p.append(', price ');
+      appendBold(p, 'CHF ' + cfg.feed.minPriceChf + '–' + (cfg.feed.maxPriceChf > 0 ? cfg.feed.maxPriceChf : '∞'));
+    }
+    p.append(', ');
+    appendBold(p, cfg.feed.pagesPerSource + ' page' + (cfg.feed.pagesPerSource === 1 ? '' : 's') + '/badge');
+    p.append('. ');
+  }
+
+  const rec = Math.round(Number(cfg.scoring.weightRecord) * 100);
+  p.append('Posts up to ');
+  appendBold(p, String(cfg.posting.maxPostsPerRun));
+  p.append(' deal' + (cfg.posting.maxPostsPerRun === 1 ? '' : 's') + ' per run beating ');
+  appendBold(p, rec + '% prev low / ' + (100 - rec) + '% median');
+  p.append(' by ≥ ');
+  appendBold(p, cfg.scoring.minScorePct + '%');
+  p.append(' and saving ≥ ');
+  appendBold(p, 'CHF ' + cfg.scoring.minSavingsChf);
+  p.append(' (' + (cfg.filters.shippingBasis === 'shipping' ? 'incl. shipping' : 'product price') + ').');
+
+  const sourceCount = usingUrls ? cfg.feed.urls.length : (Math.max(1, cfg.feed.ratings.length) * Math.max(1, cfg.feed.pagesPerSource));
+  const estItems = sourceCount * 24;
+  const estSec = Math.round((estItems * (cfg.http.chartPacingMs + 140)) / 1000);
+  $('#est-badge').textContent = '~' + estItems + ' max items · ~' + estSec + 's uncached';
+}
+
+function renderInlineBold(parent, text) {
+  const parts = String(text || '').split(/\*\*([^*]+)\*\*/g);
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    if (i % 2 === 1) parent.appendChild(el('strong', { text: parts[i] }));
+    else if (/^https?:\/\/\S+$/.test(parts[i].trim())) parent.appendChild(el('span', { className: 'discord-url', text: parts[i] }));
+    else parent.appendChild(document.createTextNode(parts[i]));
+  }
+}
+
+function renderDiscordSample(sample) {
+  const box = $('#discord-preview');
+  box.replaceChildren();
+  if (!sample) return;
+  if (sample.forum) {
+    box.appendChild(el('div', { className: 'discord-thread', text: sample.threadName || 'Sample Deal' }));
+  }
+  box.appendChild(el('div', { className: 'discord-meta' }, [
+    el('strong', { text: 'Toppreise Bot' }),
+    el('span', { className: 'discord-app-tag', text: 'APP' }),
+    el('span', { text: sample.forum ? 'Forum post' : 'Channel message' })
+  ]));
+  for (const raw of String(sample.content || '').split('\n')) {
+    let cls = 'discord-line';
+    let line = raw;
+    if (line.startsWith('# ')) { cls += ' discord-h1'; line = line.slice(2); }
+    else if (line.startsWith('## ')) { cls += ' discord-h2'; line = line.slice(3); }
+    else if (line.startsWith('-# ')) { cls += ' discord-sm'; line = line.slice(3); }
+    const div = el('div', { className: cls });
+    if (/^https?:\/\/\S+$/.test(line.trim())) div.appendChild(el('span', { className: 'discord-url', text: line }));
+    else renderInlineBold(div, line);
+    box.appendChild(div);
+  }
+}
+
+function renderUrlPreview(urls, planError) {
+  $('#url-preview-summary').textContent = 'Preview fetch URLs (' + urls.length + ')';
+  const list = $('#url-preview-list');
+  list.replaceChildren();
+  if (planError) {
+    list.appendChild(el('li', { className: 'muted', text: planError }));
+    return;
+  }
+  if (!urls.length) {
+    list.appendChild(el('li', { className: 'muted', text: 'No URLs generated yet.' }));
+    return;
+  }
+  for (const item of urls) {
+    const badge = item.rating
+      ? el('span', { className: 'pill', text: 'pr~' + item.rating + ' p' + (item.page + 1) })
+      : el('span', { className: 'pill', text: 'URL ' + (item.page + 1) });
+    list.appendChild(el('li', {}, [
+      badge,
+      el('a', { href: item.url, target: '_blank', rel: 'noreferrer', text: item.url, title: item.url })
+    ]));
+  }
+}
+
+function schedulePreview(cfg, force = false) {
+  const sig = JSON.stringify(cfg);
+  if (!force && sig === lastPreviewSig) return;
+  lastPreviewSig = sig;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    try {
+      const data = await api('/api/preview', 'POST', { config: cfg });
+      renderWarnings(data.warnings);
+      renderUrlPreview(data.urls || [], data.planError || '');
+      renderDiscordSample(data.sampleDiscord);
+    } catch (err) {
+      if (err.data?.warnings) renderWarnings(err.data.warnings);
+      renderUrlPreview([], err.data?.errors?.join(' | ') || err.message);
+    }
+  }, force ? 0 : 220);
+}
+
+function onConfigEdited() {
+  const cfg = readFormConfig();
+  $('#cfg-raw').value = JSON.stringify(cfg, null, 2);
+  updateDirtyState();
+  updateSummary(cfg);
+  schedulePreview(cfg);
+}
+
+function renderDealTable(title, subtitle, items, showReason) {
+  const wrap = el('div', { style: 'margin-top:14px;' });
+  wrap.appendChild(el('h3', { text: title + ' (' + items.length + ')' }));
+  if (subtitle) wrap.appendChild(el('p', { className: 'hint', style: 'margin:0 0 8px;', text: subtitle }));
+  if (!items.length) {
+    wrap.appendChild(el('div', { className: 'empty', text: 'None matched.' }));
+    return wrap;
+  }
+  const table = el('table');
+  const headers = ['Score', 'Savings', 'Price', 'Offers', 'Product'];
+  if (showReason) headers.push('Why skipped');
+  table.appendChild(el('thead', {}, [el('tr', {}, headers.map(h => el('th', { text: h })))]));
+  const tbody = el('tbody');
+  for (const d of items) {
+    const titleCell = d.url
+      ? el('td', {}, [el('a', { href: d.url, target: '_blank', rel: 'noreferrer', text: d.title || d.pid })])
+      : el('td', { text: d.title || d.pid });
+    const cells = [
+      el('td', { className: 'mono', text: '-' + d.scorePct + '%' }),
+      el('td', { className: 'mono', text: 'CHF ' + Number(d.savingsChf).toFixed(2) }),
+      el('td', { className: 'mono', text: 'CHF ' + Number(d.price).toFixed(2) }),
+      el('td', { text: String(d.offerCount || 0) }),
+      titleCell
+    ];
+    if (showReason) cells.push(el('td', { className: 'muted', text: reasonText(d.reason) }));
+    tbody.appendChild(el('tr', {}, cells));
+  }
+  table.appendChild(tbody);
+  wrap.appendChild(el('div', { className: 'table-wrap' }, [table]));
+  return wrap;
+}
+
+async function api(url, method = 'GET', body = undefined) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || ('HTTP ' + res.status)), { data });
+  return data;
+}
+
+async function loadStatus() {
+  const data = await api('/api/status');
+  const pills = $('#status-pills');
+  pills.replaceChildren(
+    el('span', {
+      className: 'pill ' + (data.running || data.lockActive ? 'warn' : 'ok'),
+      title: 'Indicates whether a scan or dry-run is running right now',
+      text: data.running ? 'Running dry-run...' : (data.lockActive ? 'Scan active' : 'Idle')
+    }),
+    el('span', {
+      className: 'pill ' + (data.webhookConfigured ? 'ok' : 'bad'),
+      title: 'DISCORD_WEBHOOK_URL presence in .env (value is never exposed)',
+      text: data.webhookConfigured ? 'Webhook ready' : 'Webhook missing'
+    }),
+    el('span', {
+      className: 'pill ' + (data.adminWebhookConfigured ? 'ok' : 'warn'),
+      title: 'Optional DISCORD_ADMIN_WEBHOOK_URL for failure alerts',
+      text: data.adminWebhookConfigured ? 'Failure alerts on' : 'Failure alerts unset'
+    }),
+    el('span', {
+      className: 'pill',
+      title: 'Deals already posted or seeded into state.json (cooldown protected)',
+      text: 'Tracked: ' + data.stats.postedCount
+    }),
+    el('span', {
+      className: 'pill',
+      title: 'Unchanged non-qualifying products cached to skip redundant pricechart calls',
+      text: 'Cached skips: ' + data.stats.cacheCount
+    })
+  );
+
+  const runsPanel = $('#runs-panel');
+  if (!data.runs.length) {
+    runsPanel.replaceChildren(el('div', { className: 'empty', text: 'No runs recorded yet. Live and seed runs appear here.' }));
+  } else {
+    const t = el('table');
+    t.appendChild(el('thead', {}, [el('tr', {}, ['Time', 'Mode', 'Status', 'Duration', 'Seen', 'Filtered', 'Cached', 'Checked', 'Qualified', 'Posted', 'Errors', 'Details'].map(h => el('th', { text: h })))]));
+    const tb = el('tbody');
+    for (const r of data.runs) {
+      const dur = r.finishedAt && r.startedAt ? ((r.finishedAt - r.startedAt) / 1000).toFixed(1) + 's' : '—';
+      const detailText = r.error || Object.entries(r.reasons || {}).map(([k, v]) => v + ' ' + reasonText(k)).join(', ') || '—';
+      tb.appendChild(el('tr', {}, [
+        el('td', { text: fmtTime(r.startedAt) }),
+        el('td', { text: r.mode || '—' }),
+        el('td', {}, [el('span', { className: 'pill ' + (r.status === 'ok' ? 'ok' : 'bad'), text: r.status || '—' })]),
+        el('td', { className: 'mono', text: dur }),
+        el('td', { text: String(r.seen ?? 0) }),
+        el('td', { text: String(r.filtered ?? 0) }),
+        el('td', { text: String(r.cacheHits ?? 0) }),
+        el('td', { text: String(r.checked ?? 0) }),
+        el('td', { text: String(r.qualified ?? 0) }),
+        el('td', { text: String(r.posted ?? 0) }),
+        el('td', { text: String(r.errors ?? 0) }),
+        el('td', { className: 'muted', text: detailText })
+      ]));
+    }
+    t.appendChild(tb);
+    runsPanel.replaceChildren(t);
+  }
+
+  const dealsPanel = $('#deals-panel');
+  if (!data.postedDeals.length) {
+    dealsPanel.replaceChildren(el('div', { className: 'empty', text: 'No posted or seeded deals yet.' }));
+  } else {
+    const t = el('table');
+    t.appendChild(el('thead', {}, [el('tr', {}, ['Posted', 'Product', 'Basis', 'Price', 'Score', 'Type'].map(h => el('th', { text: h })))]));
+    const tb = el('tbody');
+    for (const d of data.postedDeals) {
+      tb.appendChild(el('tr', {}, [
+        el('td', { text: fmtTime(d.lastPostedAt) }),
+        el('td', { text: d.title || d.pid }),
+        el('td', { text: d.basis === 'shipping' ? 'incl. shipping' : 'product' }),
+        el('td', { className: 'mono', text: 'CHF ' + (Number(d.lastPostedPriceCents || 0) / 100).toFixed(2) }),
+        el('td', { className: 'mono', text: d.scorePct ? '-' + d.scorePct + '%' : '—' }),
+        el('td', {}, [el('span', { className: 'pill ' + (d.seeded ? '' : 'info'), text: d.seeded ? 'seeded' : 'posted' })])
+      ]));
+    }
+    t.appendChild(tb);
+    dealsPanel.replaceChildren(t);
+  }
+}
+
+async function saveConfig() {
+  const payload = readFormConfig();
+  try {
+    const res = await api('/api/config', 'PUT', { config: payload });
+    fillForm(res.config);
+    renderWarnings(res.warnings);
+    showGlobalMsg('ok', 'Configuration saved.');
+    return true;
+  } catch (err) {
+    const details = err.data?.errors?.length ? ': ' + err.data.errors.join(' | ') : '';
+    showGlobalMsg('err', err.message + details);
+    return false;
+  }
+}
+
+async function executeDryRun() {
+  $('#dirty-dry-prompt').classList.add('hidden');
+  const btn = $('#btn-dry-run');
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+  try {
+    const res = await api('/api/dry-run', 'POST', {});
+    const s = res.summary || {};
+    $('#dry-results').classList.remove('hidden');
+    $('#dry-summary').textContent =
+      'Scanned ' + (s.seen ?? 0) + ' items → ' + (s.filtered ?? 0) + ' matched filters → ' +
+      (s.checked ?? 0) + ' charts checked (' + (s.cacheHits ?? 0) + ' cached skips) → ' +
+      (s.qualified ?? 0) + ' qualified, ' + (s.errors ?? 0) + ' errors.';
+    renderReasonChips($('#dry-reasons'), s.reasons);
+    $('#dry-tables').replaceChildren(
+      renderDealTable('Would Post to Discord', 'Top deals that would be posted on a live run.', res.winners || [], false),
+      renderDealTable('Near Misses', 'Close to qualifying — lower Min Discount % or adjust Min Savings CHF to include these.', res.nearMisses || [], true)
+    );
+    $('#dry-logs').textContent = (res.logs || []).join('\n');
+    $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (err) {
+    $('#dry-results').classList.remove('hidden');
+    $('#dry-summary').textContent = 'Error: ' + err.message;
+    $('#dry-reasons').replaceChildren();
+    $('#dry-tables').replaceChildren();
+    $('#dry-logs').textContent = '';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run Dry-Run';
+    await loadStatus();
+  }
+}
+
+$('#cfg-form').addEventListener('input', e => {
+  if (e.target.id === 'cat-search') { renderCategoryGrid(); return; }
+  if (e.target.name === 'scoring.weightRecord') updateWeightLabel(e.target.value);
+  if (e.target.type === 'checkbox' && e.target.closest('#rating-chips, #cat-grid')) return;
+  onConfigEdited();
+});
+$('#cfg-form').addEventListener('change', e => {
+  if (e.target.id === 'cat-search') return;
+  if (e.target.type === 'checkbox' && e.target.closest('#rating-chips, #cat-grid')) return;
+  onConfigEdited();
+});
+
+$('#mode-builder').addEventListener('click', () => { setFeedMode('builder'); onConfigEdited(); });
+$('#mode-urls').addEventListener('click', () => { setFeedMode('urls'); onConfigEdited(); });
+$('#cat-all').addEventListener('click', () => { setCatMode('all'); onConfigEdited(); });
+$('#cat-custom').addEventListener('click', () => { setCatMode('custom'); onConfigEdited(); });
+
+$('#btn-apply-raw').addEventListener('click', () => {
+  try {
+    const parsed = JSON.parse($('#cfg-raw').value);
+    const prevSaved = savedJson;
+    const prevCfg = savedConfig;
+    fillForm(parsed);
+    savedJson = prevSaved;
+    savedConfig = prevCfg;
+    updateDirtyState();
+    showGlobalMsg('ok', 'Raw JSON applied to form — click Save Config to persist.');
+  } catch (err) {
+    showGlobalMsg('err', 'Invalid JSON: ' + err.message);
+  }
+});
+
+$('#tab-runs').addEventListener('click', () => {
+  $('#tab-runs').classList.add('active'); $('#tab-deals').classList.remove('active');
+  $('#runs-panel').classList.remove('hidden'); $('#deals-panel').classList.add('hidden');
+});
+$('#tab-deals').addEventListener('click', () => {
+  $('#tab-deals').classList.add('active'); $('#tab-runs').classList.remove('active');
+  $('#deals-panel').classList.remove('hidden'); $('#runs-panel').classList.add('hidden');
+});
+
+$('#btn-save').addEventListener('click', saveConfig);
+$('#btn-revert').addEventListener('click', () => {
+  if (savedConfig) fillForm(savedConfig);
+  showGlobalMsg('', '');
+});
+$('#btn-refresh').addEventListener('click', async () => {
+  const cfgData = await api('/api/config');
+  fillForm(cfgData.config);
+  renderWarnings(cfgData.warnings);
+  await loadStatus();
+});
+$('#btn-clear-cache').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/cache/clear', 'POST', {});
+    showGlobalMsg('ok', 'Cleared ' + res.cleared + ' cached skip' + (res.cleared === 1 ? '' : 's') + '.');
+    await loadStatus();
+  } catch (err) {
+    showGlobalMsg('err', err.message);
+  }
+});
+$('#btn-dry-run').addEventListener('click', () => {
+  if (isDirty()) $('#dirty-dry-prompt').classList.remove('hidden');
+  else executeDryRun();
+});
+$('#btn-save-and-dry').addEventListener('click', async () => {
+  if (await saveConfig()) executeDryRun();
+});
+$('#btn-dry-saved').addEventListener('click', executeDryRun);
+$('#btn-dry-cancel').addEventListener('click', () => $('#dirty-dry-prompt').classList.add('hidden'));
+$('#btn-close-dry').addEventListener('click', () => $('#dry-results').classList.add('hidden'));
+
+(async function init() {
+  try {
+    const [metaData, cfgData] = await Promise.all([api('/api/meta'), api('/api/config')]);
+    meta = metaData;
+    populateSelect(getField('feed.availability'), meta.availability);
+    populateSelect(getField('feed.sourceSort'), meta.sorts);
+    renderTokenChips();
+    fillForm(cfgData.config);
+    renderWarnings(cfgData.warnings);
+    await loadStatus();
+  } catch (err) {
+    showGlobalMsg('err', 'Failed to load UI: ' + err.message);
+  }
+})();
+</script>
+</body>
+</html>
