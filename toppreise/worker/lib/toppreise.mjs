@@ -319,7 +319,7 @@ export function evaluateCandidate(card, series, scoring = {}, nowMs = Date.now()
   if (!Array.isArray(series) || series.length === 0) return null;
   const horizonDays = Number.isFinite(Number(scoring.horizonDays)) ? Number(scoring.horizonDays) : 365;
   const minPoints = Number.isFinite(Number(scoring.minPoints)) ? Number(scoring.minPoints) : 5;
-  const weightRecord = Number.isFinite(Number(scoring.weightRecord)) ? Number(scoring.weightRecord) : 0.5;
+  const weightRecord = Number.isFinite(Number(scoring.weightRecord)) ? Number(scoring.weightRecord) : 0.75;
   const minScorePct = Math.max(0, Number(scoring.minScorePct) || 0);
   const minSavingsChf = Math.max(0, Number(scoring.minSavingsChf) || 0);
   const requireQualified = scoring.requireQualified !== false;

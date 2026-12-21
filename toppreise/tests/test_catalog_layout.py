@@ -1541,7 +1541,7 @@ def test_gewichtete_differenz_weight_slider_in_filter_bar(page: Page):
     assert page.locator('.tp-group-deals').evaluate("e => getComputedStyle(e).display") != "none"
 
     weight_label = page.locator('#tp-bar-weight-label')
-    assert '50/50' in weight_label.inner_text()
+    assert '75% Rek' in weight_label.inner_text()
     # Plain-language inline hint explains the blend
     assert 'Ø-Preis' in weight_wrapper.locator('.tp-calc-hint').inner_text()
 
@@ -2939,8 +2939,8 @@ def test_calc_popover_open_close_and_reset(page: Page):
     assert page.evaluate("() => document.activeElement?.id") == 'tp-bar-calc-btn'
     calc_btn.click()
     page.click('#tp-bar-calc-reset')
-    page.wait_for_function("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD === 0.5 && window.ToppreiseSuite.CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS === 365 && window.ToppreiseSuite.CONFIG.BESTPREISE_MIN_POINTS === 5")
-    page.wait_for_function("() => document.getElementById('tp-bar-calc-summary')?.textContent?.includes('50/50')")
+    page.wait_for_function("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD === 0.75 && window.ToppreiseSuite.CONFIG.BESTPREISE_MEDIAN_HORIZON_DAYS === 365 && window.ToppreiseSuite.CONFIG.BESTPREISE_MIN_POINTS === 5")
+    page.wait_for_function("() => document.getElementById('tp-bar-calc-summary')?.textContent?.includes('75% Rek')")
     assert 'tp-show' in (popover.get_attribute('class') or '')
     page.locator('.breadcrumb').click()
     assert 'tp-show' not in (popover.get_attribute('class') or '')
@@ -2962,13 +2962,13 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     page.locator('#tp-calc-quality-details > summary').click()
     preview = page.locator('#tp-calc-preview')
     assert preview.is_visible()
-    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('11%')")
+    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('8%')")
     page.wait_for_function("() => document.getElementById('tp-preview-status')?.textContent?.includes('230 aktiv (min. 5 ✓)')")
     page.select_option('#tp-preview-preset-select', 'r5')
-    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('29%')")
+    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('17%')")
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('2648')")
     page.select_option('#tp-preview-preset-select', 'ssd990')
-    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('37%')")
+    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('23%')")
     page.locator('#tp-bar-horizon-wrapper .tp-calc-chip[data-chip-val="760"]').click()
     page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('155.63')")
     assert page.locator('#tp-bar-horizon-wrapper .tp-calc-chip[data-chip-val="760"]').get_attribute('aria-pressed') == 'true'
@@ -2976,7 +2976,7 @@ def test_calc_preview_live_in_calc_popover(page: Page):
     assert 'Aktuell' in page.locator('#tp-preview-key').inner_text()
     page.click('#tp-bar-calc-reset')
     page.wait_for_function("() => document.getElementById('tp-preview-preset-select')?.value === 's26'")
-    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('11%')")
+    page.wait_for_function("() => document.getElementById('tp-preview-blend')?.textContent?.includes('8%')")
     opaque = page.evaluate("""() => {
         const cs = getComputedStyle(document.getElementById('tp-bar-calc-popover'));
         return { bg: cs.backgroundColor, borderTop: cs.borderTopWidth };

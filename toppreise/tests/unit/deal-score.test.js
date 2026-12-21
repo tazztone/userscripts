@@ -267,8 +267,9 @@ describe('Gewichtete Differenz Domain Module', () => {
     it('applies a < 1% neutral deadband on the raw blend (number prints, card stays gray)', () => {
       assert.equal(getHeatInput(90, { tiefstpreis: 90, medianPrice: 90.5 }, 0).value, null);
       assert.equal(getHeatInput(90, { tiefstpreis: 90, medianPrice: 87 }, 0).value, null);
-      assert.equal(getHeatInput(90, { tiefstpreis: 90, medianPrice: 93 }, 0).value, -2);
-      assert.equal(getHeatInput(90, { tiefstpreis: 90, medianPrice: 100 }, 0).value, -5);
+      // At default 75% record / 25% median: 3.2% median -> 0.8% raw blend (deadband), 10% -> 2.5% (rounds to 3).
+      assert.equal(getHeatInput(90, { tiefstpreis: 90, medianPrice: 93 }, 0).value, null);
+      assert.equal(getHeatInput(90, { tiefstpreis: 90, medianPrice: 100 }, 0).value, -3);
     });
 
     it('heats nothing above-low (markup lives in the badge text, not the color)', () => {

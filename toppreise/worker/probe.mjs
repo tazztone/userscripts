@@ -124,7 +124,7 @@ async function main() {
   const lastPoint = winningSeries[winningSeries.length - 1];
   const samplePrice = Array.isArray(lastPoint) ? Number(lastPoint[1]) : null;
   const stats = analyzePriceTimeSeries(winningSeries, samplePrice, 365, Date.now());
-  const score = stats ? computeDealScore(stats, samplePrice, { minPoints: 5, weightRecord: 0.5 }) : null;
+  const score = stats ? computeDealScore(stats, samplePrice, { minPoints: 5, weightRecord: 0.75 }) : null;
   console.log(
     `[domain] analyzePriceTimeSeries ok=${!!stats} points=${stats?.dataPointCount ?? 0} ` +
     `low=${stats?.tiefstpreis ?? 'n/a'} median=${stats?.medianPrice ?? 'n/a'} ` +

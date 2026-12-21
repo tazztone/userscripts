@@ -14,7 +14,7 @@ export const fmtPreviewMedian = v => String(Number(v.toFixed(2)));
 
 export function previewStats(points, o) {
   const horizonDays = o?.horizonDays ?? 365;
-  const wRaw = o?.weightRecord ?? 0.50;
+  const wRaw = o?.weightRecord ?? 0.75;
   const weightRecord = Math.max(0, Math.min(1, wRaw));
   const minPoints = clampMinPoints(o?.minPoints ?? 5);
   const cardPrice = o?.cardPrice ?? 0;
@@ -245,7 +245,7 @@ export function refreshCalcPreview(opts = {}) {
     const v = parseInt(el.value, 10);
     return isNaN(v) ? fb : v;
   };
-  const weightRecord = Math.max(0, Math.min(1, num('tp-bar-weight-range', 50) / 100));
+  const weightRecord = Math.max(0, Math.min(1, num('tp-bar-weight-range', 75) / 100));
   const hRaw = num('tp-bar-horizon-range', 365);
   const horizonDays = horizonUiToStored(hRaw);
   const rangeEl = document.getElementById('tp-bar-minpoints-range');

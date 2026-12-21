@@ -23,7 +23,7 @@
   "scoring": {
     "horizonDays": 365,
     "minPoints": 5,
-    "weightRecord": 0.5,
+    "weightRecord": 0.75,
     "minScorePct": 5,
     "minSavingsChf": 5,
     "requireQualified": true

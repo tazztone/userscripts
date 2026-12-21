@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.638
+// @version      2.18.639
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -6208,7 +6208,7 @@ const SHADOW_MODAL_STYLES = `
     // determinism instead of mutating global config.
     const minPoints = opts.minPoints ?? clampMinPoints(CONFIG.BESTPREISE_MIN_POINTS);
     const wRecord = typeof opts.weightRecord === 'number' ? opts.weightRecord
-      : (typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.50);
+      : (typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.75);
 
     // History Qualification Gate:
     // Requires a rolling median price for the blend. Without median, or if data points are
@@ -6383,7 +6383,7 @@ const SHADOW_MODAL_STYLES = `
       if (display.kind !== 'new-low' && display.kind !== 'at-low') {
         return { value: null, provisional: false, pct: 0, kind: 'markup' };
       }
-      const weight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.50;
+      const weight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.75;
       const levelRaw = (stats && stats.medianPrice > 0 && cardPrice > 0 && stats.medianPrice > cardPrice)
         ? ((stats.medianPrice - cardPrice) / stats.medianPrice) * 100 : 0;
       const recordRaw = (display && typeof display.dRecordRaw === 'number')
@@ -8382,7 +8382,7 @@ const SHADOW_MODAL_STYLES = `
     BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
     BESTPREISE_HIDE_UNCHECKED: { type: 'bool', default: false },
     BESTPREISE_INCLUDE_VORTIEF: { type: 'bool', default: true },
-    BESTPREISE_WEIGHT_RECORD: { type: 'float', default: 0.50, min: 0, max: 1 },
+    BESTPREISE_WEIGHT_RECORD: { type: 'float', default: 0.75, min: 0, max: 1 },
     BESTPREISE_MIN_POINTS: { type: 'int', default: 5, min: 1, max: 100 },
     BESTPREISE_MEDIAN_HORIZON_DAYS: { type: 'int', default: 365, min: 0, max: 3650 },
     ENABLE_SPARKLINES: { type: 'bool', default: true },
@@ -8619,7 +8619,7 @@ const SHADOW_MODAL_STYLES = `
   // The worked example uses fixed demo numbers so dragging the slider visibly
   // moves the result (Rek −10%, Ø −25%).
   function weightText(weightRecord, style) {
-    const w = weightRecord ?? 0.50;
+    const w = weightRecord ?? 0.75;
     if (style === 'short') {
       const n = Math.round(w * 20) / 20;
       if (n === 1.00) return '100% Rek';
@@ -24095,10 +24095,10 @@ const SHADOW_MODAL_STYLES = `
                 <div class="tp-settings-group" id="tp-bestpreise-weight-group">
                   <label><span class="tp-glossary-term" title="Kombiniert Rekord-Tiefstpreis und Durchschnittsrabatt im gewählten Mix für Badge, Farbe und Platzierung.">Gewichtete Differenz</span> (Rekord vs. Ø-Preis)</label>
                   <div class="tp-range-container">
-                    <input type="range" id="tp-bestpreise-weight-range" min="0" max="100" step="5" value="50">
-                    <input type="number" id="tp-bestpreise-weight-val" min="0" max="100" step="5" value="50">
+                    <input type="range" id="tp-bestpreise-weight-range" min="0" max="100" step="5" value="75">
+                    <input type="number" id="tp-bestpreise-weight-val" min="0" max="100" step="5" value="75">
                   </div>
-                  <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-weight-desc">50% Rekord / 50% Ø-Preis (Sortierung + Farb-Emphase) · z.B. Rek −10% + Ø −25% → Gewichtete Differenz 18</span>
+                  <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-weight-desc">75% Rekord / 25% Ø-Preis (Sortierung + Farb-Emphase) · z.B. Rek −10% + Ø −25% → Gewichtete Differenz 14</span>
                 </div>
                 <div class="tp-settings-group" id="tp-bestpreise-minpoints-group">
                   <label title="Ø-Vergleich erst ab so vielen Punkten (Punkte ≈ Tage). Darunter: Fallback-Tief.">Mindest-Datenpunkte (Preishistorie)</label>
@@ -25776,7 +25776,7 @@ const SHADOW_MODAL_STYLES = `
 
   function previewStats(points, o) {
     const horizonDays = o?.horizonDays ?? 365;
-    const wRaw = o?.weightRecord ?? 0.50;
+    const wRaw = o?.weightRecord ?? 0.75;
     const weightRecord = Math.max(0, Math.min(1, wRaw));
     const minPoints = clampMinPoints(o?.minPoints ?? 5);
     const cardPrice = o?.cardPrice ?? 0;
@@ -26007,7 +26007,7 @@ const SHADOW_MODAL_STYLES = `
       const v = parseInt(el.value, 10);
       return isNaN(v) ? fb : v;
     };
-    const weightRecord = Math.max(0, Math.min(1, num('tp-bar-weight-range', 50) / 100));
+    const weightRecord = Math.max(0, Math.min(1, num('tp-bar-weight-range', 75) / 100));
     const hRaw = num('tp-bar-horizon-range', 365);
     const horizonDays = horizonUiToStored(hRaw);
     const rangeEl = document.getElementById('tp-bar-minpoints-range');
@@ -26222,7 +26222,7 @@ const SHADOW_MODAL_STYLES = `
       hint: 'Mischt Rabatt zum Ø-Preis mit Abstand zum bisherigen Rekord-Tief.',
       labelId: '#tp-bar-weight-label',
       rangeId: '#tp-bar-weight-range',
-      min: 0, max: 100, step: 5, value: 50,
+      min: 0, max: 100, step: 5, value: 75,
       poles: ['← Ø-Rabatt', 'Rekord-Marge →'],
       chips: [
         { v: 0, label: '0% Ø' },
@@ -26346,7 +26346,7 @@ const SHADOW_MODAL_STYLES = `
       el.addEventListener('change', flushPreview);
     }
     resetBtn.onclick = () => {
-      updateConfigs({ BESTPREISE_WEIGHT_RECORD: 0.50, BESTPREISE_MEDIAN_HORIZON_DAYS: 365, BESTPREISE_MIN_POINTS: 5 }, { skipRender: true });
+      updateConfigs({ BESTPREISE_WEIGHT_RECORD: 0.75, BESTPREISE_MEDIAN_HORIZON_DAYS: 365, BESTPREISE_MIN_POINTS: 5 }, { skipRender: true });
       recomputeCachedMedians(365);
       triggerProcessListings();
       const previewSel = document.getElementById('tp-preview-preset-select');
@@ -26358,7 +26358,7 @@ const SHADOW_MODAL_STYLES = `
 
   function syncCalcControls() {
     // Strictness lives in the Tiefstpreise mode now — no separate toggle to sync.
-    const curWeight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.50;
+    const curWeight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.75;
     const weightRange = document.getElementById('tp-bar-weight-range');
     // Skip while dragging: the input handler owns the label mid-drag.
     if (weightRange && document.activeElement !== weightRange) {
@@ -26860,7 +26860,7 @@ const SHADOW_MODAL_STYLES = `
           <button class="tp-bar-btn ${CONFIG.SORT_BY_OFFERS === 'discovered-desc' ? 'tp-bestpreise-active' : ''}" id="tp-bar-chrono-btn" title="Chronologisch nach Entdeckungszeit sortieren (neueste zuerst)" style="display: ${isCustomFeedPage() ? 'flex' : 'none'};">🕒 Entdeckt</button>
           <button class="tp-bar-btn ${CONFIG.CATEGORY_GROUP_ACTIVE === true ? 'tp-bestpreise-active' : ''}" id="tp-bar-cat-group-btn" aria-pressed="${CONFIG.CATEGORY_GROUP_ACTIVE === true}" title="Angebote nach Hauptkategorie gruppieren (behält aktive Sortierung innerhalb jeder Kategorie)" style="display: ${showCatGroupBtn ? 'flex' : 'none'};">📂 Kategorien</button>
           <div class="tp-calc-wrap" id="tp-bar-calc-wrap">
-            <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">50/50 · 1J · 5 Pkt</span> ▾</button>
+            <button class="tp-bar-btn" id="tp-bar-calc-btn" aria-expanded="false" aria-haspopup="true" title="Berechnungsparameter: Öffnet Regler für Gewichtung (Rekord/Median), Ø-Zeitraum und Mindest-Datenpunkte der Gewichteten Differenz.">⚖️ <span id="tp-bar-calc-summary">75% Rek · 1J · 5 Pkt</span> ▾</button>
             <div class="tp-calc-popover" id="tp-bar-calc-popover" role="group" aria-label="Berechnungsparameter">
               <div class="tp-calc-head"><span class="tp-calc-title">Berechnungsparameter</span><span>Gewichtete Differenz &amp; Preishistorie</span></div>
               <button class="tp-bar-btn tp-calc-reset" id="tp-bar-calc-reset" title="Berechnungsparameter zurücksetzen">Zurücksetzen</button>
@@ -32467,7 +32467,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.638';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.639';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

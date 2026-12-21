@@ -114,7 +114,7 @@ function buildWeightWrapper() {
     hint: 'Mischt Rabatt zum Ø-Preis mit Abstand zum bisherigen Rekord-Tief.',
     labelId: '#tp-bar-weight-label',
     rangeId: '#tp-bar-weight-range',
-    min: 0, max: 100, step: 5, value: 50,
+    min: 0, max: 100, step: 5, value: 75,
     poles: ['← Ø-Rabatt', 'Rekord-Marge →'],
     chips: [
       { v: 0, label: '0% Ø' },
@@ -238,7 +238,7 @@ export function buildCalcControls(popover, resetBtn) {
     el.addEventListener('change', flushPreview);
   }
   resetBtn.onclick = () => {
-    updateConfigs({ BESTPREISE_WEIGHT_RECORD: 0.50, BESTPREISE_MEDIAN_HORIZON_DAYS: 365, BESTPREISE_MIN_POINTS: 5 }, { skipRender: true });
+    updateConfigs({ BESTPREISE_WEIGHT_RECORD: 0.75, BESTPREISE_MEDIAN_HORIZON_DAYS: 365, BESTPREISE_MIN_POINTS: 5 }, { skipRender: true });
     recomputeCachedMedians(365);
     triggerProcessListings();
     const previewSel = document.getElementById('tp-preview-preset-select');
@@ -250,7 +250,7 @@ export function buildCalcControls(popover, resetBtn) {
 
 export function syncCalcControls() {
   // Strictness lives in the Tiefstpreise mode now — no separate toggle to sync.
-  const curWeight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.50;
+  const curWeight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.75;
   const weightRange = document.getElementById('tp-bar-weight-range');
   // Skip while dragging: the input handler owns the label mid-drag.
   if (weightRange && document.activeElement !== weightRange) {

@@ -22,7 +22,7 @@ export function computeDealScore(stats, cardPrice, opts = {}) {
   // determinism instead of mutating global config.
   const minPoints = opts.minPoints ?? clampMinPoints(CONFIG.BESTPREISE_MIN_POINTS);
   const wRecord = typeof opts.weightRecord === 'number' ? opts.weightRecord
-    : (typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.50);
+    : (typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.75);
 
   // History Qualification Gate:
   // Requires a rolling median price for the blend. Without median, or if data points are
@@ -197,7 +197,7 @@ export function getHeatInput(cardPrice, stats, siteDiff, _mode, precomputed = un
     if (display.kind !== 'new-low' && display.kind !== 'at-low') {
       return { value: null, provisional: false, pct: 0, kind: 'markup' };
     }
-    const weight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.50;
+    const weight = typeof CONFIG.BESTPREISE_WEIGHT_RECORD === 'number' ? CONFIG.BESTPREISE_WEIGHT_RECORD : 0.75;
     const levelRaw = (stats && stats.medianPrice > 0 && cardPrice > 0 && stats.medianPrice > cardPrice)
       ? ((stats.medianPrice - cardPrice) / stats.medianPrice) * 100 : 0;
     const recordRaw = (display && typeof display.dRecordRaw === 'number')

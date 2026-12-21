@@ -56,7 +56,7 @@ export const SETTING_SCHEMA = {
   BESTPREISE_MODE_ACTIVE: { type: 'bool', default: false },
   BESTPREISE_HIDE_UNCHECKED: { type: 'bool', default: false },
   BESTPREISE_INCLUDE_VORTIEF: { type: 'bool', default: true },
-  BESTPREISE_WEIGHT_RECORD: { type: 'float', default: 0.50, min: 0, max: 1 },
+  BESTPREISE_WEIGHT_RECORD: { type: 'float', default: 0.75, min: 0, max: 1 },
   BESTPREISE_MIN_POINTS: { type: 'int', default: 5, min: 1, max: 100 },
   BESTPREISE_MEDIAN_HORIZON_DAYS: { type: 'int', default: 365, min: 0, max: 3650 },
   ENABLE_SPARKLINES: { type: 'bool', default: true },
@@ -293,7 +293,7 @@ export function sanitizeConfigValue(key, raw) {
 // The worked example uses fixed demo numbers so dragging the slider visibly
 // moves the result (Rek −10%, Ø −25%).
 export function weightText(weightRecord, style) {
-  const w = weightRecord ?? 0.50;
+  const w = weightRecord ?? 0.75;
   if (style === 'short') {
     const n = Math.round(w * 20) / 20;
     if (n === 1.00) return '100% Rek';

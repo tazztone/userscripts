@@ -1563,7 +1563,7 @@ def test_weight_switch_moves_blend_ribbon_and_heat(page: Page):
     weight slider reprints the ribbon number (heat follows it, so number and
     color agree) while the CHF-anchored subline legs stay put. No kind words, no pill."""
     # Record card with divergent numbers: Rekord -18% vs Ø -25%
-    # Blends: 50/50 -> -22%, 100% Ø -> -25%, 100% Rek -> -18%
+    # Blends: 75/25 -> -20%, 100% Ø -> -25%, 100% Rek -> -18%
     page.evaluate("""() => {
         const full = {
             tiefstpreis: 1800, hoechstpreis: 2600, medianPrice: 2400,
@@ -1579,9 +1579,9 @@ def test_weight_switch_moves_blend_ribbon_and_heat(page: Page):
     badge = page.locator('#card-cheapest .badge-dif')
     subline = page.locator('#card-cheapest .tp-card-historical-price')
 
-    # Default 50/50: blend ribbon (⚖️ -22%) with record heat applied
+    # Default 75/25: blend ribbon (⚖️ -20%) with record heat applied
     page.wait_for_selector('#card-cheapest .badge-dif.tp-deal-new-record')
-    assert '-22%' in (badge.text_content() or '')
+    assert '-20%' in (badge.text_content() or '')
     assert '⚖️' in (badge.text_content() or '')
     assert 'Rekord' not in (badge.text_content() or '')
     # Subline carries the CHF-anchored split with per-leg %

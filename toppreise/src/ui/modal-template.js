@@ -143,10 +143,10 @@ export function ensureModalSection(shadow) {
               <div class="tp-settings-group" id="tp-bestpreise-weight-group">
                 <label><span class="tp-glossary-term" title="Kombiniert Rekord-Tiefstpreis und Durchschnittsrabatt im gewählten Mix für Badge, Farbe und Platzierung.">Gewichtete Differenz</span> (Rekord vs. Ø-Preis)</label>
                 <div class="tp-range-container">
-                  <input type="range" id="tp-bestpreise-weight-range" min="0" max="100" step="5" value="50">
-                  <input type="number" id="tp-bestpreise-weight-val" min="0" max="100" step="5" value="50">
+                  <input type="range" id="tp-bestpreise-weight-range" min="0" max="100" step="5" value="75">
+                  <input type="number" id="tp-bestpreise-weight-val" min="0" max="100" step="5" value="75">
                 </div>
-                <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-weight-desc">50% Rekord / 50% Ø-Preis (Sortierung + Farb-Emphase) · z.B. Rek −10% + Ø −25% → Gewichtete Differenz 18</span>
+                <span class="tp-switch-desc tp-field-hint" id="tp-bestpreise-weight-desc">75% Rekord / 25% Ø-Preis (Sortierung + Farb-Emphase) · z.B. Rek −10% + Ø −25% → Gewichtete Differenz 14</span>
               </div>
               <div class="tp-settings-group" id="tp-bestpreise-minpoints-group">
                 <label title="Ø-Vergleich erst ab so vielen Punkten (Punkte ≈ Tage). Darunter: Fallback-Tief.">Mindest-Datenpunkte (Preishistorie)</label>

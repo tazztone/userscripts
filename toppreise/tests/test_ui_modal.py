@@ -998,18 +998,18 @@ def test_group_level_reset_buttons(page: Page):
     dialog = page.locator('#tp-root >> #tp-settings-dialog')
     assert dialog.is_visible()
 
-    # Weights input should revert to default 50%, while opacity stays at 60%
-    assert page.locator('#tp-root >> #tp-bestpreise-weight-val').input_value() == '50'
+    # Weights input should revert to default 75%, while opacity stays at 60%
+    assert page.locator('#tp-root >> #tp-bestpreise-weight-val').input_value() == '75'
     assert page.locator('#tp-root >> #tp-opacity-val').input_value() == '60'
 
     # Persistent CONFIG: weights reverted, display intact
-    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD") == 0.5
+    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD") == 0.75
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.DIM_OPACITY") == 0.6
 
     # Close modal and verify persistence
     page.click('#tp-root >> #tp-btn-close')
     page.wait_for_selector('#tp-root >> #tp-settings-dialog', state='hidden')
-    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD") == 0.5
+    assert page.evaluate("() => window.ToppreiseSuite.CONFIG.BESTPREISE_WEIGHT_RECORD") == 0.75
     assert page.evaluate("() => window.ToppreiseSuite.CONFIG.DIM_OPACITY") == 0.6
 
 
