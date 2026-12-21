@@ -75,7 +75,7 @@ function extractDealerInfo(card, useShipping) {
   return { dealer: name, dealerUrl };
 }
 
-export function extractCardsFromHtml(html, { basis = 'product', excludedSubcatSlugs = new Set(), origin = DEFAULT_ORIGIN } = {}) {
+export function extractFeedPage(html, { basis = 'product', excludedSubcatSlugs = new Set(), origin = DEFAULT_ORIGIN } = {}) {
   const { document } = parseHTML(String(html || ''));
   const cards = getProductCards(document);
   const useShipping = basis === 'shipping';
@@ -119,7 +119,16 @@ export function extractCardsFromHtml(html, { basis = 'product', excludedSubcatSl
     });
   }
 
-  return items;
+  const hasBrowsingShell = Boolean(document.querySelector('#Page_Browsing, .Plugin_MixedBrowsingList'));
+  const hitsRaw = document.querySelector('.Plugin_MatchingsCountBrowsing[data-state-hits]')?.getAttribute?.('data-state-hits');
+  const reportedHits = hitsRaw != null && /\d/.test(hitsRaw) ? parseInt(hitsRaw.replace(/\D+/g, ''), 10) : null;
+  const isConfirmedEmpty = items.length === 0 && hasBrowsingShell && reportedHits === 0;
+
+  return { items, hasBrowsingShell, reportedHits, isConfirmedEmpty };
+}
+
+export function extractCardsFromHtml(html, opts = {}) {
+  return extractFeedPage(html, opts).items;
 }
 
 export function validateToppreiseUrl(raw, origin = DEFAULT_ORIGIN) {
@@ -183,6 +192,7 @@ export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleep
   const cookies = new Map();
   const batches = [];
   let lastReferer = `${origin}/produktsuche`;
+  let allConfirmedEmpty = true;
 
   for (let i = 0; i < plan.length; i++) {
     const step = plan[i];
@@ -223,14 +233,17 @@ export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleep
       break;
     }
     lastReferer = step.url;
-    const items = extractCardsFromHtml(html, { basis, excludedSubcatSlugs, origin });
-    batches.push({ rating: step.rating, items });
+    const page = extractFeedPage(html, { basis, excludedSubcatSlugs, origin });
+    if (!page.isConfirmedEmpty) allConfirmedEmpty = false;
+    batches.push({ rating: step.rating, items: page.items });
 
     if (i < plan.length - 1 && pacingMs > 0) await sleepFn(pacingMs);
   }
 
+  const cards = mergeFetchedCards(batches);
   return {
-    cards: mergeFetchedCards(batches),
+    cards,
+    emptyConfirmed: cards.length === 0 && plan.length > 0 && allConfirmedEmpty,
     session: { cookies, referer: lastReferer, origin },
     pagesFetched: plan.length
   };

@@ -93,17 +93,28 @@ export async function sendDeal(webhookUrl, payload, state, postingConfig = {}, {
 export async function sendAdminAlert(adminWebhookUrl, text, { fetchFn = globalThis.fetch } = {}) {
   const url = String(adminWebhookUrl || '').trim();
   if (!url || !isDiscordWebhookUrl(url)) return false;
+  const content = String(text).slice(0, 1900);
+  const post = extra => fetchFn(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      content,
+      allowed_mentions: { parse: [] },
+      ...extra
+    }),
+    signal: AbortSignal.timeout(10000)
+  });
   try {
-    const res = await fetchFn(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        content: String(text).slice(0, 1900),
-        allowed_mentions: { parse: [] }
-      }),
-      signal: AbortSignal.timeout(10000)
-    });
-    return res.ok;
+    const res = await post({});
+    if (res.ok) return true;
+    if (res.status === 400 || res.status === 405) {
+      const body = await res.text().catch(() => '');
+      if (isForumThreadError({ status: res.status, body })) {
+        const retry = await post({ thread_name: 'toppreise-worker alert' });
+        return retry.ok;
+      }
+    }
+    return false;
   } catch {
     return false;
   }

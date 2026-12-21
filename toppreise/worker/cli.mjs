@@ -117,11 +117,21 @@ export async function runWorker(opts, deps = {}) {
     }
 
     state = loadState(opts.statePath);
-    const { cards, session } = await fetchFeedCards(config, { fetchFn, sleepFn });
+    const { cards, session, emptyConfirmed } = await fetchFeedCards(config, { fetchFn, sleepFn });
     summary.seen = cards.length;
 
     if (cards.length === 0) {
-      throw new Error('0 cards parsed from Toppreise feed (selector drift or empty/blocked response)');
+      if (!emptyConfirmed) {
+        throw new Error('0 cards parsed from Toppreise feed (selector drift or unexpected HTML)');
+      }
+      summary.reasons['empty-feed'] = 1;
+      summary.finishedAt = nowFn();
+      if (!opts.dryRun) {
+        state.runs.push(summary);
+        saveStateAtomic(opts.statePath, state, summary.finishedAt);
+      }
+      log(`[worker:${summary.mode}] seen=0 (confirmed empty feed) durationMs=${summary.finishedAt - startedAt}`);
+      return { summary, winners: [], nearMisses: [] };
     }
 
     const filtered = filterCandidates(cards, config.filters, config.feed);

@@ -511,4 +511,78 @@ describe('discord delivery & end-to-end CLI', () => {
     assert.equal(run3.summary.qualified, 1);
     assert.equal(chartCalls, 2);
   });
+
+  it('treats confirmed 0-hit Toppreise page as clean ok run while still failing on selector drift', async () => {
+    const dir = makeTmpDir();
+    const cfgPath = path.join(dir, 'config.json');
+    const statePath = path.join(dir, 'state.json');
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      feed: { id: 'empty', ratings: ['2'], categoryMode: 'custom', includeCatIds: ['c200'], pagesPerSource: 1 },
+      filters: { negativeTerms: [], minOffers: 0, shippingBasis: 'product' },
+      scoring: { horizonDays: 365, minPoints: 5, weightRecord: 0.75, minScorePct: 30, minSavingsChf: 5, requireQualified: true },
+      posting: { maxPostsPerRun: 5, cooldownHours: 72, realertDropPct: 5 },
+      http: { feedPacingMs: 0, chartPacingMs: 0, timeoutMs: 5000 }
+    }));
+
+    const EMPTY_CONFIRMED_HTML = `<!doctype html><html><body>
+      <main id="tpMain"><div id="Page_Browsing">
+        <div class="Plugin_MatchingsCountBrowsing" data-state-hits="0"><span class="f_hits">keine Treffer</span></div>
+        <div class="Plugin_MixedBrowsingList"><div class="f_noHits_filtered">Keine Treffer</div></div>
+      </div></main></body></html>`;
+    const DRIFT_HTML = `<!doctype html><html><body>
+      <main id="tpMain"><div id="Page_Browsing">
+        <div class="Plugin_MatchingsCountBrowsing" data-state-hits="1&#39;240"><span class="f_hits">1'240 Treffer</span></div>
+        <div class="Plugin_MixedBrowsingList"><div class="changed-card-markup">broken</div></div>
+      </div></main></body></html>`;
+
+    const adminAlerts = [];
+    const emptyRes = await runWorker(
+      { configPath: cfgPath, statePath, dryRun: false, seedOnly: false, limit: null },
+      {
+        fetchFn: async url => {
+          if (String(url).includes('discord.com')) { adminAlerts.push(url); return new Response('{}', { status: 200 }); }
+          return new Response(EMPTY_CONFIRMED_HTML, { status: 200 });
+        },
+        sleepFn: async () => {},
+        log: () => {},
+        env: { DISCORD_WEBHOOK_URL: FAKE_HOOK, DISCORD_ADMIN_WEBHOOK_URL: FAKE_HOOK }
+      }
+    );
+    assert.equal(emptyRes.summary.status, 'ok');
+    assert.equal(emptyRes.summary.seen, 0);
+    assert.equal(emptyRes.summary.reasons['empty-feed'], 1);
+    assert.equal(adminAlerts.length, 0);
+
+    await assert.rejects(
+      () => runWorker(
+        { configPath: cfgPath, statePath, dryRun: false, seedOnly: false, limit: null },
+        {
+          fetchFn: async url => {
+            if (String(url).includes('discord.com')) { adminAlerts.push(url); return new Response('{}', { status: 200 }); }
+            return new Response(DRIFT_HTML, { status: 200 });
+          },
+          sleepFn: async () => {},
+          log: () => {},
+          env: { DISCORD_WEBHOOK_URL: FAKE_HOOK, DISCORD_ADMIN_WEBHOOK_URL: FAKE_HOOK }
+        }
+      ),
+      /selector drift/i
+    );
+    assert.equal(adminAlerts.length, 1);
+  });
+
+  it('retries sendAdminAlert with thread_name on Discord forum channel 400 error', async () => {
+    const bodies = [];
+    const ok = await sendAdminAlert(FAKE_HOOK, 'worker alert', {
+      fetchFn: async (_url, init) => {
+        bodies.push(JSON.parse(init.body));
+        if (bodies.length === 1) return new Response('{"code":220001,"message":"Webhooks posted to forum channels must have a thread_name"}', { status: 400 });
+        return new Response(null, { status: 204 });
+      }
+    });
+    assert.equal(ok, true);
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0].thread_name, undefined);
+    assert.equal(bodies[1].thread_name, 'toppreise-worker alert');
+  });
 });
