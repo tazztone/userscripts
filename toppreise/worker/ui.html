@@ -412,7 +412,7 @@
           </div>
         </div>
 
-        <div class="grid-3">
+        <div class="grid">
           <label class="field">
             <span class="field-label">Availability</span>
             <select name="feed.availability"></select>
@@ -431,17 +431,7 @@
           <label class="field">
             <span class="field-label">Min release year</span>
             <input name="feed.minYear" type="number" min="0" max="2100">
-            <span class="hint">Skips older products. Set 0 for any year.</span>
-          </label>
-          <label class="field">
-            <span class="field-label">Min price (CHF)</span>
-            <input name="feed.minPriceChf" type="number" min="0" step="1">
-            <span class="hint">0 = no lower limit.</span>
-          </label>
-          <label class="field">
-            <span class="field-label">Max price (CHF)</span>
-            <input name="feed.maxPriceChf" type="number" min="0" step="1">
-            <span class="hint">0 = no upper limit.</span>
+            <span class="hint">Skips older products server-side. 0 = any year.</span>
           </label>
         </div>
       </div>
@@ -459,48 +449,68 @@
       <div class="card-head">
         <div>
           <h2>2. Deal Rules (Filters &amp; Scoring)</h2>
-          <p class="card-desc">Every scanned product is verified against its Toppreise price chart before qualifying.</p>
+          <p class="card-desc">Applies to all fetched products (both Feed Builder and Raw URLs) before verifying price charts.</p>
         </div>
       </div>
-      <div class="grid">
-        <label class="field">
-          <span class="field-label">Minimum discount score (%)</span>
-          <input name="scoring.minScorePct" type="number" min="0" max="100" step="0.5">
-          <span class="hint">Required weighted drop below previous low &amp; median.</span>
-        </label>
-        <label class="field">
-          <span class="field-label">Minimum savings (CHF)</span>
-          <input name="scoring.minSavingsChf" type="number" min="0" step="0.5">
-          <span class="hint">Raise to stop cheap cables/adapters from crowding out big CHF drops.</span>
-        </label>
-        <label class="field">
-          <span class="field-label">Minimum offers</span>
-          <input name="filters.minOffers" type="number" min="0">
-          <span class="hint">0 = any. 2+ skips single-shop pricing errors.</span>
-        </label>
-        <label class="field">
-          <span class="field-label">Price basis</span>
-          <select name="filters.shippingBasis">
-            <option value="product">Product price only</option>
-            <option value="shipping">Total incl. shipping</option>
-          </select>
-          <span class="hint">Ledger tracks each basis separately.</span>
-        </label>
-        <div class="field span-2">
-          <span class="field-label" id="weight-label">Score balance: 75% Prev Low / 25% Median</span>
-          <div class="slider-wrap">
-            <input name="scoring.weightRecord" type="range" min="0" max="1" step="0.05">
-            <div class="slider-ends">
-              <span>0% — Typical median</span>
-              <span>100% — Previous low</span>
+      <div style="display:grid;gap:16px;">
+        <div>
+          <h3>Product filters</h3>
+          <div class="grid-3">
+            <label class="field">
+              <span class="field-label">Min price (CHF)</span>
+              <input name="feed.minPriceChf" type="number" min="0" step="1">
+              <span class="hint">0 = no lower limit.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Max price (CHF)</span>
+              <input name="feed.maxPriceChf" type="number" min="0" step="1">
+              <span class="hint">0 = no upper limit.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Minimum offers</span>
+              <input name="filters.minOffers" type="number" min="0">
+              <span class="hint">0 = any. 2+ skips single-shop outliers.</span>
+            </label>
+          </div>
+          <label class="field" style="margin-top:12px;">
+            <span class="field-label">Exclude words (comma-separated)</span>
+            <input name="filters.negativeTerms" type="text" placeholder="e.g. kabel, folie, ersatzteil, toner">
+            <span class="hint">Skips matching product titles or URLs. Short terms (≤3 chars) match whole words only.</span>
+          </label>
+        </div>
+        <div style="border-top:1px solid var(--line);padding-top:14px;">
+          <h3>Price-chart scoring</h3>
+          <div class="grid-3">
+            <label class="field">
+              <span class="field-label">Minimum discount score (%)</span>
+              <input name="scoring.minScorePct" type="number" min="0" max="100" step="0.5">
+              <span class="hint">Required weighted drop below previous low &amp; median.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Minimum savings (CHF)</span>
+              <input name="scoring.minSavingsChf" type="number" min="0" step="0.5">
+              <span class="hint">Stops cheap cables/adapters from crowding out big CHF drops.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Price basis</span>
+              <select name="filters.shippingBasis">
+                <option value="product">Product price only</option>
+                <option value="shipping">Total incl. shipping</option>
+              </select>
+              <span class="hint">Ledger tracks each basis separately.</span>
+            </label>
+          </div>
+          <div class="field" style="margin-top:12px;">
+            <span class="field-label" id="weight-label">Score balance: 75% Prev Low / 25% Median</span>
+            <div class="slider-wrap">
+              <input name="scoring.weightRecord" type="range" min="0" max="1" step="0.05">
+              <div class="slider-ends">
+                <span>0% — Typical median</span>
+                <span>100% — Previous low</span>
+              </div>
             </div>
           </div>
         </div>
-        <label class="field span-2">
-          <span class="field-label">Exclude words (comma-separated)</span>
-          <input name="filters.negativeTerms" type="text" placeholder="e.g. kabel, folie, ersatzteil, toner">
-          <span class="hint">Skips matching product titles or URLs. Short terms (≤3 chars) match whole words only.</span>
-        </label>
       </div>
     </section>
 
