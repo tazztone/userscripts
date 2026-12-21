@@ -585,4 +585,48 @@ describe('discord delivery & end-to-end CLI', () => {
     assert.equal(bodies[0].thread_name, undefined);
     assert.equal(bodies[1].thread_name, 'toppreise-worker alert');
   });
+
+  it('emits onProgress stages and logs [posted] lines during live run', async () => {
+    const dir = makeTmpDir();
+    const cfgPath = path.join(dir, 'config.json');
+    const statePath = path.join(dir, 'state.json');
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      feed: { id: 'prog', ratings: ['4'], categoryMode: 'custom', includeCatIds: ['c200'], pagesPerSource: 1 },
+      filters: { negativeTerms: [], minOffers: 5, shippingBasis: 'product' },
+      scoring: { horizonDays: 365, minPoints: 5, weightRecord: 0.75, minScorePct: 5, minSavingsChf: 5, requireQualified: true },
+      posting: { maxPostsPerRun: 5, cooldownHours: 72, realertDropPct: 5, forumMode: 'off' },
+      http: { feedPacingMs: 0, chartPacingMs: 0, timeoutMs: 5000 }
+    }));
+
+    const now = Date.now();
+    const series = makeSeries([280, 270, 260, 250, 250, 240, 230, 225, 220, 199.9], now);
+    const stages = [];
+    const logs = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('{"id":"m1"}', { status: 200 });
+    try {
+      const res = await runWorker(
+        { configPath: cfgPath, statePath, dryRun: false, seedOnly: false, limit: null },
+        {
+          fetchFn: async url => {
+            if (String(url).includes('/produktsuche')) return new Response(SAMPLE_CARD_HTML, { status: 200 });
+            if (String(url).includes('/pricechart')) return new Response(JSON.stringify([series, []]), { status: 200 });
+            throw new Error(`Unexpected ${url}`);
+          },
+          sleepFn: async () => {},
+          nowFn: () => now,
+          log: line => logs.push(line),
+          onProgress: ev => stages.push(ev.stage),
+          env: { DISCORD_WEBHOOK_URL: FAKE_HOOK }
+        }
+      );
+      assert.equal(res.summary.posted, 1);
+      assert.ok(stages.includes('feed'));
+      assert.ok(stages.includes('charts'));
+      assert.ok(stages.includes('posting'));
+      assert.ok(logs.some(l => l.startsWith('[posted] ') && l.includes('Crucial T700')));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

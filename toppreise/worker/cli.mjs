@@ -81,6 +81,7 @@ export async function runWorker(opts, deps = {}) {
   const nowFn = deps.nowFn || Date.now;
   const log = deps.log || console.log;
   const env = deps.env || process.env;
+  const onProgress = typeof deps.onProgress === 'function' ? deps.onProgress : null;
   const startedAt = nowFn();
 
   const config = JSON.parse(fs.readFileSync(opts.configPath, 'utf-8'));
@@ -117,7 +118,7 @@ export async function runWorker(opts, deps = {}) {
     }
 
     state = loadState(opts.statePath);
-    const { cards, session, emptyConfirmed } = await fetchFeedCards(config, { fetchFn, sleepFn });
+    const { cards, session, emptyConfirmed } = await fetchFeedCards(config, { fetchFn, sleepFn, onProgress });
     summary.seen = cards.length;
 
     if (cards.length === 0) {
@@ -162,6 +163,7 @@ export async function runWorker(opts, deps = {}) {
     }
 
     if (opts.seedOnly) {
+      onProgress?.({ stage: 'seed', current: filtered.length, total: filtered.length, seen: summary.seen, filtered: filtered.length });
       for (const card of filtered) {
         const key = dealKey(card.pid, basis);
         const existing = state.postedDeals[key];
@@ -192,6 +194,17 @@ export async function runWorker(opts, deps = {}) {
       const k = reason || 'unknown';
       summary.reasons[k] = (summary.reasons[k] || 0) + 1;
     };
+
+    onProgress?.({
+      stage: 'charts',
+      current: 0,
+      total: pending.length,
+      seen: summary.seen,
+      filtered: summary.filtered,
+      cacheHits: summary.cacheHits,
+      qualified: 0,
+      errors: 0
+    });
 
     for (let i = 0; i < pending.length; i++) {
       const card = pending[i];
@@ -225,6 +238,18 @@ export async function runWorker(opts, deps = {}) {
         if (consecutiveErrors >= maxErrors) {
           throw new Error(`Aborting after ${consecutiveErrors} consecutive pricechart errors: ${err?.message || err}`);
         }
+      } finally {
+        onProgress?.({
+          stage: 'charts',
+          current: i + 1,
+          total: pending.length,
+          seen: summary.seen,
+          filtered: summary.filtered,
+          cacheHits: summary.cacheHits,
+          qualified: winners.length,
+          errors: summary.errors,
+          title: card.title
+        });
       }
       if (i < pending.length - 1 && chartPacingMs > 0) await sleepFn(chartPacingMs);
     }
@@ -250,7 +275,9 @@ export async function runWorker(opts, deps = {}) {
       return { summary, winners: toPost, nearMisses: topNearMisses };
     }
 
-    for (const { card, verdict } of toPost) {
+    for (let idx = 0; idx < toPost.length; idx++) {
+      const { card, verdict } = toPost[idx];
+      onProgress?.({ stage: 'posting', current: idx + 1, total: toPost.length, title: card.title });
       const payload = formatDealPayload(card, verdict.stats, posting);
       await sendDeal(webhookUrl, payload, state, posting, { sleepFn });
       const key = dealKey(card.pid, basis);
@@ -267,6 +294,7 @@ export async function runWorker(opts, deps = {}) {
       // Persist immediately after each webhook success so a mid-run failure never double-posts.
       saveStateAtomic(opts.statePath, state, postedAt);
       summary.posted++;
+      log(`[posted] -${verdict.scorePct}% (CHF ${verdict.savingsChf.toFixed(2)}) CHF ${card.price.toFixed(2)} | ${card.title} | ${card.url}`);
       await sleepFn(400);
     }
 

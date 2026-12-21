@@ -241,6 +241,7 @@ describe('worker localhost Web UI', () => {
       runWorkerFn: async (opts, deps) => {
         calls.push({ opts, webhook: deps.env?.DISCORD_WEBHOOK_URL || '' });
         deps.log(`[mock:${opts.seedOnly ? 'seed' : 'live'}]`);
+        deps.onProgress?.({ stage: opts.seedOnly ? 'seed' : 'charts', current: 1, total: 3, filtered: 3 });
         if (opts.seedOnly) await gate;
         return {
           summary: { status: 'ok', mode: opts.seedOnly ? 'seed' : 'live', seen: 4, filtered: 3, checked: 2, qualified: 1, posted: opts.seedOnly ? 0 : 1, errors: 0 },
@@ -277,6 +278,11 @@ describe('worker localhost Web UI', () => {
       body: '{}'
     });
     await new Promise(r => setTimeout(r, 20));
+    const statusDuring = await (await fetch(`${base}/api/status`)).json();
+    assert.equal(statusDuring.running, true);
+    assert.equal(statusDuring.activeRun.progress.stage, 'seed');
+    assert.deepEqual(statusDuring.activeRun.logs, ['[mock:seed]']);
+
     const overlapRun = await fetch(`${base}/api/run`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -441,7 +441,12 @@ export function createUiServer(opts = {}, deps = {}) {
           ...webhooks,
           lockActive: isLockActive(`${statePath}.lock`),
           running: Boolean(activeRun),
-          activeRun,
+          activeRun: activeRun ? {
+            mode: activeRun.mode,
+            startedAt: activeRun.startedAt,
+            progress: activeRun.progress || null,
+            logs: (activeRun.logs || []).slice(-80)
+          } : null,
           stats: {
             postedCount: Object.keys(state.postedDeals || {}).length,
             cacheCount: Object.keys(state.priceCache || {}).length,
@@ -521,11 +526,15 @@ export function createUiServer(opts = {}, deps = {}) {
         }
         const startedAt = Date.now();
         const logs = [];
-        activeRun = { mode: 'seed', startedAt };
+        activeRun = { mode: 'seed', startedAt, progress: { stage: 'starting', current: 0, total: 0 }, logs };
         try {
           const result = await runWorkerFn(
             { configPath, statePath, envPath, dryRun: false, seedOnly: true, limit: null },
-            { log: line => logs.push(String(line)), env: buildWorkerEnv(envPath) }
+            {
+              log: line => logs.push(String(line)),
+              env: buildWorkerEnv(envPath),
+              onProgress: p => { if (activeRun) activeRun.progress = p; }
+            }
           );
           sendJson(res, 200, {
             ok: true,
@@ -552,11 +561,15 @@ export function createUiServer(opts = {}, deps = {}) {
         }
         const startedAt = Date.now();
         const logs = [];
-        activeRun = { mode: 'live', startedAt };
+        activeRun = { mode: 'live', startedAt, progress: { stage: 'starting', current: 0, total: 0 }, logs };
         try {
           const result = await runWorkerFn(
             { configPath, statePath, envPath, dryRun: false, seedOnly: false, limit: null },
-            { log: line => logs.push(String(line)), env: buildWorkerEnv(envPath) }
+            {
+              log: line => logs.push(String(line)),
+              env: buildWorkerEnv(envPath),
+              onProgress: p => { if (activeRun) activeRun.progress = p; }
+            }
           );
           sendJson(res, 200, {
             ok: true,
@@ -581,11 +594,14 @@ export function createUiServer(opts = {}, deps = {}) {
         }
         const startedAt = Date.now();
         const logs = [];
-        activeRun = { mode: 'dry-run', startedAt };
+        activeRun = { mode: 'dry-run', startedAt, progress: { stage: 'starting', current: 0, total: 0 }, logs };
         try {
           const result = await runWorkerFn(
             { configPath, statePath, envPath, dryRun: true, seedOnly: false, limit: null },
-            { log: line => logs.push(String(line)) }
+            {
+              log: line => logs.push(String(line)),
+              onProgress: p => { if (activeRun) activeRun.progress = p; }
+            }
           );
           const payload = {
             ok: true,

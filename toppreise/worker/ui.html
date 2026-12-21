@@ -295,7 +295,23 @@
     margin: 10px 0 0;
   }
   .muted { color: var(--muted); }
-  .mono { font-family: ui-monospace, SFMono-Regular, monospace; }
+  .mono { font-family: ui-monospace, SFMono-Regular, monospace; white-space: nowrap; }
+  .nowrap { white-space: nowrap; }
+  .progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--input);
+    border: 1px solid var(--line);
+    overflow: hidden;
+    margin: 0 0 12px;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.25s ease;
+  }
   .hidden { display: none !important; }
   .table-wrap { overflow-x: auto; }
   .empty { padding: 14px; text-align: center; color: var(--muted); font-size: 13px; border: 1px dashed var(--line); border-radius: 8px; }
@@ -370,10 +386,11 @@
       </div>
       <button id="btn-close-dry" class="ghost sm">Dismiss</button>
     </div>
+    <div id="run-progress-wrap" class="progress-track hidden"><div id="run-progress-bar" class="progress-fill"></div></div>
     <div id="dry-reasons" class="chip-group" style="margin-bottom:12px;"></div>
     <div id="dry-tables"></div>
     <details id="dry-log-details" open style="margin-top:12px;">
-      <summary>Dry-run log</summary>
+      <summary id="dry-log-summary">Run log</summary>
       <pre id="dry-logs"></pre>
     </details>
   </section>
@@ -701,6 +718,7 @@ let lastPreviewSig = '';
 let webhookConfigured = false;
 let runInFlight = false;
 let showingActionResult = false;
+let statusPollTimer = null;
 
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -1177,10 +1195,10 @@ function renderDealTable(title, subtitle, items, showReason) {
       el('td', { className: 'mono', text: '-' + d.scorePct + '%' }),
       el('td', { className: 'mono', text: 'CHF ' + Number(d.savingsChf).toFixed(2) }),
       el('td', { className: 'mono', text: 'CHF ' + Number(d.price).toFixed(2) }),
-      el('td', { text: String(d.offerCount || 0) }),
+      el('td', { className: 'nowrap', text: String(d.offerCount || 0) }),
       titleCell
     ];
-    if (showReason) cells.push(el('td', { className: 'muted', text: reasonText(d.reason) }));
+    if (showReason) cells.push(el('td', { className: 'muted nowrap', text: reasonText(d.reason) }));
     tbody.appendChild(el('tr', {}, cells));
   }
   table.appendChild(tbody);
@@ -1243,7 +1261,14 @@ async function loadStatus() {
     })
   );
 
-  if (data.lastDryRun && !showingActionResult) renderDryRunResult(data.lastDryRun);
+  if (data.running && data.activeRun) {
+    renderActiveProgress(data.activeRun);
+    if (!statusPollTimer) startStatusPoll();
+  } else {
+    $('#run-progress-wrap').classList.add('hidden');
+    if (statusPollTimer && !runInFlight) stopStatusPoll();
+    if (data.lastDryRun && !showingActionResult) renderDryRunResult(data.lastDryRun);
+  }
 
   const runsPanel = $('#runs-panel');
   if (!data.runs.length) {
@@ -1311,6 +1336,64 @@ async function saveConfig() {
   }
 }
 
+function logLabelForMode(mode) {
+  return mode === 'live' ? 'Live run log' : (mode === 'seed' ? 'Seed log' : 'Dry-run log');
+}
+
+function renderActiveProgress(active) {
+  const mode = active?.mode || 'dry-run';
+  const p = active?.progress || {};
+  const elapsedSec = active?.startedAt ? Math.max(0, Math.round((Date.now() - active.startedAt) / 1000)) : 0;
+  const heading = mode === 'live' ? 'Live Run in Progress...' : (mode === 'seed' ? 'Seeding Feed...' : 'Dry-Run Running...');
+  $('#dry-results').classList.remove('hidden');
+  $('#dry-heading').textContent = heading + ' (' + elapsedSec + 's)';
+  $('#dry-log-summary').textContent = logLabelForMode(mode);
+
+  let text = 'Starting...';
+  let pct = 5;
+  if (p.stage === 'feed') {
+    const total = Math.max(1, Number(p.total || 1));
+    text = 'Fetching Toppreise feed page ' + (p.current || 1) + ' / ' + total + (p.seen ? ' (' + p.seen + ' items so far)' : '') + '...';
+    pct = Math.min(20, Math.round(((p.current || 0) / total) * 20));
+  } else if (p.stage === 'seed') {
+    text = 'Recording ' + (p.filtered ?? 0) + ' current items in state.json (0 Discord posts)...';
+    pct = 80;
+  } else if (p.stage === 'charts') {
+    const total = Number(p.total || 0);
+    const cur = Number(p.current || 0);
+    text = total > 0
+      ? 'Checking price charts: ' + cur + ' / ' + total + ' (' + (p.qualified ?? 0) + ' qualified, ' + (p.cacheHits ?? 0) + ' cached, ' + (p.errors ?? 0) + ' errors)'
+      : 'No uncached charts to check (' + (p.cacheHits ?? 0) + ' cached skips)...';
+    if (p.title) text += ' — ' + String(p.title).slice(0, 60);
+    pct = total > 0 ? Math.min(95, 20 + Math.round((cur / total) * 75)) : 90;
+  } else if (p.stage === 'posting') {
+    const total = Math.max(1, Number(p.total || 1));
+    text = 'Posting deal ' + (p.current || 1) + ' / ' + total + ' to Discord' + (p.title ? ' — ' + String(p.title).slice(0, 60) : '') + '...';
+    pct = Math.min(99, 95 + Math.round(((p.current || 0) / total) * 4));
+  }
+
+  $('#dry-summary').textContent = text;
+  $('#run-progress-wrap').classList.remove('hidden');
+  $('#run-progress-bar').style.width = pct + '%';
+  if (Array.isArray(active?.logs) && active.logs.length) {
+    $('#dry-logs').textContent = active.logs.join('\n');
+  }
+}
+
+function startStatusPoll() {
+  stopStatusPoll();
+  statusPollTimer = setInterval(() => {
+    loadStatus().catch(() => {});
+  }, 1200);
+}
+
+function stopStatusPoll() {
+  if (statusPollTimer) {
+    clearInterval(statusPollTimer);
+    statusPollTimer = null;
+  }
+}
+
 function setActionButtonsBusy(busy) {
   runInFlight = busy;
   $('#btn-clear-cache').disabled = busy;
@@ -1323,10 +1406,12 @@ function renderDryRunResult(res) {
   const s = res.summary || {};
   const mode = res.mode || s.mode || 'dry-run';
   const titleBase = mode === 'live' ? 'Live Run' : (mode === 'seed' ? 'Seed Feed' : 'Last Dry-Run');
+  $('#run-progress-wrap').classList.add('hidden');
   $('#dry-results').classList.remove('hidden');
   $('#dry-heading').textContent = res.finishedAt
     ? titleBase + ' (' + fmtTime(res.finishedAt) + ')'
     : titleBase + ' Result';
+  $('#dry-log-summary').textContent = logLabelForMode(mode);
   if (res.ok === false || res.error) {
     $('#dry-summary').textContent = 'Error: ' + (res.error || (titleBase + ' failed'));
     $('#dry-reasons').replaceChildren();
@@ -1369,20 +1454,20 @@ async function executeDryRun() {
   showingActionResult = false;
   setActionButtonsBusy(true);
   $('#btn-dry-run').textContent = 'Running...';
-  $('#dry-results').classList.remove('hidden');
-  $('#dry-heading').textContent = 'Dry-Run Running...';
-  $('#dry-summary').textContent = 'Checking Toppreise feed & price charts (usually 30–60s)...';
   $('#dry-reasons').replaceChildren();
   $('#dry-tables').replaceChildren();
   $('#dry-logs').textContent = 'Waiting for run output...';
   $('#dry-log-details').open = true;
+  renderActiveProgress({ mode: 'dry-run', startedAt: Date.now(), progress: { stage: 'starting' } });
   $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  startStatusPoll();
   try {
     const res = await api('/api/dry-run', 'POST', {});
     renderDryRunResult(res);
   } catch (err) {
     renderDryRunResult({ ok: false, mode: 'dry-run', finishedAt: Date.now(), error: err.message, logs: [] });
   } finally {
+    stopStatusPoll();
     $('#btn-dry-run').textContent = 'Run Dry-Run';
     setActionButtonsBusy(false);
     await loadStatus();
@@ -1398,14 +1483,13 @@ async function executeSeed() {
   showingActionResult = true;
   setActionButtonsBusy(true);
   $('#btn-seed').textContent = 'Seeding...';
-  $('#dry-results').classList.remove('hidden');
-  $('#dry-heading').textContent = 'Seeding Feed...';
-  $('#dry-summary').textContent = 'Fetching Toppreise feed and recording current items in state.json...';
   $('#dry-reasons').replaceChildren();
   $('#dry-tables').replaceChildren();
   $('#dry-logs').textContent = 'Waiting for seed output...';
   $('#dry-log-details').open = true;
+  renderActiveProgress({ mode: 'seed', startedAt: Date.now(), progress: { stage: 'starting' } });
   $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  startStatusPoll();
   try {
     const res = await api('/api/seed', 'POST', {});
     renderDryRunResult(res);
@@ -1414,6 +1498,7 @@ async function executeSeed() {
     renderDryRunResult({ ok: false, mode: 'seed', finishedAt: Date.now(), error: err.message, logs: [] });
     showGlobalMsg('err', err.message);
   } finally {
+    stopStatusPoll();
     $('#btn-seed').textContent = 'Seed Feed';
     setActionButtonsBusy(false);
     await loadStatus();
@@ -1430,14 +1515,13 @@ async function executeLiveRun() {
   showingActionResult = true;
   setActionButtonsBusy(true);
   $('#btn-run-live').textContent = 'Running...';
-  $('#dry-results').classList.remove('hidden');
-  $('#dry-heading').textContent = 'Live Run in Progress...';
-  $('#dry-summary').textContent = 'Scanning Toppreise, verifying price charts, and posting qualified deals...';
   $('#dry-reasons').replaceChildren();
   $('#dry-tables').replaceChildren();
   $('#dry-logs').textContent = 'Waiting for live run output...';
   $('#dry-log-details').open = true;
+  renderActiveProgress({ mode: 'live', startedAt: Date.now(), progress: { stage: 'starting' } });
   $('#dry-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  startStatusPoll();
   try {
     const res = await api('/api/run', 'POST', {});
     renderDryRunResult(res);
@@ -1446,6 +1530,7 @@ async function executeLiveRun() {
     renderDryRunResult({ ok: false, mode: 'live', finishedAt: Date.now(), error: err.message, logs: [] });
     showGlobalMsg('err', err.message);
   } finally {
+    stopStatusPoll();
     $('#btn-run-live').textContent = 'Run Live';
     setActionButtonsBusy(false);
     await loadStatus();

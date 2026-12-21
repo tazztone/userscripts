@@ -179,7 +179,7 @@ export function resolveFeedPlan(feed = {}, origin = DEFAULT_ORIGIN) {
   };
 }
 
-export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleepFn = defaultSleep, origin = DEFAULT_ORIGIN } = {}) {
+export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleepFn = defaultSleep, origin = DEFAULT_ORIGIN, onProgress = null } = {}) {
   const feed = config.feed || {};
   const http = config.http || {};
   const basis = config.filters?.shippingBasis === 'shipping' ? 'shipping' : 'product';
@@ -196,6 +196,7 @@ export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleep
 
   for (let i = 0; i < plan.length; i++) {
     const step = plan[i];
+    onProgress?.({ stage: 'feed', current: i + 1, total: plan.length, seen: batches.reduce((s, b) => s + b.items.length, 0) });
     // Never send X-Requested-With on GET /produktsuche: Toppreise WAF returns 403.
     let html = '';
     for (let attempt = 0; attempt < 2; attempt++) {
