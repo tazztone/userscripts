@@ -18,8 +18,12 @@ import {
 
 const defaultSleep = ms => (ms > 0 ? new Promise(r => setTimeout(r, ms)) : Promise.resolve());
 
+// /produktsuche cards omit dealer names; merge offers onto price line to avoid orphan "+N".
+export const DEFAULT_WORKER_LAYOUT = '## {title}\n# {price} +{offers}\n{prevlow}\n{median}\n{link}';
+
 export function formatDealPayload(deal, stats, postingConfig = {}) {
-  const recipe = String(postingConfig.recipe || '').trim() || DEFAULT_LAYOUT;
+  const configured = String(postingConfig.recipe || '').trim();
+  const recipe = configured || (deal.dealer ? DEFAULT_LAYOUT : DEFAULT_WORKER_LAYOUT);
   const refs = resolveShareFields(deal.price, stats);
   const fields = {
     title: deal.title || `Produkt ${deal.pid}`,

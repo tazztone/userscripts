@@ -7,11 +7,14 @@ import path from 'node:path';
 const STATE_VERSION = 1;
 const MAX_RUNS = 50;
 const MAX_AGE_MS = 120 * 86400 * 1000;
+const MAX_CACHE_AGE_MS = 30 * 86400 * 1000;
 
 export const emptyState = () => ({
   version: STATE_VERSION,
   forumDetected: {},
   postedDeals: {},
+  priceCache: {},
+  priceCacheSig: '',
   runs: []
 });
 
@@ -28,6 +31,8 @@ export function loadState(filePath) {
       version: STATE_VERSION,
       forumDetected: parsed.forumDetected && typeof parsed.forumDetected === 'object' ? parsed.forumDetected : {},
       postedDeals: parsed.postedDeals && typeof parsed.postedDeals === 'object' ? parsed.postedDeals : {},
+      priceCache: parsed.priceCache && typeof parsed.priceCache === 'object' ? parsed.priceCache : {},
+      priceCacheSig: typeof parsed.priceCacheSig === 'string' ? parsed.priceCacheSig : '',
       runs: Array.isArray(parsed.runs) ? parsed.runs : []
     };
   } catch (err) {
@@ -47,10 +52,19 @@ export function saveStateAtomic(filePath, state, nowMs = Date.now()) {
     prunedDeals[k] = v;
   }
 
+  const prunedCache = {};
+  for (const [k, v] of Object.entries(state.priceCache || {})) {
+    const ts = Number(v?.checkedAt || 0);
+    if (ts > 0 && nowMs - ts > MAX_CACHE_AGE_MS) continue;
+    prunedCache[k] = v;
+  }
+
   const next = {
     version: STATE_VERSION,
     forumDetected: state.forumDetected || {},
     postedDeals: prunedDeals,
+    priceCache: prunedCache,
+    priceCacheSig: typeof state.priceCacheSig === 'string' ? state.priceCacheSig : '',
     runs: Array.isArray(state.runs) ? state.runs.slice(-MAX_RUNS) : []
   };
 
@@ -85,6 +99,34 @@ export function shouldCheckPriceChart(entry, cardPriceCents, nowMs, { cooldownHo
   if (elapsed < cooldownMs) return false;
 
   return cardPriceCents < entry.lastPostedPriceCents;
+}
+
+export function scoringSignature(scoring = {}) {
+  const num = (v, def) => (Number.isFinite(Number(v)) ? Number(v) : def);
+  return [
+    num(scoring.horizonDays, 365),
+    num(scoring.minPoints, 5),
+    num(scoring.weightRecord, 0.75),
+    Math.max(0, num(scoring.minScorePct, 0)),
+    Math.max(0, num(scoring.minSavingsChf, 0)),
+    scoring.requireQualified !== false ? 1 : 0
+  ].join(':');
+}
+
+/**
+ * Skips redundant pricechart calls for cards recently evaluated as non-qualified
+ * when card price and scoring signature have not changed.
+ */
+export function shouldUsePriceCache(cacheEntry, cardPriceCents, nowMs, { rejectCacheHours = 24 } = {}) {
+  const ttlHours = Number(rejectCacheHours);
+  if (!Number.isFinite(ttlHours) || ttlHours <= 0) return false;
+  if (!cacheEntry || !Number.isFinite(cacheEntry.checkedPriceCents) || !Number.isFinite(cacheEntry.checkedAt)) {
+    return false;
+  }
+  if (!Number.isFinite(cardPriceCents) || cardPriceCents <= 0) return false;
+  if (cacheEntry.checkedPriceCents !== cardPriceCents) return false;
+  const elapsed = nowMs - cacheEntry.checkedAt;
+  return elapsed >= 0 && elapsed < ttlHours * 3600 * 1000;
 }
 
 export function isProcessAlive(pid) {

@@ -11,6 +11,8 @@ import {
   saveStateAtomic,
   dealKey,
   shouldCheckPriceChart,
+  scoringSignature,
+  shouldUsePriceCache,
   acquireLock,
   releaseLock
 } from './lib/state.mjs';
@@ -96,10 +98,12 @@ export async function runWorker(opts, deps = {}) {
     mode: opts.seedOnly ? 'seed' : (opts.dryRun ? 'dry-run' : 'live'),
     seen: 0,
     filtered: 0,
+    cacheHits: 0,
     checked: 0,
     qualified: 0,
     posted: 0,
     errors: 0,
+    reasons: {},
     error: ''
   };
 
@@ -124,11 +128,28 @@ export async function runWorker(opts, deps = {}) {
     summary.filtered = filtered.length;
 
     const posting = config.posting || {};
+    const rejectCacheHours = config.http?.rejectCacheHours ?? 24;
+    const sig = scoringSignature(config.scoring);
+    const cacheValid = state.priceCacheSig === sig;
+    if (!cacheValid) {
+      state.priceCache = {};
+      state.priceCacheSig = sig;
+    }
+
     const nowMs = nowFn();
-    const pending = filtered.filter(card => {
-      const entry = state.postedDeals[dealKey(card.pid, basis)];
-      return shouldCheckPriceChart(entry, card.priceCents, nowMs, posting);
-    });
+    const pending = [];
+    for (const card of filtered) {
+      const key = dealKey(card.pid, basis);
+      const entry = state.postedDeals[key];
+      if (!shouldCheckPriceChart(entry, card.priceCents, nowMs, posting)) continue;
+      if (cacheValid && shouldUsePriceCache(state.priceCache[key], card.priceCents, nowMs, { rejectCacheHours })) {
+        summary.cacheHits++;
+        const cachedReason = state.priceCache[key]?.reason || 'cached';
+        summary.reasons[cachedReason] = (summary.reasons[cachedReason] || 0) + 1;
+        continue;
+      }
+      pending.push(card);
+    }
 
     if (opts.seedOnly) {
       for (const card of filtered) {
@@ -149,27 +170,46 @@ export async function runWorker(opts, deps = {}) {
       state.runs.push(summary);
       saveStateAtomic(opts.statePath, state, nowMs);
       log(`[worker:seed] seen=${summary.seen} filtered=${summary.filtered} seeded=${filtered.length} durationMs=${summary.finishedAt - startedAt}`);
-      return { summary, winners: [] };
+      return { summary, winners: [], nearMisses: [] };
     }
 
     const chartPacingMs = Math.max(0, Number(config.http?.chartPacingMs ?? 700));
     const maxErrors = Math.max(1, Number(config.http?.maxConsecutiveErrors ?? 3));
     let consecutiveErrors = 0;
     const winners = [];
+    const nearMisses = [];
+    const bumpReason = reason => {
+      const k = reason || 'unknown';
+      summary.reasons[k] = (summary.reasons[k] || 0) + 1;
+    };
 
     for (let i = 0; i < pending.length; i++) {
       const card = pending[i];
+      const key = dealKey(card.pid, basis);
       try {
         const { series, actualBasis } = await fetchPriceSeries(card.pid, { basis, session, config, fetchFn, sleepFn });
         consecutiveErrors = 0;
         summary.checked++;
-        if (actualBasis !== basis || !series) continue;
+        if (actualBasis !== basis || !series) {
+          bumpReason('no-series');
+          state.priceCache[key] = { checkedPriceCents: card.priceCents, checkedAt: nowMs, reason: 'no-series' };
+          continue;
+        }
         const verdict = evaluateCandidate(card, series, config.scoring, nowMs);
         if (verdict?.qualified) {
+          delete state.priceCache[key];
           winners.push({ card, verdict });
+        } else {
+          const reason = verdict?.reason || 'no-stats';
+          bumpReason(reason);
+          state.priceCache[key] = { checkedPriceCents: card.priceCents, checkedAt: nowMs, reason };
+          if (reason === 'min-score' || reason === 'min-savings') {
+            nearMisses.push({ card, verdict });
+          }
         }
       } catch (err) {
         summary.errors++;
+        bumpReason('error');
         consecutiveErrors++;
         if (err?.wafBlocked) throw err;
         if (consecutiveErrors >= maxErrors) {
@@ -180,18 +220,24 @@ export async function runWorker(opts, deps = {}) {
     }
 
     winners.sort((a, b) => (b.verdict.scorePct - a.verdict.scorePct) || (b.verdict.savingsChf - a.verdict.savingsChf));
+    nearMisses.sort((a, b) => (b.verdict.scorePct - a.verdict.scorePct) || (b.verdict.savingsChf - a.verdict.savingsChf));
+    const topNearMisses = nearMisses.slice(0, 5);
     summary.qualified = winners.length;
 
     const maxPosts = opts.limit ?? Math.max(1, Number(posting.maxPostsPerRun ?? 5));
     const toPost = winners.slice(0, maxPosts);
+    const reasonSummary = Object.entries(summary.reasons).map(([k, v]) => `${k}=${v}`).join(' ');
 
     if (opts.dryRun) {
       for (const { card, verdict } of toPost) {
         log(`[dry-run] -${verdict.scorePct}% (CHF ${verdict.savingsChf.toFixed(2)}) CHF ${card.price.toFixed(2)} | ${card.title} | ${card.url}`);
       }
+      for (const { card, verdict } of topNearMisses.slice(0, 3)) {
+        log(`[near-miss] -${verdict.scorePct}% (CHF ${verdict.savingsChf.toFixed(2)}) CHF ${card.price.toFixed(2)} | ${verdict.reason} | ${card.title}`);
+      }
       summary.finishedAt = nowFn();
-      log(`[worker:dry-run] seen=${summary.seen} filtered=${summary.filtered} pending=${pending.length} checked=${summary.checked} qualified=${summary.qualified} wouldPost=${toPost.length} errors=${summary.errors} durationMs=${summary.finishedAt - startedAt}`);
-      return { summary, winners: toPost };
+      log(`[worker:dry-run] seen=${summary.seen} filtered=${summary.filtered} cacheHits=${summary.cacheHits} pending=${pending.length} checked=${summary.checked} qualified=${summary.qualified} wouldPost=${toPost.length} errors=${summary.errors}${reasonSummary ? ` reasons(${reasonSummary})` : ''} durationMs=${summary.finishedAt - startedAt}`);
+      return { summary, winners: toPost, nearMisses: topNearMisses };
     }
 
     for (const { card, verdict } of toPost) {
@@ -222,9 +268,9 @@ export async function runWorker(opts, deps = {}) {
 
     summary.finishedAt = nowFn();
     state.runs.push(summary);
-    saveStateAtomic(opts.statePath, state, nowMs);
-    log(`[worker:live] seen=${summary.seen} filtered=${summary.filtered} checked=${summary.checked} qualified=${summary.qualified} posted=${summary.posted} errors=${summary.errors} durationMs=${summary.finishedAt - startedAt}`);
-    return { summary, winners: toPost };
+    saveStateAtomic(opts.statePath, state, summary.finishedAt);
+    log(`[worker:live] seen=${summary.seen} filtered=${summary.filtered} cacheHits=${summary.cacheHits} checked=${summary.checked} qualified=${summary.qualified} posted=${summary.posted} errors=${summary.errors}${reasonSummary ? ` reasons(${reasonSummary})` : ''} durationMs=${summary.finishedAt - startedAt}`);
+    return { summary, winners: toPost, nearMisses: topNearMisses };
   } catch (err) {
     summary.status = 'error';
     summary.error = String(err?.message || err);

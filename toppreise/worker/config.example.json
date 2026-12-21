@@ -39,6 +39,7 @@
   "http": {
     "feedPacingMs": 500,
     "chartPacingMs": 700,
+    "rejectCacheHours": 24,
     "timeoutMs": 15000,
     "maxConsecutiveErrors": 3
   }

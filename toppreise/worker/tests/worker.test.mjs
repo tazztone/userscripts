@@ -8,6 +8,8 @@ import {
   saveStateAtomic,
   dealKey,
   shouldCheckPriceChart,
+  scoringSignature,
+  shouldUsePriceCache,
   acquireLock,
   releaseLock
 } from '../lib/state.mjs';
@@ -21,9 +23,11 @@ import {
   validateToppreiseUrl,
   appendSearchQuery,
   resolveFeedPlan,
-  fetchFeedCards
+  fetchFeedCards,
+  fetchPriceSeries
 } from '../lib/toppreise.mjs';
 import {
+  DEFAULT_WORKER_LAYOUT,
   formatDealPayload,
   sendDeal,
   sendAdminAlert
@@ -142,6 +146,34 @@ describe('state ledger & cooldown gating', () => {
     assert.equal(acquireLock(lockPath), true);
     releaseLock(lockPath);
   });
+
+  it('gates rejected priceCache entries by price, TTL, and scoringSignature and prunes at 30d', () => {
+    const now = 1_700_000_000_000;
+    const entry = { checkedPriceCents: 19990, checkedAt: now - 6 * HOUR, reason: 'min-score' };
+    assert.equal(shouldUsePriceCache(entry, 19990, now, { rejectCacheHours: 24 }), true);
+    assert.equal(shouldUsePriceCache(entry, 19900, now, { rejectCacheHours: 24 }), false);
+    assert.equal(shouldUsePriceCache(entry, 19990, now + 20 * HOUR, { rejectCacheHours: 24 }), false);
+    assert.equal(shouldUsePriceCache(entry, 19990, now, { rejectCacheHours: 0 }), false);
+
+    assert.notEqual(
+      scoringSignature({ minScorePct: 30, weightRecord: 0.75 }),
+      scoringSignature({ minScorePct: 20, weightRecord: 0.75 })
+    );
+
+    const dir = makeTmpDir();
+    const statePath = path.join(dir, 'state.json');
+    saveStateAtomic(statePath, {
+      priceCacheSig: 'sig-a',
+      priceCache: {
+        'fresh:product': { checkedPriceCents: 1000, checkedAt: now - DAY, reason: 'markup' },
+        'stale:product': { checkedPriceCents: 1000, checkedAt: now - 40 * DAY, reason: 'markup' }
+      }
+    }, now);
+    const loaded = loadState(statePath);
+    assert.equal(loaded.priceCacheSig, 'sig-a');
+    assert.ok(loaded.priceCache['fresh:product']);
+    assert.equal(loaded.priceCache['stale:product'], undefined);
+  });
 });
 
 describe('toppreise extraction, filtering & scoring', () => {
@@ -251,6 +283,70 @@ describe('toppreise extraction, filtering & scoring', () => {
     assert.deepEqual(seenUrls, urlPlan.plan.map(s => s.url));
     assert.equal(res.cards.length, 2);
   });
+
+  it('retries once on transient 502/503 and feed 429, never retrying 403', async () => {
+    let feedAttempts = 0;
+    const feedRes = await fetchFeedCards(
+      { feed: { urls: ['https://www.toppreise.ch/produktsuche?cpsids=c200'] }, http: { feedPacingMs: 0, timeoutMs: 5000 } },
+      {
+        fetchFn: async () => {
+          feedAttempts++;
+          if (feedAttempts === 1) return new Response('bad gw', { status: 502 });
+          return new Response(SAMPLE_CARD_HTML, { status: 200 });
+        },
+        sleepFn: async () => {}
+      }
+    );
+    assert.equal(feedAttempts, 2);
+    assert.equal(feedRes.cards.length, 2);
+
+    let feed429Attempts = 0;
+    const feed429Res = await fetchFeedCards(
+      { feed: { urls: ['https://www.toppreise.ch/produktsuche?cpsids=c200'] }, http: { feedPacingMs: 0, timeoutMs: 5000 } },
+      {
+        fetchFn: async () => {
+          feed429Attempts++;
+          if (feed429Attempts === 1) return new Response('slow down', { status: 429, headers: { 'retry-after': '0' } });
+          return new Response(SAMPLE_CARD_HTML, { status: 200 });
+        },
+        sleepFn: async () => {}
+      }
+    );
+    assert.equal(feed429Attempts, 2);
+    assert.equal(feed429Res.cards.length, 2);
+
+    let feed403Attempts = 0;
+    await assert.rejects(
+      () => fetchFeedCards(
+        { feed: { urls: ['https://www.toppreise.ch/produktsuche?cpsids=c200'] }, http: { feedPacingMs: 0, timeoutMs: 5000 } },
+        {
+          fetchFn: async () => {
+            feed403Attempts++;
+            return new Response('forbidden', { status: 403 });
+          },
+          sleepFn: async () => {}
+        }
+      ),
+      err => err.wafBlocked === true
+    );
+    assert.equal(feed403Attempts, 1);
+
+    let chartAttempts = 0;
+    const series = makeSeries([100, 90, 80]);
+    const chartRes = await fetchPriceSeries('853103', {
+      basis: 'product',
+      session: { cookies: new Map(), referer: 'https://www.toppreise.ch/produktsuche' },
+      config: { http: { timeoutMs: 5000 } },
+      fetchFn: async () => {
+        chartAttempts++;
+        if (chartAttempts === 1) return new Response('unavailable', { status: 503 });
+        return new Response(JSON.stringify([series, []]), { status: 200 });
+      },
+      sleepFn: async () => {}
+    });
+    assert.equal(chartAttempts, 2);
+    assert.equal(chartRes.series.length, 3);
+  });
 });
 
 describe('discord delivery & end-to-end CLI', () => {
@@ -260,6 +356,16 @@ describe('discord delivery & end-to-end CLI', () => {
     const payload = formatDealPayload(deal, stats, {});
     assert.match(payload.content, /Crucial T700/);
     assert.match(payload.content, /CHF 199\.90/);
+
+    // No dealer on /produktsuche cards -> offers merge onto price line (no orphan "+5").
+    const noDealerPayload = formatDealPayload({ ...deal, dealer: '' }, stats, {});
+    assert.match(noDealerPayload.content, /^# 💰 CHF 199\.90 \+12$/m);
+    assert.match(noDealerPayload.forumContent, /^# 💰 CHF 199\.90 \+12$/m);
+    assert.doesNotMatch(noDealerPayload.content, /^# \+12$/m);
+    assert.ok(DEFAULT_WORKER_LAYOUT.includes('{price} +{offers}'));
+
+    const customPayload = formatDealPayload({ ...deal, dealer: '' }, stats, { recipe: '## {title}\n{price}' });
+    assert.equal(customPayload.content.split('\n').length, 2);
 
     const origFetch = globalThis.fetch;
     const calls = [];
@@ -344,5 +450,65 @@ describe('discord delivery & end-to-end CLI', () => {
     assert.equal(dryFresh.summary.checked, 1);
     assert.equal(dryFresh.summary.qualified, 1);
     assert.equal(fs.existsSync(freshState), false);
+  });
+
+  it('caches rejected cards, populates reasons/nearMisses, and invalidates on scoring change', async () => {
+    const dir = makeTmpDir();
+    const cfgPath = path.join(dir, 'config.json');
+    const statePath = path.join(dir, 'state.json');
+    const writeCfg = minScorePct => fs.writeFileSync(cfgPath, JSON.stringify({
+      feed: { id: 't', ratings: ['4'], categoryMode: 'custom', includeCatIds: ['c200'], pagesPerSource: 1 },
+      filters: { negativeTerms: [], minOffers: 5, shippingBasis: 'product' },
+      scoring: { horizonDays: 365, minPoints: 5, weightRecord: 0.5, minScorePct, minSavingsChf: 5, requireQualified: true },
+      posting: { maxPostsPerRun: 5, cooldownHours: 72, realertDropPct: 5 },
+      http: { feedPacingMs: 0, chartPacingMs: 0, rejectCacheHours: 24, timeoutMs: 5000 }
+    }));
+    writeCfg(30);
+
+    const now = Date.now();
+    // ~17-20% discount -> below minScorePct 30, qualifies at minScorePct 10.
+    const series = makeSeries([280, 270, 260, 250, 250, 240, 230, 225, 220, 199.9], now);
+    let chartCalls = 0;
+    const fetchFn = async url => {
+      if (String(url).includes('/produktsuche')) {
+        return new Response(SAMPLE_CARD_HTML, { status: 200, headers: { 'set-cookie': 's=1; Path=/' } });
+      }
+      if (String(url).includes('/pricechart')) {
+        chartCalls++;
+        return new Response(JSON.stringify([series, []]), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const run1 = await runWorker(
+      { configPath: cfgPath, statePath, dryRun: false, seedOnly: false, limit: null },
+      { fetchFn, sleepFn: async () => {}, nowFn: () => now, log: () => {}, env: { DISCORD_WEBHOOK_URL: FAKE_HOOK } }
+    );
+    assert.equal(run1.summary.checked, 1);
+    assert.equal(run1.summary.posted, 0);
+    assert.equal(run1.summary.reasons['min-score'], 1);
+    assert.equal(run1.nearMisses.length, 1);
+    assert.equal(chartCalls, 1);
+
+    // Second run within 24h at same price & config skips pricechart via priceCache.
+    const run2 = await runWorker(
+      { configPath: cfgPath, statePath, dryRun: true, seedOnly: false, limit: null },
+      { fetchFn, sleepFn: async () => {}, nowFn: () => now + HOUR, log: () => {}, env: {} }
+    );
+    assert.equal(run2.summary.checked, 0);
+    assert.equal(run2.summary.cacheHits, 1);
+    assert.equal(run2.summary.reasons['min-score'], 1);
+    assert.equal(chartCalls, 1);
+
+    // Changing minScorePct invalidates priceCacheSig automatically.
+    writeCfg(10);
+    const run3 = await runWorker(
+      { configPath: cfgPath, statePath, dryRun: true, seedOnly: false, limit: null },
+      { fetchFn, sleepFn: async () => {}, nowFn: () => now + HOUR, log: () => {}, env: {} }
+    );
+    assert.equal(run3.summary.cacheHits, 0);
+    assert.equal(run3.summary.checked, 1);
+    assert.equal(run3.summary.qualified, 1);
+    assert.equal(chartCalls, 2);
   });
 });

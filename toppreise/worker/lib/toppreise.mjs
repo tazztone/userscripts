@@ -60,6 +60,8 @@ function parseRetryAfterMs(headerVal) {
   return 0;
 }
 
+const isRetryableHttpStatus = status => status === 429 || (status >= 500 && status < 600);
+
 function extractDealerInfo(card, useShipping) {
   const row = extractCheapestDealerRow(card, useShipping);
   if (!row) return { dealer: '', dealerUrl: '' };
@@ -185,32 +187,40 @@ export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleep
   for (let i = 0; i < plan.length; i++) {
     const step = plan[i];
     // Never send X-Requested-With on GET /produktsuche: Toppreise WAF returns 403.
-    const cookieHeader = serializeCookieJar(cookies);
-    const res = await fetchFn(step.url, {
-      method: 'GET',
-      headers: {
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'de-CH,de;q=0.9,en;q=0.8',
-        'User-Agent': DEFAULT_UA,
-        ...(cookieHeader ? { Cookie: cookieHeader } : {})
-      },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    updateCookieJar(cookies, res.headers);
-    if (res.status === 403 || res.status === 429) {
-      const err = new Error(`Feed HTTP ${res.status} on ${step.url}`);
-      err.status = res.status;
-      err.wafBlocked = res.status === 403;
-      throw err;
-    }
-    if (!res.ok) throw new Error(`Feed HTTP ${res.status} on ${step.url}`);
-
-    const html = await res.text();
-    if (/<title>\s*Kurze Pr(?:ü|&uuml;|&#252;)fung\s*<\/title>/i.test(html)) {
-      const err = new Error(`Feed challenge page returned on ${step.url} (anti-bot gate; free-text q= triggers it)`);
-      err.status = res.status;
-      err.wafBlocked = true;
-      throw err;
+    let html = '';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const cookieHeader = serializeCookieJar(cookies);
+      const res = await fetchFn(step.url, {
+        method: 'GET',
+        headers: {
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'de-CH,de;q=0.9,en;q=0.8',
+          'User-Agent': DEFAULT_UA,
+          ...(cookieHeader ? { Cookie: cookieHeader } : {})
+        },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      updateCookieJar(cookies, res.headers);
+      if (isRetryableHttpStatus(res.status) && attempt === 0) {
+        const waitMs = parseRetryAfterMs(res.headers?.get?.('retry-after')) || 2000;
+        await sleepFn(waitMs);
+        continue;
+      }
+      if (res.status === 403 || res.status === 429) {
+        const err = new Error(`Feed HTTP ${res.status} on ${step.url}`);
+        err.status = res.status;
+        err.wafBlocked = res.status === 403;
+        throw err;
+      }
+      if (!res.ok) throw new Error(`Feed HTTP ${res.status} on ${step.url}`);
+      html = await res.text();
+      if (/<title>\s*Kurze Pr(?:ü|&uuml;|&#252;)fung\s*<\/title>/i.test(html)) {
+        const err = new Error(`Feed challenge page returned on ${step.url} (anti-bot gate; free-text q= triggers it)`);
+        err.status = res.status;
+        err.wafBlocked = true;
+        throw err;
+      }
+      break;
     }
     lastReferer = step.url;
     const items = extractCardsFromHtml(html, { basis, excludedSubcatSlugs, origin });
@@ -258,8 +268,8 @@ export async function fetchPriceSeries(pid, { basis = 'product', session, config
       body,
       signal: AbortSignal.timeout(timeoutMs)
     });
-    if (res.status === 429 && attempt === 0) {
-      const waitMs = parseRetryAfterMs(res.headers?.get?.('retry-after')) || 3000;
+    if (isRetryableHttpStatus(res.status) && attempt === 0) {
+      const waitMs = parseRetryAfterMs(res.headers?.get?.('retry-after')) || (res.status === 429 ? 3000 : 2000);
       await sleepFn(waitMs);
       continue;
     }
