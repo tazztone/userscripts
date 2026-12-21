@@ -13,8 +13,20 @@ import {
   saveStateAtomic,
   isProcessAlive
 } from './lib/state.mjs';
-import { validateToppreiseUrl } from './lib/toppreise.mjs';
-import { validateLayoutRecipe } from '../src/features/discord-recipe.js';
+import {
+  PRICE_RATING_SOURCES,
+  PRICE_RATING_ORDER,
+  AVAILABILITY_OPTIONS,
+  SOURCE_SORT_OPTIONS,
+  STATIC_ROOT_CATEGORIES
+} from '../src/domain/custom-feed.js';
+import { validateToppreiseUrl, resolveFeedPlan } from './lib/toppreise.mjs';
+import { DEFAULT_WORKER_LAYOUT, formatDealPayload } from './lib/discord.mjs';
+import {
+  DEFAULT_LAYOUT,
+  LAYOUT_TOKENS,
+  validateLayoutRecipe
+} from '../src/features/discord-recipe.js';
 import { runWorker, loadDotEnv } from './cli.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -303,6 +315,60 @@ function readJsonBody(req) {
   });
 }
 
+const SAMPLE_PREVIEW_DEAL = {
+  pid: '1015767',
+  title: 'Crucial T700 2TB NVMe SSD',
+  url: 'https://www.toppreise.ch/preisvergleich/SSD/Crucial-T700-2TB-p1015767',
+  price: 199.9,
+  dealer: '',
+  offerCount: 8,
+  imageUrl: 'https://imgsrv.toppreise.ch/img/1015767/sample.jpg'
+};
+const SAMPLE_PREVIEW_STATS = {
+  tiefstpreis: 199.9,
+  previousLow: 289.0,
+  medianPrice: 319.0,
+  horizonDays: 365,
+  isNewAllTimeLow: true
+};
+
+function buildUiMeta() {
+  return {
+    categories: STATIC_ROOT_CATEGORIES,
+    ratings: PRICE_RATING_ORDER.map(code => PRICE_RATING_SOURCES[code]).filter(Boolean),
+    availability: AVAILABILITY_OPTIONS,
+    sorts: SOURCE_SORT_OPTIONS,
+    defaultRecipe: DEFAULT_WORKER_LAYOUT,
+    defaultDealerRecipe: DEFAULT_LAYOUT,
+    layoutTokens: [...LAYOUT_TOKENS]
+  };
+}
+
+function buildConfigPreview(config) {
+  let urls = [];
+  let planError = '';
+  try {
+    const built = resolveFeedPlan(config.feed);
+    urls = (built.plan || []).map(step => ({
+      rating: step.rating || '',
+      page: step.page ?? 0,
+      url: step.url
+    }));
+  } catch (err) {
+    planError = String(err?.message || err);
+  }
+  const payload = formatDealPayload(SAMPLE_PREVIEW_DEAL, SAMPLE_PREVIEW_STATS, config.posting || {});
+  return {
+    urls,
+    planError,
+    sampleDiscord: {
+      forum: config.posting?.forumMode !== 'off',
+      threadName: payload.threadName,
+      content: config.posting?.forumMode === 'off' ? payload.content : payload.forumContent
+    }
+  };
+}
+
 function serializeDealResult(item) {
   const card = item?.card || {};
   const verdict = item?.verdict || {};
@@ -364,6 +430,11 @@ export function createUiServer(opts = {}, deps = {}) {
         return;
       }
 
+      if (method === 'GET' && urlPath === '/api/meta') {
+        sendJson(res, 200, buildUiMeta());
+        return;
+      }
+
       if (method === 'GET' && urlPath === '/api/config') {
         const raw = fs.readFileSync(configPath, 'utf-8');
         const config = JSON.parse(raw);
@@ -376,6 +447,18 @@ export function createUiServer(opts = {}, deps = {}) {
           sendJson(res, 403, { error: 'Forbidden origin' });
           return;
         }
+      }
+
+      if (method === 'POST' && urlPath === '/api/preview') {
+        const body = await readJsonBody(req);
+        const candidate = body && body.config && typeof body.config === 'object' ? body.config : body;
+        const { config, errors, warnings } = validateConfig(candidate);
+        if (errors.length > 0) {
+          sendJson(res, 400, { error: 'Validation failed', errors, warnings });
+          return;
+        }
+        sendJson(res, 200, { ok: true, warnings, ...buildConfigPreview(config) });
+        return;
       }
 
       if (method === 'PUT' && urlPath === '/api/config') {

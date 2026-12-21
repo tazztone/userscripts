@@ -182,4 +182,47 @@ describe('worker localhost Web UI', () => {
     assert.equal(body.nearMisses[0].reason, 'min-score');
     assert.deepEqual(body.logs, ['[worker:dry-run] mock']);
   });
+
+  it('serves /api/meta constants and /api/preview URLs + Discord sample safely', async () => {
+    const { base } = await startServer();
+    const metaRes = await fetch(`${base}/api/meta`);
+    assert.equal(metaRes.status, 200);
+    const meta = await metaRes.json();
+    assert.ok(meta.categories.some(c => c.id === 'c200' && /Computer/.test(c.title)));
+    assert.ok(meta.ratings.some(r => r.code === '4' && /Bisher tiefster/i.test(r.badge)));
+    assert.ok(meta.availability.some(a => a.value === '1'));
+    assert.ok(meta.sorts.some(s => s.value === 'rd'));
+    assert.ok(meta.layoutTokens.includes('price'));
+    assert.ok(meta.defaultRecipe.includes('{price} +{offers}'));
+
+    const cfg = await (await fetch(`${base}/api/config`)).json();
+    const prevRes = await fetch(`${base}/api/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: cfg.config })
+    });
+    assert.equal(prevRes.status, 200);
+    const prev = await prevRes.json();
+    assert.equal(prev.urls.length, 4); // 2 ratings * 2 pages
+    assert.ok(prev.urls.every(u => u.url.startsWith('https://www.toppreise.ch/produktsuche')));
+    assert.match(prev.sampleDiscord.content, /CHF 199\.90 \+8/);
+    assert.doesNotMatch(prev.sampleDiscord.content, /^# \+8$/m);
+
+    const badPrev = await fetch(`${base}/api/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: { ...cfg.config, posting: { ...cfg.config.posting, recipe: '{invalid}' } } })
+    });
+    assert.equal(badPrev.status, 400);
+
+    const noJson = await fetch(`${base}/api/preview`, { method: 'POST', body: '{}' });
+    assert.equal(noJson.status, 415);
+
+    const badOrigin = await fetch(`${base}/api/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: '{}'
+    });
+    assert.equal(badOrigin.status, 403);
+  });
 });
