@@ -23,6 +23,11 @@
     "test:py": "venv/bin/pytest",
     "test:smoke": "npm test && venv/bin/pytest toppreise/tests/test_lifecycle.py",
     "fixtures:update": "npm --prefix toppreise run fixtures:update",
-    "fixtures:check": "npm --prefix toppreise run fixtures:check"
+    "fixtures:check": "npm --prefix toppreise run fixtures:check",
+    "worker:probe": "npm --prefix toppreise/worker run probe",
+    "worker:dry": "npm --prefix toppreise/worker run dry-run",
+    "worker:seed": "npm --prefix toppreise/worker run seed",
+    "worker:run": "npm --prefix toppreise/worker run run",
+    "worker:test": "npm --prefix toppreise/worker test"
   }
 }

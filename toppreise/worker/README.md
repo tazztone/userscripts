@@ -10,26 +10,33 @@ Reuses repo modules directly:
 
 ## 1. Local test & setup
 
-```bash
-# 1) Zero-dependency reachability & runtime probe
-node toppreise/worker/probe.mjs
+Root shortcuts (from repo root):
 
-# 2) Install single dependency (linkedom) inside worker/ only
+```bash
+npm run worker:probe   # reachability & runtime check
+npm run worker:dry     # preview top verified deals (no posts, no state write)
+npm run worker:seed    # silence current deals into data/state.json (0 posts)
+npm run worker:run     # live run (posts up to maxPostsPerRun)
+npm run worker:test    # unit tests
+```
+
+First-time setup:
+
+```bash
+# 1) Install single dependency (linkedom) inside worker/ only
 npm --prefix toppreise/worker install
 
-# 3) Create local config & secrets (both gitignored)
+# 2) Create local config & secrets (both gitignored)
 cp toppreise/worker/config.example.json toppreise/worker/config.json
 cp toppreise/worker/.env.example toppreise/worker/.env
 # Edit config.json and set DISCORD_WEBHOOK_URL (+ optional DISCORD_ADMIN_WEBHOOK_URL)
 
-# 4) Dry-run (prints top deals, writes nothing, posts nothing)
-npm --prefix toppreise/worker run dry-run
-
-# 5) First run: seed baseline ledger silently (avoids flooding Discord)
-npm --prefix toppreise/worker run seed
-
-# 6) Manual live check (cap to 1 post)
+# 3) Dry-run, then optional single live test post
+npm run worker:dry
 node toppreise/worker/cli.mjs --limit 1
+
+# 4) Seed remaining current deals silently before enabling timer
+npm run worker:seed
 ```
 
 ## 2. Config notes
