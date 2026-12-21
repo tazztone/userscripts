@@ -17,7 +17,11 @@ import {
   evaluateCandidate,
   pickPriceSeries,
   updateCookieJar,
-  serializeCookieJar
+  serializeCookieJar,
+  validateToppreiseUrl,
+  appendSearchQuery,
+  resolveFeedPlan,
+  fetchFeedCards
 } from '../lib/toppreise.mjs';
 import {
   formatDealPayload,
@@ -198,6 +202,54 @@ describe('toppreise extraction, filtering & scoring', () => {
     const jar = new Map();
     updateCookieJar(jar, { getSetCookie: () => ['PHPSESSID=abc; Path=/; HttpOnly', 'waf=123; Secure'] });
     assert.equal(serializeCookieJar(jar), 'PHPSESSID=abc; waf=123');
+  });
+
+  it('supports feed.q keyword query and raw feed.urls overrides safely', async () => {
+    assert.equal(
+      appendSearchQuery('https://www.toppreise.ch/produktsuche?sfh=pr~4%2ba~1', 'zigbee hub'),
+      'https://www.toppreise.ch/produktsuche?sfh=pr~4%2ba~1&q=zigbee%20hub'
+    );
+    assert.equal(appendSearchQuery('https://www.toppreise.ch/produktsuche', 'zigbee'), 'https://www.toppreise.ch/produktsuche?q=zigbee');
+    assert.equal(appendSearchQuery('https://www.toppreise.ch/produktsuche?sfh=pr~2', '   '), 'https://www.toppreise.ch/produktsuche?sfh=pr~2');
+
+    const rawUrl = 'https://www.toppreise.ch/produktsuche?q=zigbee&sfh=pr%7E2';
+    assert.equal(validateToppreiseUrl(rawUrl), rawUrl);
+    assert.throws(() => validateToppreiseUrl('http://www.toppreise.ch/produktsuche?q=zigbee'));
+    assert.throws(() => validateToppreiseUrl('https://evil.example/produktsuche?q=zigbee'));
+    assert.throws(() => validateToppreiseUrl('not-a-url'));
+
+    const qPlan = resolveFeedPlan({ q: 'zigbee', ratings: ['2', '4'], categoryMode: 'custom', includeCatIds: ['c200'], availability: '1', pagesPerSource: 1 });
+    assert.equal(qPlan.plan.length, 2);
+    assert.ok(qPlan.plan.every(s => s.url.includes('q=zigbee') && s.url.includes('%2b')));
+
+    await assert.rejects(
+      () => fetchFeedCards(
+        { feed: { urls: [rawUrl] }, filters: { shippingBasis: 'product' }, http: { feedPacingMs: 0, timeoutMs: 5000 } },
+        {
+          fetchFn: async () => new Response('<html><head><title>Kurze Prüfung</title></head></html>', { status: 200 }),
+          sleepFn: async () => {}
+        }
+      ),
+      err => err.wafBlocked === true && /challenge page/i.test(err.message)
+    );
+
+    const urlPlan = resolveFeedPlan({ q: 'ignored', urls: [rawUrl, 'https://www.toppreise.ch/produktsuche?q=zigbee&sfh=pr%7E4'] });
+    assert.equal(urlPlan.plan.length, 2);
+    assert.equal(urlPlan.plan[0].url, rawUrl);
+
+    const seenUrls = [];
+    const res = await fetchFeedCards(
+      { feed: { urls: urlPlan.plan.map(s => s.url) }, filters: { shippingBasis: 'product' }, http: { feedPacingMs: 0, timeoutMs: 5000 } },
+      {
+        fetchFn: async url => {
+          seenUrls.push(String(url));
+          return new Response(SAMPLE_CARD_HTML, { status: 200 });
+        },
+        sleepFn: async () => {}
+      }
+    );
+    assert.deepEqual(seenUrls, urlPlan.plan.map(s => s.url));
+    assert.equal(res.cards.length, 2);
   });
 });
 

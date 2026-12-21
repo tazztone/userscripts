@@ -35,6 +35,8 @@ node toppreise/worker/cli.mjs --limit 1
 ## 2. Config notes
 
 - **`feed.includeCatIds`**: defaults to `["c200"]` (*Computer & Zubehör*) for a focused out-of-the-box dry-run. Set `[]` with `"categoryMode": "custom"` to scan all categories.
+- **`feed.q`**: optional keyword query (e.g. `"zigbee"`), appended as `q=...` to generated `/produktsuche` URLs without re-encoding `%2b` in `sfh=`. **Live caveat (Dec 2026):** Toppreise returns a `Kurze Prüfung` challenge page on direct HTTP `q=` search URLs (worker fails loudly with `wafBlocked` and does not bypass it). Use `feed.includeCatIds` (`cpsids=`) + `sfh=` feeds for headless scanning instead.
+- **`feed.urls`**: optional array of raw `https://www.toppreise.ch/...` URLs (e.g. `["https://www.toppreise.ch/produktsuche?cpsids=c200&sfh=pr%7E2"]`). When non-empty, overrides `buildFetchPlan` and `feed.q`; URLs are fetched verbatim and deduplicated by `pid`. (Raw URLs containing `q=` currently hit the same `Kurze Prüfung` gate.)
 - **`filters.shippingBasis`**: `"product"` or `"shipping"`. Ledger keys include the basis (`<pid>:<basis>`) so price comparisons never mix bases.
 - **`posting.cooldownHours` / `realertDropPct`**: `pricechart` is skipped for already-posted deals during cooldown unless the card price drops by at least `realertDropPct`.
 - **WAF findings**: `GET /produktsuche` must not send `X-Requested-With`; `POST /plugins/product/pricechart` requires session cookies from the feed response + `Referer` + browser `User-Agent` (bare POST returns `403`).

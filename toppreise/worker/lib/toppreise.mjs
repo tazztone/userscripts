@@ -120,6 +120,54 @@ export function extractCardsFromHtml(html, { basis = 'product', excludedSubcatSl
   return items;
 }
 
+export function validateToppreiseUrl(raw, origin = DEFAULT_ORIGIN) {
+  const s = String(raw || '').trim();
+  if (!s) throw new Error('Empty URL in feed.urls');
+  let parsed;
+  try { parsed = new URL(s); } catch {
+    throw new Error(`Invalid URL in feed.urls: ${s}`);
+  }
+  const allowedHosts = new Set(['www.toppreise.ch', 'toppreise.ch']);
+  try { allowedHosts.add(new URL(origin).hostname.toLowerCase()); } catch {}
+  if (parsed.protocol !== 'https:' || !allowedHosts.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Disallowed URL in feed.urls (must be https://*.toppreise.ch): ${s}`);
+  }
+  // Return original trimmed string so %2b / %7E encoding in sfh= stays untouched.
+  return s;
+}
+
+export function appendSearchQuery(url, q) {
+  const term = String(q || '').trim();
+  if (!term) return url;
+  // Never run sfh= through URLSearchParams.set() — Toppreise rejects %252b.
+  const hashIdx = url.indexOf('#');
+  const base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const hash = hashIdx >= 0 ? url.slice(hashIdx) : '';
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}q=${encodeURIComponent(term)}${hash}`;
+}
+
+export function resolveFeedPlan(feed = {}, origin = DEFAULT_ORIGIN) {
+  const rawUrls = Array.isArray(feed.urls) ? feed.urls.filter(u => String(u || '').trim()) : [];
+  if (rawUrls.length > 0) {
+    return {
+      plan: rawUrls.map((u, idx) => ({
+        rating: '',
+        page: idx,
+        url: validateToppreiseUrl(u, origin)
+      })),
+      excludedSubcatSlugs: new Set()
+    };
+  }
+  const built = buildFetchPlan(feed, {}, origin);
+  const q = String(feed.q || '').trim();
+  if (!q) return built;
+  return {
+    ...built,
+    plan: built.plan.map(step => ({ ...step, url: appendSearchQuery(step.url, q) }))
+  };
+}
+
 export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleepFn = defaultSleep, origin = DEFAULT_ORIGIN } = {}) {
   const feed = config.feed || {};
   const http = config.http || {};
@@ -127,7 +175,7 @@ export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleep
   const pacingMs = Math.max(0, Number(http.feedPacingMs ?? 500));
   const timeoutMs = Math.max(1000, Number(http.timeoutMs ?? 15000));
 
-  const { plan, excludedSubcatSlugs } = buildFetchPlan(feed, {}, origin);
+  const { plan, excludedSubcatSlugs } = resolveFeedPlan(feed, origin);
   if (!plan.length) throw new Error('Feed fetch plan is empty');
 
   const cookies = new Map();
@@ -158,6 +206,12 @@ export async function fetchFeedCards(config, { fetchFn = globalThis.fetch, sleep
     if (!res.ok) throw new Error(`Feed HTTP ${res.status} on ${step.url}`);
 
     const html = await res.text();
+    if (/<title>\s*Kurze Pr(?:ü|&uuml;|&#252;)fung\s*<\/title>/i.test(html)) {
+      const err = new Error(`Feed challenge page returned on ${step.url} (anti-bot gate; free-text q= triggers it)`);
+      err.status = res.status;
+      err.wafBlocked = true;
+      throw err;
+    }
     lastReferer = step.url;
     const items = extractCardsFromHtml(html, { basis, excludedSubcatSlugs, origin });
     batches.push({ rating: step.rating, items });

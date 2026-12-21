@@ -2,6 +2,8 @@
   "feed": {
     "id": "main",
     "name": "Mein Tiefstpreis-Feed",
+    "q": "",
+    "urls": [],
     "ratings": ["2", "4"],
     "categoryMode": "custom",
     "includeCatIds": ["c200"],
