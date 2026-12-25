@@ -19,7 +19,6 @@ import {
   getDealerCatalog,
   getDealerNameMap,
   queryDealers,
-  isDealerCatalogStale,
   syncDealerCatalogFromServer
 } from '../features/dealer-catalog.js';
 import {
@@ -247,6 +246,10 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     }
   });
   dlg.addEventListener('close', () => {
+    if (dealerSyncController) {
+      dealerSyncController.abort();
+      dealerSyncController = null;
+    }
     if (dealerRenderTimer) {
       clearTimeout(dealerRenderTimer);
       dealerRenderTimer = null;
@@ -327,7 +330,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   const dealerResultsEl = dlg.querySelector('#tp-cfc-dealer-results');
   const dealerChipsEl = dlg.querySelector('#tp-cfc-selected-dealers');
   const dealerSyncBtn = dlg.querySelector('#tp-cfc-dealer-sync');
-  let dealerAutoSyncAttempted = false;
+  let dealerSyncController = null;
   let dealerSyncLoading = false;
   let dealerSyncProgress = null;
   let dealerActiveLetter = '';
@@ -487,14 +490,18 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     updateAdvancedSummary();
   };
 
-  const triggerDealerSync = async ({ force = false, silent = false } = {}) => {
+  const triggerDealerSync = async () => {
     if (dealerSyncBtn) dealerSyncBtn.disabled = true;
     dealerSyncLoading = true;
     dealerSyncProgress = null;
-    if (!silent && dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+    if (dealerSyncController) dealerSyncController.abort();
+    dealerSyncController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const signal = dealerSyncController?.signal ?? null;
+    if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
     try {
       const res = await syncDealerCatalogFromServer(undefined, {
-        force,
+        force: true,
+        signal,
         onProgress: (prog) => {
           dealerSyncProgress = prog;
           if (dlg.isConnected && dealerResultsEl && !dealerResultsEl.hidden) {
@@ -507,17 +514,23 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
       dealerSyncProgress = null;
       refreshDealerCatalogState(res.catalog);
       if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
-      if (!silent && !res.skippedCooldown) {
-        const suffix = res.addedCount > 0 ? ` (+${res.addedCount} neu)` : '';
-        showToast(`✓ ${res.catalog.dealers.length} Händler geladen${suffix}`);
+      if (!res.skippedCooldown) {
+        if (res.failedPages > 0 || res.aborted) {
+          const detail = res.failedPages > 0 ? `${res.failedPages} Seiten fehlgeschlagen` : 'abgebrochen';
+          showToast(`⚠ ${res.catalog.dealers.length} Händler geladen (${detail})`);
+        } else {
+          const suffix = res.addedCount > 0 ? ` (+${res.addedCount} neu)` : '';
+          showToast(`✓ ${res.catalog.dealers.length} Händler geladen${suffix}`);
+        }
       }
     } catch (err) {
       dealerSyncLoading = false;
       dealerSyncProgress = null;
       if (!dlg.isConnected) return;
       if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
-      if (!silent) showToast(`Händler-Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
+      showToast(`Händler-Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
     } finally {
+      dealerSyncController = null;
       dealerSyncLoading = false;
       dealerSyncProgress = null;
       if (dealerSyncBtn) dealerSyncBtn.disabled = false;
@@ -539,10 +552,6 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
 
   dealerInput?.addEventListener('focus', () => {
     flushDealerRender({ scrollIntoView: true });
-    if (!dealerAutoSyncAttempted && isDealerCatalogStale(dealerCatalog)) {
-      dealerAutoSyncAttempted = true;
-      triggerDealerSync({ force: false, silent: true });
-    }
   });
   dealerInput?.addEventListener('click', () => {
     if (dealerResultsEl?.hidden) flushDealerRender({ scrollIntoView: true });
@@ -598,7 +607,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   });
 
   dealerSyncBtn?.addEventListener('click', () => {
-    triggerDealerSync({ force: true, silent: false });
+    triggerDealerSync();
   });
 
   dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {

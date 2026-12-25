@@ -1152,9 +1152,9 @@ def test_custom_feed_empty_cta_and_cancel_refresh(page: Page):
 
 
 def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
-    """Händler picker harvests .Plugin_DealerFilter, shows all dealers with sticky A-Z
-    navigation and count footer (no 40-item cutoff), handles Escape without closing modal,
-    persists multi-select chips into d~id1.id2 URLs, and crawls /shops sub-pages."""
+    """Händler picker loads full seeded catalog (700+ shops across 0-9 and A-Z) with zero
+    network calls, harvests .Plugin_DealerFilter favorites/hits, handles Escape without
+    closing modal, persists multi-select chips into d~id1.id2 URLs, and crawls /shops?p=1."""
     card_1 = _card_html("7201", "Brack Voucher Item", "129.00")
     page.evaluate(
         """(c1) => {
@@ -1173,18 +1173,10 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
             df.id = 'tp-test-dealer-filter';
             df.className = 'Plugin_DealerFilter f_Plugin_Filter_DealerFilter';
             df.setAttribute('data-favoriteshopids', '680');
-            const filler = Array.from({ length: 55 }, (_, i) => {
-                const id = 5000 + i;
-                const name = `AlphaShop${String(i).padStart(2, '0')}`;
-                return `<div class="f_item" data-search="${name}"><input type="checkbox" value="${id}"><label>${name}</label></div>`;
-            }).join('');
             df.innerHTML = `
-              ${filler}
-              <div class="f_item" data-search="1Shop"><input type="checkbox" value="101"><label>1Shop</label></div>
               <div class="f_item" data-search="BRACK.CH AG"><input type="checkbox" value="4"><label>BRACK.CH AG <span class="hits">504</span></label></div>
               <div class="f_item" data-search="digitec"><input type="checkbox" value="757"><label>digitec <span class="hits">1133</span></label></div>
-              <div class="f_item" data-search="galaxus"><input type="checkbox" value="680"><label>galaxus <span class="hits">900</span></label></div>
-              <div class="f_item" data-search="ZebraShop"><input type="checkbox" value="9001"><label>ZebraShop</label></div>
+              <div class="f_item" data-search="Galaxus"><input type="checkbox" value="680"><label>Galaxus <span class="hits">900</span></label></div>
             `;
             document.body.appendChild(df);
             localStorage.removeItem('tp_dealer_catalog_v1');
@@ -1196,18 +1188,18 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
             window.__tpShopsVisited = [];
             const origFetch = window.fetch;
             window.fetch = async (url, opts) => {
-                if (typeof url === 'string' && url.includes('/shops/n')) {
+                if (typeof url === 'string' && url.includes('/shops?p=1')) {
                     window.__tpShopsVisited.push(url);
                     return {
                         ok: true, status: 200,
-                        text: async () => '<a href="/shops/NicheShop-s9876">NicheShop</a>'
+                        text: async () => '<a href="/shops/NicheShop-s98765" class="bold">NicheShop</a>'
                     };
                 }
                 if (typeof url === 'string' && url.includes('/shops')) {
                     window.__tpShopsVisited.push(url);
                     return {
                         ok: true, status: 200,
-                        text: async () => '<a href="/shops/BRACK-CH-AG-s4">BRACK.CH AG</a><a href="/shops/n">N</a>'
+                        text: async () => '<a href="/shops/BRACK-CH-AG-s4" class="bold">BRACK.CH AG</a><div class="Plugin_Filter_Pagination_ShopList"><a class="f_pagination" data-page="0">1</a><select class="f_native"><option value="1">2</option></select></div>'
                     };
                 }
                 if (typeof url === 'string' && url.includes('/produktsuche')) {
@@ -1226,22 +1218,21 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
     page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
     page.click('.tp-cfc-advanced summary')
 
-    # Focus opens dropdown with ALL 60 dealers (no 40-item cutoff), favorite pinned first, and count footer
+    # Focus opens dropdown instantly with 700+ seeded dealers, ZERO network calls, favorite pinned first
     page.focus('#tp-cfc-dealer')
     page.wait_for_selector('#tp-cfc-dealer-results .tp-cfc-dealer-item')
-    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() == 60
-    assert '60 Händler' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-foot').text_content() or '')
-    assert page.locator('#tp-cfc-dealer-results [data-pick-dealer-id="9001"]').count() == 1
+    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() >= 700
+    assert page.evaluate("() => window.__tpShopsVisited.length") == 0
+    assert 'Händler' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-foot').text_content() or '')
     first_text = page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').first.text_content() or ''
-    assert 'galaxus' in first_text and '★' in first_text
+    assert 'Galaxus' in first_text and '★' in first_text
 
-    # Sticky A-Z navigation filters directly to letter D and toggles back to Alle
+    # Sticky A-Z navigation filters directly to letter D (includes digitec) and toggles back to Alle
     page.click('#tp-cfc-dealer-results [data-dealer-letter="D"]')
-    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() == 1
     assert 'digitec' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-list').text_content() or '')
-    assert '1 in „D“' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-foot').text_content() or '')
+    assert 'in „D“' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-foot').text_content() or '')
     page.click('#tp-cfc-dealer-results [data-dealer-letter=""]')
-    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() == 60
+    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() >= 700
 
     # Escape closes the dropdown first without closing the modal
     page.keyboard.press('Escape')
@@ -1260,11 +1251,11 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
     page.click('#tp-cfc-dealer-results [data-pick-dealer-id="757"]')
     assert 'Händler: BRACK.CH AG, digitec' in (page.locator('#tp-cfc-adv-summary').text_content() or '')
 
-    # Refresh button crawls /shops + /shops/n sub-page and makes NicheShop searchable
+    # Manual refresh button crawls /shops + /shops?p=1 (via select.f_native) and makes NicheShop searchable
     page.click('#tp-cfc-dealer-sync')
-    page.wait_for_function("() => window.__tpShopsVisited.some(u => u.includes('/shops/n'))")
-    page.fill('#tp-cfc-dealer', 'niche')
-    page.wait_for_selector('#tp-cfc-dealer-results [data-pick-dealer-id="9876"]')
+    page.wait_for_function("() => window.__tpShopsVisited.some(u => u.includes('/shops?p=1'))")
+    page.fill('#tp-cfc-dealer', 'nicheshop')
+    page.wait_for_selector('#tp-cfc-dealer-results [data-pick-dealer-id="98765"]')
     # Dismiss dropdown with outside click before saving
     page.click('#tp-cfc-name')
     assert page.locator('#tp-cfc-dealer-results').is_visible() is False

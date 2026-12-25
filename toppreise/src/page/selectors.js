@@ -65,6 +65,9 @@ export const SELECTORS = Object.freeze({
     checkbox: 'input[type="checkbox"][value]',
     label: 'label',
     hits: '.hits',
-    shopLinks: 'a[href*="/shops/"]'
+    shopLinks: 'a[href*="/shops/"]',
+    pagination: '.Plugin_Filter_Pagination_ShopList',
+    paginationLink: 'a.f_pagination[data-page]',
+    paginationOption: 'select.f_native option[value]'
   })
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.642
+// @version      2.18.643
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -5640,7 +5640,10 @@ const SHADOW_MODAL_STYLES = `
       checkbox: 'input[type="checkbox"][value]',
       label: 'label',
       hits: '.hits',
-      shopLinks: 'a[href*="/shops/"]'
+      shopLinks: 'a[href*="/shops/"]',
+      pagination: '.Plugin_Filter_Pagination_ShopList',
+      paginationLink: 'a.f_pagination[data-page]',
+      paginationOption: 'select.f_native option[value]'
     })
   });
 
@@ -19367,6 +19370,138 @@ const SHADOW_MODAL_STYLES = `
     };
   }
 
+  // ─── MODULE: src/features/dealer-seed.js ────────────────────────────────────
+  /**
+   * Verified Toppreise /shops snapshot (734 shops, 2026-12-25).
+   * Compact [id, name] tuples merged underneath stored user catalog so the
+   * picker works instantly with zero network calls on fresh installs.
+   */
+  const DEALER_SEED = Object.freeze([
+    ["384", "1Advd.ch"], ["2066", "2qool.ch"], ["1569", "3d-printerstore.ch"], ["2022", "3djake.ch"], ["2186", "3dstore.ch"], ["1346", "3DWare"],
+    ["568", "4mybaby AG"], ["1585", "aboutyou.ch"], ["389", "Accuswiss GmbH"], ["2208", "Acer Store"], ["356", "Ackermann"], ["806", "acscomputer.ch"],
+    ["2007", "adidas.ch"], ["2127", "aeroshop.ch"], ["2743", "ai-eyewear.ch"], ["2226", "air-care.ch"], ["975", "akku-handel.ch gmbh"], ["1792", "akku-king.ch"],
+    ["2522", "alasans.ch"], ["1563", "alternate.ch"], ["2171", "Amavita"], ["150", "Amazon.de"], ["1466", "Amorana.ch"], ["1601", "amorelie.ch"],
+    ["1121", "andersign GmbH"], ["1098", "andrist-sport.ch"], ["2571", "anotherlegend.ch"], ["1075", "Apfelkiste.ch"], ["2219", "apo24.ch"], ["2526", "arebos.ch"],
+    ["2239", "arenaswimming.ch"], ["2699", "arsmusica.com"], ["713", "Artmar Security"], ["2559", "asambeauty.com"], ["991", "atlentis"], ["1872", "attessa.ch"],
+    ["1021", "AudioSource.ch"], ["2711", "auduro.ch"], ["2326", "autolampen24.ch"], ["2560", "avento.shop"], ["2542", "axisfoil.ch"], ["43", "azone.ch"],
+    ["2415", "babista.ch"], ["486", "baby-walz"], ["1172", "babymarkt.com"], ["2602", "babyone.ch"], ["2513", "baechli-bergsport.ch"], ["2533", "baertschiag.ch"],
+    ["2449", "bags.ch"], ["2354", "balibu-shop.ch"], ["2134", "banzai.ch"], ["2310", "basteldepot.ch"], ["1338", "bb-shop.ch"], ["1425", "bbqmaster.ch"],
+    ["1717", "beamerlampe24.ch"], ["796", "BeFox"], ["2575", "beizne.ch"], ["1656", "belando.ch"], ["1866", "beldona.com"], ["2604", "belvano.ch"],
+    ["2578", "benu.ch"], ["2306", "berg-freunde.ch"], ["2097", "bergfritz.ch"], ["2039", "bergzeit.ch"], ["1999", "berrybase.ch"], ["2108", "bestpickmeier.ch"],
+    ["2705", "bestsweets.ch"], ["2278", "bestway-shop.ch"], ["1606", "bettwaesche.ch"], ["2244", "beyerdynamic.ch"], ["2265", "bijouteria.ch"], ["706", "billigtinte.ch"],
+    ["1870", "bitconsult.ch"], ["2701", "bjorn-shop.ch"], ["2304", "bloomingloft.ch"], ["2442", "bloomling.ch"], ["1199", "Blue Tomato"], ["1896", "bohnettrade.ch"],
+    ["2467", "bonbonrose.ch"], ["2031", "bosshard-homelink.ch"], ["1924", "bottega.ch"], ["4", "BRACK.CH AG"], ["2089", "breuninger.com"], ["2308", "bricknbricks.com"],
+    ["1901", "Briefkastendirekt.ch"], ["2386", "brunneronline.ch"], ["2375", "bryton.ch"], ["1781", "btrade.ch"], ["1117", "Bucher Communications"], ["2225", "bucher-walt.ch"],
+    ["61", "Buchmann"], ["598", "Burmester-IT"], ["1167", "buttinette"], ["2569", "byzoomswiss.com"], ["1218", "Büchi Optik AG"], ["2425", "cafedosettes.ch"],
+    ["1867", "calitronshop.com"], ["2456", "calzedonia.com"], ["1889", "cameraplus.ch"], ["2189", "camon.ch"], ["2455", "camping-factory.ch"], ["373", "campus equipment"],
+    ["1196", "car-audio.ch"], ["420", "car-media.ch GmbH"], ["2094", "caruair.com"], ["2135", "casativo.ch"], ["1086", "Cecil"], ["2740", "chillandeasy.com"],
+    ["255", "CompDesign"], ["1814", "computerli.ch"], ["2399", "concept2.ch"], ["1826", "connox.ch"], ["292", "Conrad Electronic"], ["2387", "coop-city.ch"],
+    ["2178", "coopvitality.ch"], ["2376", "coros.com"], ["2409", "cosmeterie.ch"], ["2603", "creoven.ch"], ["2528", "dedotec.ch"], ["1763", "deinegravur.ch"],
+    ["2673", "delicando.com"], ["2270", "dental24.ch"], ["2113", "derdealer.ch"], ["2589", "desirel.ch"], ["2069", "deubaxxl.ch"], ["2731", "diademita.ch"],
+    ["323", "Diamanthaus"], ["388", "Diamron Education AG"], ["1554", "dietiker-humbel.ch"], ["223", "Digifuchs"], ["1760", "digistore.ch"], ["757", "digitec"],
+    ["1803", "digitrends.ch"], ["2320", "dillysocks.com"], ["1719", "dim3nsions.ch"], ["98", "discount-car-hifi.ch"], ["610", "discountlens.ch"], ["1737", "dolce-gusto.ch"],
+    ["1435", "dq-solutions.ch"], ["2595", "drinks.ch"], ["1698", "drogi.ch"], ["1850", "dyson.ch"], ["2719", "e-lectronics.ch"], ["1819", "e-zigarette-schweiz.ch"],
+    ["1265", "E.M.P."], ["2418", "easycosmetic.ch"], ["2549", "easyprint.com"], ["2700", "eazzzy.ch"], ["2403", "ecco-verde.ch"], ["1521", "ecofort"],
+    ["2401", "ecosplendo.ch"], ["2202", "eigerprotection.ch"], ["1921", "einfachweniger.ch"], ["2390", "ekosport.ch"], ["1311", "EL-SHOP.ch"], ["1869", "electronova-luzern.ch"],
+    ["2281", "elektro-markt.ch"], ["432", "Elektronik Versand Schweiz"], ["2251", "elektroscout.ch"], ["2339", "elements.express"], ["2261", "eleonto.com"], ["2608", "elsaschweiz.ch"],
+    ["708", "ELV Elektronik AG"], ["2547", "elvopo.ch"], ["2465", "emma-sleep.ch"], ["691", "enjoytrade Naglieri"], ["1770", "ep-online.ch"], ["1270", "epalu.ch"],
+    ["2406", "equusvitalis.ch"], ["1975", "ersatzteilshop24.ch"], ["826", "Erwin Müller"], ["548", "esons.ch"], ["2437", "espimondo.ch"], ["1963", "espressa.ch"],
+    ["2046", "euniverse.ch"], ["1940", "evenshop.ch"], ["1825", "eventag.ch"], ["2597", "evisto.ch"], ["2241", "evocsports.ch"], ["2100", "ews.ch"],
+    ["1638", "exclusivcarhifi.ch"], ["2071", "expondo.ch"], ["1863", "eye4i.ch"], ["2594", "ezhometechnology.com"], ["2049", "f4shop.ch"], ["2253", "falke.com"],
+    ["597", "familien-bande.ch"], ["2432", "fielmann.ch"], ["2070", "figee.ch"], ["982", "Fine-Art-Papier"], ["2044", "fineselect.ch"], ["2240", "fischen.ch"],
+    ["2292", "fit-und-warm.ch"], ["1384", "fitagon.ch"], ["1269", "fitlife.ch"], ["413", "fitshop.ch"], ["2481", "flaconi.ch"], ["679", "Flaschenpost"],
+    ["2175", "fnac.ch"], ["1871", "Foletti Computer"], ["1817", "folienschweissgeraete-schweiz.ch"], ["1952", "fotichaestli.ch"], ["2258", "foto-optik-grau.ch"], ["2327", "fotocarpi.ch"],
+    ["980", "Fotomedia Morgenegg"], ["2428", "fotomedia.ch"], ["2311", "fotowiniger.ch"], ["562", "Frankenspalter.ch"], ["515", "freecall24 AG"], ["2419", "fressnapf.ch"],
+    ["2555", "frohkost.ch"], ["902", "Furrer Pro Musik"], ["1152", "Fust"], ["735", "futuretrends.ch"], ["2115", "gadgetstore.ch"], ["680", "Galaxus"],
+    ["2672", "gamergirl.ch"], ["1356", "gamevoid.ch"], ["1750", "garmingps.ch"], ["1634", "gastrogeraete24.ch"], ["2674", "gear4music.ch"], ["2083", "geo-discount.ch"],
+    ["2325", "getgoods.com"], ["1608", "giga-reifen.ch"], ["2162", "gigasport.ch"], ["2348", "giro.ch"], ["2666", "glatthard-interior.ch"], ["1415", "globaloutdoor.ch"],
+    ["2102", "goldstein-shop.ch"], ["1164", "Gonser"], ["1336", "goodform.ch"], ["2095", "goodvibe.ch"], ["1298", "gorillasports.ch"], ["1371", "graphicart.ch"],
+    ["1897", "grill-bude.ch"], ["1214", "grill24.ch"], ["2317", "grillfuerst.ch"], ["2008", "grilljack.ch"], ["1225", "Grillkontor"], ["1824", "grillsheriff.ch"],
+    ["1669", "grossleinwand.ch"], ["1479", "gustero.ch"], ["2448", "guteszeug.ch"], ["2545", "haengemattenshop.com"], ["1561", "hammer-fitness.ch"], ["2143", "hardloop.ch"],
+    ["2151", "hauptner-jagd.ch"], ["2150", "hauptner.ch"], ["2742", "hausamann.ch"], ["1960", "hausbedarf.ch"], ["976", "Haushaltgeräte Schwegler"], ["1359", "havetime.ch"],
+    ["905", "Hawk Electronics"], ["78", "HD Zürisee AG"], ["1668", "hecht-garten.ch"], ["2735", "heimbot.ch"], ["346", "Heiniger Unternehmensberatung AG"], ["1892", "helme-und-brillen.ch"],
+    ["2429", "helvilab.com"], ["1881", "hermex.ch"], ["2665", "herzderkarten.ch"], ["1772", "hessnatur.com"], ["1906", "hifioutlet.ch"], ["94", "highdefinition.ch"],
+    ["2590", "hofats.com"], ["1472", "HORNBACH"], ["298", "HP Store"], ["2426", "hq-patronen24.ch"], ["212", "hshop GmbH"], ["56", "Hubacher HiFi"],
+    ["1748", "hunkemoller.ch"], ["2470", "husqvarna.ch"], ["2710", "i-restore.ch"], ["2734", "icoffee.ch"], ["1458", "icoshopping.com"], ["862", "ideoon.ch"],
+    ["1854", "Import Parfumerie"], ["888", "indx.ch"], ["2550", "infowerk.com"], ["546", "Inkolor.ch GmbH"], ["324", "innovasys.ch"], ["2116", "inovis-group.com"],
+    ["1744", "inspiriertwohnen.ch"], ["1200", "interdiscount"], ["2551", "interismo.ch"], ["2389", "intersport.ch"], ["2466", "intimissimi.com"], ["2531", "invushop.com"],
+    ["2566", "iotconnect.ch"], ["2491", "isports.ch"], ["1707", "jasando.ch"], ["1557", "JBL"], ["1424", "jeans.ch"], ["252", "jelmoli-shop.ch"],
+    ["2753", "johnson-fitness.ch"], ["2309", "jowissa.com"], ["1875", "jumbo.ch"], ["135", "K55 GmbH"], ["813", "kaffeepads.ch"], ["2499", "kaffek.ch"],
+    ["1822", "kampfgegendasbuenzlitum.ch"], ["1926", "kanela.ch"], ["2669", "kare.ch"], ["2163", "kastner-oehler.ch"], ["2591", "kaufdeinhandy.ch"], ["2242", "keenfootwear.ch"],
+    ["2101", "kinderwagencenter.ch"], ["1109", "kingnature"], ["2556", "kisag.ch"], ["2580", "klangformat.ch"], ["1784", "klangstudio.ch"], ["1893", "klubtrikot.ch"],
+    ["881", "KOALA AG"], ["928", "Kochphoto AG"], ["1640", "koffer.ch"], ["1009", "Kontaktlinsendiscounter.ch"], ["2430", "kraftgras.ch"], ["1615", "krix.ch"],
+    ["1140", "KUHN RIKON AG"], ["1641", "Kärcher"], ["2341", "lampenmeister.ch"], ["1450", "lampenwelt.ch"], ["1618", "lascana.ch"], ["2703", "lederschmid.shop"],
+    ["2346", "legamo.ch"], ["1438", "LEGO Shop"], ["1088", "Lehner"], ["2486", "lemali.ch"], ["1580", "lenovo.com"], ["2395", "lens24.ch"],
+    ["696", "lensvision.ch"], ["2284", "leofoto.ch"], ["2498", "lichtbox.ch"], ["525", "limmatronic.ch"], ["1828", "linsenklick.ch"], ["1409", "linsensuppe.ch"],
+    ["2751", "little-homeshop.ch"], ["2147", "livique.ch"], ["2111", "lizenz2go.ch"], ["2318", "loberon.ch"], ["2351", "look-listen.ch"], ["2411", "loveiu.ch"],
+    ["2583", "lovesexshop.ch"], ["2029", "lucacastellisa.ch"], ["2283", "lumimart.ch"], ["2382", "lumoshelmet.ch"], ["2227", "lungenliga-shop.ch"], ["2194", "Lusini"],
+    ["1546", "magic-x.ch"], ["2543", "magicshine.ch"], ["2706", "malys.ch"], ["428", "Manor"], ["1128", "Manskin.ch"], ["2273", "mara-vital.ch"],
+    ["2017", "marionnaud.ch"], ["2319", "martello-cafe.ch"], ["1839", "mcdrogerie.ch"], ["785", "McLinsen.ch"], ["2030", "mctrade.ch"], ["1000", "Media Markt"],
+    ["1745", "meinduvet.ch"], ["1779", "meinespielwaren.ch"], ["1068", "meinspielzeug.ch"], ["1694", "merx.ch"], ["170", "Metrin AG"], ["2366", "metroboutique.ch"],
+    ["2024", "mi-store.ch"], ["1676", "militaershop.ch"], ["2009", "millesima.ch"], ["2500", "mineshop.ch"], ["1759", "minischoggi.ch"], ["1537", "misterspex.ch"],
+    ["2644", "MM Marketplace - 4-electronics"], ["2679", "MM Marketplace - Actervis GmbH"], ["2651", "MM Marketplace - aircare"], ["2637", "MM Marketplace - Ankermann-PC CH"], ["2685", "MM Marketplace - Auctionline"], ["2692", "MM Marketplace - AVLANO"],
+    ["2627", "MM Marketplace - BEASTCOM CH"], ["2713", "MM Marketplace - Beliani CH"], ["2622", "MM Marketplace - BF-Commerce (CH)"], ["2656", "MM Marketplace - Buchmann"], ["2676", "MM Marketplace - Byzoom Fitness CH"], ["2663", "MM Marketplace - Cadorabo Shop CH"],
+    ["2645", "MM Marketplace - Cover-Discount"], ["2617", "MM Marketplace - CSL-Computer CH"], ["2619", "MM Marketplace - CW Market Services"], ["2623", "MM Marketplace - Diademita Schweiz"], ["2682", "MM Marketplace - Elizabeth Trading s.r.o."], ["2646", "MM Marketplace - espimondo"],
+    ["2728", "MM Marketplace - Fitagon"], ["2688", "MM Marketplace - fitforless"], ["2657", "MM Marketplace - Frankenspalter"], ["2630", "MM Marketplace - Global Distribution GmbH"], ["2746", "MM Marketplace - GoodU"], ["2675", "MM Marketplace - Handyhuellen CH"],
+    ["2625", "MM Marketplace - HomeTechGuru CH"], ["2621", "MM Marketplace - IT-tradeport CH"], ["2664", "MM Marketplace - kiebel CH"], ["2717", "MM Marketplace - LEICKE CH"], ["2624", "MM Marketplace - Lifestyle Delights GmbH CH"], ["2687", "MM Marketplace - LJ Shop"],
+    ["2680", "MM Marketplace - LSBolagen CH"], ["2661", "MM Marketplace - McTrade"], ["2716", "MM Marketplace - Mediarado CH"], ["2681", "MM Marketplace - meinspielzeug"], ["2633", "MM Marketplace - Mobileparts"], ["2612", "MM Marketplace - MobileUp"],
+    ["2684", "MM Marketplace - Mobitel AG"], ["2618", "MM Marketplace - NERO CH"], ["2629", "MM Marketplace - oneten"], ["2655", "MM Marketplace - pandaloo.ch"], ["2662", "MM Marketplace - Peach"], ["2727", "MM Marketplace - Phonecircle GmbH"],
+    ["2636", "MM Marketplace - Play Art Multimedia Handels GmbH CH"], ["2616", "MM Marketplace - Recommerce"], ["2677", "MM Marketplace - Refabz CH"], ["2639", "MM Marketplace - remarket"], ["2638", "MM Marketplace - Revendo"], ["2653", "MM Marketplace - salesmax.ch"],
+    ["2690", "MM Marketplace - Schweizversand.ch"], ["2689", "MM Marketplace - Scoote.ch"], ["2628", "MM Marketplace - Sitab"], ["2631", "MM Marketplace - Smartfun CH"], ["2642", "MM Marketplace - SOFTRIDGE"], ["2643", "MM Marketplace - SPC Electronics AG"],
+    ["2649", "MM Marketplace - Spielmix"], ["2626", "MM Marketplace - sportszone"], ["2726", "MM Marketplace - SwissHardware"], ["2678", "MM Marketplace - swisspoint"], ["2635", "MM Marketplace - Teverun Official CH"], ["2647", "MM Marketplace - Tonerfabrik"],
+    ["2632", "MM Marketplace - Tradeflow Switzerland GmbH"], ["2634", "MM Marketplace - Trant AG"], ["2714", "MM Marketplace - Trisa Electronics AG"], ["2659", "MM Marketplace - Ueli Express"], ["2648", "MM Marketplace - Venova AG"], ["2725", "MM Marketplace - Venta Luftwäscher AG"],
+    ["2715", "MM Marketplace - VMAX Global AG"], ["2615", "MM Marketplace - WATE AG"], ["1727", "mobiledevice.ch"], ["2536", "mobilee.ch"], ["2142", "mobileup.ch"], ["543", "Mobilezero.ch"],
+    ["787", "mobilezone"], ["2338", "mobit.ch"], ["2201", "mobx.ch"], ["1786", "modellmarkt24.ch"], ["1865", "moderne-hausfrau.ch"], ["2347", "moebel-fabrik.ch"],
+    ["2146", "moemax.ch"], ["2279", "moodi-shop.ch"], ["2293", "morger.ch"], ["2736", "motiontrail.ch"], ["2328", "mountainhardwear.ch"], ["618", "MrLens.ch"],
+    ["2364", "muelleroutdoor.ch"], ["2342", "musix.com"], ["2721", "mycoffeeplan.ch"], ["1373", "mycoffeeshop.ch"], ["2557", "mystrom.ch"], ["845", "Möbel-Peter"],
+    ["700", "Müller + Spring AG"], ["1439", "naehfox.ch"], ["2540", "natelo.ch"], ["1894", "natitrikot.ch"], ["2136", "natura-punto.ch"], ["2224", "naturallgreen.ch"],
+    ["2166", "naturprodukte-vertrieb.ch"], ["1243", "nettohifi.ch"], ["1652", "nettoland.ch"], ["530", "nettoshop.ch"], ["2405", "neunweine.ch"], ["2243", "newbalance.ch"],
+    ["2511", "newstore.ch"], ["2378", "noppenshop.ch"], ["1947", "notino.ch"], ["2443", "novistore.ch"], ["2585", "nurnatur.ch"], ["2469", "obi.ch"],
+    ["1497", "ochsner-shoes.ch"], ["1429", "ochsnersport.ch"], ["1460", "odlo.com"], ["1687", "offerz.ch"], ["1431", "officeb2b.ch"], ["705", "officeworld.ch"],
+    ["2601", "ofrex.ch"], ["2485", "ohfeliz.ch"], ["2250", "okeetee.ch"], ["2023", "olibetta.ch"], ["2217", "Olympus"], ["1986", "omjuicers.ch"],
+    ["2609", "one-horizon.ch"], ["130", "Onlinebasar.ch"], ["1813", "oooway.ch"], ["1303", "Optik Riesen"], ["2185", "orderflow.ch"], ["479", "orellfuessli.ch"],
+    ["1757", "orionversand.ch"], ["1510", "oswald.ch"], ["764", "Outdoor & Travel Wear"], ["2564", "pandaloo.ch"], ["1821", "panoramaknife.ch"], ["1830", "parfimo.ch"],
+    ["2344", "parfum.ch"], ["1341", "parfumcity.ch"], ["2314", "parfumdreams.ch"], ["1659", "parfumsale.ch"], ["802", "patronen.ch"], ["2035", "pelletgrill.ch"],
+    ["1241", "Peter Hahn AG"], ["2495", "petkit.ch"], ["2459", "pezag24.ch"], ["2667", "pflegewegweiser.ch"], ["2544", "Philips (DA)"], ["2084", "Philips (PH)"],
+    ["2600", "Philips Hue"], ["1758", "phonedepot.ch"], ["999", "Photo Vision Zumstein AG"], ["2400", "piccantino.ch"], ["2546", "pixra.ch"], ["1183", "PLAY-ZONE GmbH"],
+    ["2322", "plutoos.ch"], ["2504", "pneudeal.ch"], ["1259", "pneuwirbel.ch"], ["2159", "pools.shop"], ["815", "PostShop"], ["430", "Powershop"],
+    ["1447", "premium-grill.ch"], ["560", "primal instinct"], ["2548", "print24.com"], ["545", "Pro-Idee Catalog GmbH"], ["1862", "proastro.ch"], ["2268", "profi.rhyner.ch"],
+    ["1395", "profiwerkzeug24.ch"], ["1915", "proforce.ch"], ["1170", "Profot AG"], ["2383", "PUMA"], ["1612", "puravita.ch"], ["1795", "purefil.ch"],
+    ["884", "Qualipet"], ["2381", "quick-aid.ch"], ["1169", "RailRoadShop"], ["1959", "redcare-apotheke.ch"], ["582", "Regalino AG"], ["1584", "reichelt.ch"],
+    ["2671", "reifen-deal.ch"], ["2012", "reifen-könig.ch"], ["2367", "reifen-pneu24.ch"], ["1331", "reifen-pneus-online.ch"], ["937", "reifen.com"], ["958", "reifen24-shop.ch"],
+    ["1046", "ReifenDirekt.ch"], ["2152", "reitsport.ch"], ["2137", "reka-reinigung.ch"], ["1964", "remarket.ch"], ["1496", "revendo.ch"], ["2464", "rimoplast.ch"],
+    ["2521", "roboparts.ch"], ["2562", "Roborock"], ["2697", "rockybit.ch"], ["115", "Roombashop"], ["2002", "rupteur.ch"], ["2285", "rutz-stmoritz.ch"],
+    ["2363", "rvontobel.ch"], ["1673", "s.Oliver"], ["2739", "safepro24.ch"], ["636", "safeshop24"], ["1939", "salesmax.ch"], ["2497", "sam-lager-outlet.ch"],
+    ["294", "SaniGroup GmbH"], ["2752", "sauguet.ch"], ["2529", "SBB"], ["2093", "schiesser.ch"], ["1820", "schlank-vital.ch"], ["2422", "schneeschuhking.ch"],
+    ["1135", "schreibtisch.ch"], ["2444", "schubiger.ch"], ["760", "Schweizer AG"], ["2013", "sedusia.ch"], ["1696", "senetic.ch"], ["2598", "sephora.ch"],
+    ["588", "Shark Fitness AG"], ["39", "shop-24.cc GmbH"], ["453", "shop-easy.ch"], ["2299", "shop.peachstore.ch"], ["443", "shophouse"], ["1885", "shopofthings.ch"],
+    ["2517", "shopping-trolley.ch"], ["1767", "sigg.ch"], ["1446", "silvertech.ch"], ["2561", "simhangar.store"], ["2745", "simultimate.ch"], ["2315", "sinful.ch"],
+    ["1878", "skate.ch"], ["2576", "skechers.ch"], ["593", "Ski + Sport Achermann AG"], ["1378", "smartphoto.ch"], ["2493", "sneakin-shop.ch"], ["2436", "sneakzmarket.ch"],
+    ["2579", "so-it.ch"], ["2061", "sodabaer.ch"], ["2372", "sodeal.ch"], ["2340", "solar4all.ch"], ["2488", "solarlife.ch"], ["751", "solutionsit.ch"],
+    ["2505", "sonoro.ch"], ["1154", "Sony Europe B.V."], ["1613", "soundmedia.ch"], ["1992", "spcshop.ch"], ["2196", "spielmix.ch"], ["1555", "spiilegge.ch"],
+    ["2183", "spoon-spoon.ch"], ["155", "Sport-Thieme AG"], ["1815", "sports-discount.net"], ["805", "SportScheck"], ["1841", "sportsonline.ch"], ["2599", "sprintis.ch"],
+    ["2572", "spusu.ch"], ["2222", "stewafitness.ch"], ["587", "stoffe-schweiz.ch"], ["2272", "store.netgear.ch"], ["2476", "store.rhyner.ch"], ["1085", "Street One"],
+    ["2554", "studioctrl.ch"], ["2169", "Sun Store"], ["1149", "sunlens"], ["613", "Sunrise"], ["2274", "suprag.ch"], ["1393", "swilo.ch"],
+    ["1229", "Swiss Geo Level AG"], ["1583", "swiss-domotique.ch"], ["2722", "swiss-hobby.ch"], ["2744", "swiss-oud.com"], ["366", "Swiss-Sale.ch AG"], ["1211", "swiss-toner-recycling.ch"],
+    ["2586", "swiss.mobiledevice.ch"], ["1746", "swissbatt24.ch"], ["739", "SwissGBIC Sàrl"], ["1181", "swisshandel24"], ["1904", "swisssoftware24.ch"], ["2730", "talea.ch"],
+    ["427", "Tchibo"], ["1912", "techclub.ch"], ["1754", "techdeal.ch"], ["2195", "technic-passion.com"], ["2214", "technikdepot.ch"], ["2027", "techstudio.ch"],
+    ["380", "techtronic.ch"], ["2277", "tectake.ch"], ["1309", "Tee-Monster.ch"], ["2696", "tefal.ch"], ["2331", "telelocher.ch"], ["1307", "teloma.ch"],
+    ["812", "teufel.ch"], ["2698", "tevy.ch"], ["2458", "tezenis.com"], ["2709", "tgsoft.ch"], ["2377", "timbershop.ch"], ["1985", "timia.ch"],
+    ["1208", "Tintenwelt.ch"], ["2729", "tip-top24.ch"], ["2525", "tiptoppreis.ch"], ["1158", "Tirendo"], ["2262", "tischfussball-shop.ch"], ["1118", "Tischtennis-Shop.ch"],
+    ["2020", "tischtennisshop.ch"], ["2738", "tischwelt.ch"], ["2535", "titanboard.ch"], ["1965", "token2.ch"], ["2670", "tonerdruck.ch"], ["1880", "tonerfabrik.ch"],
+    ["1245", "TonerPartner"], ["2085", "toolster.ch"], ["2570", "top-pneus.ch"], ["2496", "transa.ch"], ["1633", "traumlampen.ch"], ["328", "Trendversand GmbH"],
+    ["1629", "tromcoshop.ch"], ["1777", "trottet.ch"], ["1344", "Tschudi Büromaschinen"], ["2332", "tubetec.ch"], ["2611", "tuulzone.ch"], ["1023", "Uneltech"],
+    ["2392", "upstore.ch"], ["2732", "urban-prairie.ch"], ["573", "UTILIS Computer GmbH"], ["2305", "uweed.ch"], ["1114", "vanoli.com"], ["2479", "vape.ch"],
+    ["701", "variotrade.ch"], ["1355", "vedia.ch"], ["2271", "velofactory.ch"], ["2451", "veloplace.ch"], ["2475", "veloteile-schweiz.ch"], ["2259", "venoa.com"],
+    ["710", "Venova AG"], ["1812", "venta-air.com"], ["1672", "verkaufen.ch"], ["823", "visuals.ch"], ["1723", "vitafy.ch"], ["2402", "vitalabo.ch"],
+    ["2032", "vitaminplus.ch"], ["1179", "vitaserv.ch"], ["2417", "volted.ch"], ["1818", "vorhang-schweiz.ch"], ["1903", "walbusch.ch"], ["2129", "walzvital.ch"],
+    ["932", "wamo24.ch"], ["2462", "warenkontor.ch"], ["2530", "watery.ch"], ["2737", "way-to-school.ch"], ["2452", "weathertechch.com"], ["2374", "werecycle.ch"],
+    ["1456", "Wifx Sarl"], ["2345", "winemood.ch"], ["2582", "wittwer-it.ch"], ["2695", "wmf.com"], ["1816", "wolfsblut-tierfutter.ch"], ["2606", "word-clock.ch"],
+    ["154", "World of Games"], ["2720", "world-of-trains.ch"], ["1145", "xantron.ch"], ["2218", "XXL-Parfum.ch"], ["2107", "xxxlutz.ch"], ["670", "YONC Trading AG"],
+    ["2668", "yuwanet.ch"], ["2509", "zaap.ch"], ["1954", "zemp-wolhusen.ch"], ["2487", "zenox.eu"], ["1379", "zizzz.ch"], ["2484", "zoolini.ch"],
+    ["1070", "zooplus AG"], ["1523", "zurrose-shop.ch"]
+  ]);
+
   // ─── MODULE: src/features/dealer-catalog.js ─────────────────────────────────
   /**
    * Dealer Catalog & Harvester
@@ -19377,15 +19512,32 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
+
   const DEALER_CATALOG_KEY = 'TP_DEALER_CATALOG';
   const DEALER_CATALOG_LS_KEY = 'tp_dealer_catalog_v1';
   const DEALER_CATALOG_TTL_MS = 7 * 24 * 3600 * 1000;
   const AUTO_SYNC_COOLDOWN_MS = 60 * 1000;
-  const MAX_SHOP_DIR_PAGES = 32;
-  const DEFAULT_DIR_PACING_MS = 120;
+  const MAX_SHOP_DIR_PAGES = 50;
+  const DEFAULT_DIR_PACING_MS = 300;
 
   let inflightSyncPromise = null;
   let lastAutoSyncFailedAt = 0;
+  let cachedSeedCatalog = null;
+
+  function getSeedDealerCatalog() {
+    if (!cachedSeedCatalog) {
+      cachedSeedCatalog = {
+        dealers: Array.isArray(DEALER_SEED)
+          ? DEALER_SEED.map(([id, name]) => ({ id: String(id), name: String(name), hits: 0 }))
+          : [],
+        favoriteIds: [],
+        updatedAt: 0,
+        source: 'seed'
+      };
+    }
+    return cachedSeedCatalog;
+  }
 
   function resetDealerCatalogStateForTesting() {
     inflightSyncPromise = null;
@@ -19559,7 +19711,7 @@ const SHADOW_MODAL_STYLES = `
     };
   }
 
-  function getDealerCatalog() {
+  function getRawStoredDealerCatalog() {
     try {
       if (typeof GM_getValue === 'function') {
         const gm = GM_getValue(DEALER_CATALOG_KEY, null);
@@ -19576,6 +19728,20 @@ const SHADOW_MODAL_STYLES = `
       }
     } catch {}
     return emptyCatalog();
+  }
+
+  function getDealerCatalog() {
+    const stored = getRawStoredDealerCatalog();
+    const seed = getSeedDealerCatalog();
+    if (stored.dealers.length === 0 && stored.favoriteIds.length === 0) {
+      return {
+        dealers: seed.dealers.map(d => ({ ...d })),
+        favoriteIds: [],
+        updatedAt: 0,
+        source: 'seed'
+      };
+    }
+    return mergeDealerCatalog(seed, stored).catalog;
   }
 
   function saveDealerCatalog(catalog) {
@@ -19603,10 +19769,10 @@ const SHADOW_MODAL_STYLES = `
   function harvestDealersFromDoc(doc = (typeof document !== 'undefined' ? document : null)) {
     const parsed = parseDealerFilterFromDoc(doc);
     if (!parsed) return { catalog: getDealerCatalog(), changed: false };
-    const existing = getDealerCatalog();
+    const existing = getRawStoredDealerCatalog();
     const { catalog, changed } = mergeDealerCatalog(existing, parsed);
     if (changed) saveDealerCatalog(catalog);
-    return { catalog, changed };
+    return { catalog: mergeDealerCatalog(getSeedDealerCatalog(), catalog).catalog, changed };
   }
 
   function getDealerNameMap(catalog = getDealerCatalog()) {
@@ -19637,45 +19803,40 @@ const SHADOW_MODAL_STYLES = `
   }
 
   function discoverShopDirectoryUrls(doc, baseUrl = 'https://www.toppreise.ch/shops') {
-    if (!doc?.querySelectorAll) return [];
+    if (!doc?.querySelector && !doc?.querySelectorAll) return [];
     let baseParsed;
     try {
       baseParsed = new URL(baseUrl);
     } catch {
       return [];
     }
-    const baseHrefNorm = `${baseParsed.origin}${baseParsed.pathname.replace(/\/+$/, '')}${baseParsed.search}`;
-    const pathLetterRe = /^\/(?:(?:de|fr|en)\/)?shops\/(?:0-9|[a-z]|num)\/?$/i;
-    const queryDirRe = /(?:^|&)(?:p|page|l|letter|char|start|filter|idx|o)=/i;
-    const shopDetailRe = /\/shops\/[^/?#]+-[ds]\d+(?:[/?#]|$)/i;
-    const shopsPathRe = /^\/(?:(?:de|fr|en)\/)?shops\/?$/i;
+    const cleanBase = `${baseParsed.origin}${baseParsed.pathname.replace(/\/+$/, '')}`;
+    let maxPage = 0;
+    const notePage = (raw) => {
+      const n = parseInt(String(raw ?? '').trim(), 10);
+      if (Number.isFinite(n) && n > maxPage) maxPage = n;
+    };
 
-    const out = [];
-    const seen = new Set([baseHrefNorm]);
-    const links = doc.querySelectorAll('a[href]') || [];
-    for (const a of Array.from(links)) {
-      const rawHref = String(a.getAttribute?.('href') || '').trim();
-      if (!rawHref || rawHref.startsWith('#') || /^javascript:/i.test(rawHref)) continue;
-      let u;
-      try {
-        u = new URL(rawHref, baseParsed.href);
-      } catch {
-        continue;
+    // Toppreise /shops renders pages 0, 1, 2, maxPage as <a> links and puts 3..maxPage inside select.f_native.
+    const pager = doc.querySelector?.(SELECTORS.dealerFilter.pagination) || null;
+    if (pager?.querySelectorAll) {
+      for (const el of Array.from(pager.querySelectorAll(SELECTORS.dealerFilter.paginationLink) || [])) {
+        notePage(el.getAttribute?.('data-page'));
       }
-      if (u.origin !== baseParsed.origin) continue;
-      if (shopDetailRe.test(u.pathname)) continue;
-      const cleanPath = u.pathname.replace(/\/+$/, '');
-      const queryStr = u.search ? u.search.slice(1) : '';
-      const isLetterPath = pathLetterRe.test(u.pathname);
-      const isQueryDir = shopsPathRe.test(u.pathname) && Boolean(queryStr) && queryDirRe.test(queryStr);
-      if (!isLetterPath && !isQueryDir) continue;
-      const norm = `${u.origin}${cleanPath}${u.search}`;
-      if (seen.has(norm)) continue;
-      seen.add(norm);
-      out.push(norm);
-      if (out.length >= MAX_SHOP_DIR_PAGES) break;
+      for (const opt of Array.from(pager.querySelectorAll(SELECTORS.dealerFilter.paginationOption) || [])) {
+        notePage(opt.getAttribute?.('value') ?? opt.value);
+      }
     }
-    return out;
+    if (maxPage === 0 && doc.querySelectorAll) {
+      for (const a of Array.from(doc.querySelectorAll('a[href*="/shops"]') || [])) {
+        const m = String(a.getAttribute?.('href') || '').match(/[?&]p=(\d+)/i);
+        if (m) notePage(m[1]);
+      }
+    }
+
+    const capped = Math.min(maxPage, MAX_SHOP_DIR_PAGES);
+    if (capped <= 0) return [];
+    return Array.from({ length: capped }, (_, i) => `${cleanBase}?p=${i + 1}`);
   }
 
   function queryDealers(catalog, { query = '', letter = '', favoritesOnly = false, limit = 0 } = {}) {
@@ -19780,22 +19941,24 @@ const SHADOW_MODAL_STYLES = `
     { signal = null, origin = null, force = false, onProgress = null, pacingMs = DEFAULT_DIR_PACING_MS } = {}
   ) {
     if (!force && lastAutoSyncFailedAt > 0 && (Date.now() - lastAutoSyncFailedAt) < AUTO_SYNC_COOLDOWN_MS) {
-      return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: true };
+      return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: true, failedPages: 0, aborted: false };
     }
     if (inflightSyncPromise) return inflightSyncPromise;
 
     const base = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
     inflightSyncPromise = (async () => {
-      const existing = getDealerCatalog();
-      const beforeCount = existing.dealers.length;
+      const existingRaw = getRawStoredDealerCatalog();
+      const beforeCount = mergeDealerCatalog(getSeedDealerCatalog(), existingRaw).catalog.dealers.length;
       let lastError = null;
       let parsed = null;
+      let failedPages = 0;
+      let aborted = false;
 
       if (typeof DOMParser !== 'function') {
         throw new Error('DOMParser nicht verfügbar');
       }
 
-      // Primary: /shops directory (+ any alphabetical/pagination sub-pages)
+      // Primary: /shops directory (?p=0..maxPage)
       const shopsUrl = `${base}/shops`;
       try {
         const html = await fetchHtmlNoXhr(shopsUrl, customFetch, { signal });
@@ -19809,9 +19972,20 @@ const SHADOW_MODAL_STYLES = `
           const total = subUrls.length + 1;
           onProgress?.({ step: 1, total, count: running.dealers.length });
           for (let i = 0; i < subUrls.length; i++) {
-            if (signal?.aborted) break;
-            if (pacingMs > 0) {
-              try { await sleepAbortable(pacingMs, signal); } catch { break; }
+            if (signal?.aborted) {
+              aborted = true;
+              break;
+            }
+            const cooldownMs = getOriginCooldownUntil() - Date.now();
+            if (cooldownMs > 15000) {
+              aborted = true;
+              logActivity('warn', 'dealer-catalog', 'Rate-Limit aktiv – Händler-Sync gestoppt');
+              break;
+            }
+            if (cooldownMs > 0) {
+              try { await sleepAbortable(cooldownMs + 200, signal); } catch { aborted = true; break; }
+            } else if (pacingMs > 0) {
+              try { await sleepAbortable(pacingMs, signal); } catch { aborted = true; break; }
             }
             try {
               const subHtml = await fetchHtmlNoXhr(subUrls[i], customFetch, { signal });
@@ -19821,6 +19995,11 @@ const SHADOW_MODAL_STYLES = `
                 running = mergeDealerCatalog(running, subParsed).catalog;
               }
             } catch (subErr) {
+              if (subErr?.cancelled || signal?.aborted) {
+                aborted = true;
+                break;
+              }
+              failedPages++;
               lastError = lastError || subErr;
             }
             onProgress?.({ step: i + 2, total, count: running.dealers.length });
@@ -19830,34 +20009,47 @@ const SHADOW_MODAL_STYLES = `
           }
         }
       } catch (err) {
-        lastError = err;
+        if (err?.cancelled || signal?.aborted) {
+          aborted = true;
+        } else {
+          lastError = err;
+        }
       }
 
       // Fallback: /produktsuche .Plugin_DealerFilter
-      if (!parsed) {
+      if (!parsed && !aborted) {
         try {
           const html = await fetchHtmlNoXhr(`${base}/produktsuche`, customFetch, { signal });
           const doc = new DOMParser().parseFromString(html, 'text/html');
           parsed = parseDealerFilterFromDoc(doc);
         } catch (err) {
-          lastError = lastError || err;
+          if (err?.cancelled || signal?.aborted) aborted = true;
+          else lastError = lastError || err;
         }
       }
 
       if (!parsed) {
+        if (aborted) {
+          return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: false, failedPages, aborted: true };
+        }
         lastAutoSyncFailedAt = Date.now();
         throw lastError || new Error('Keine Händler gefunden');
       }
 
       lastAutoSyncFailedAt = 0;
-      const { catalog, changed } = mergeDealerCatalog(existing, parsed);
-      // Always stamp updatedAt on explicit sync so staleness TTL resets cleanly.
-      const stamped = { ...catalog, updatedAt: Date.now() };
-      if (changed || force || isDealerCatalogStale(existing)) {
+      const { catalog: storedMerged, changed } = mergeDealerCatalog(existingRaw, parsed);
+      const stamped = { ...storedMerged, updatedAt: Date.now() };
+      if (changed || force || isDealerCatalogStale(existingRaw)) {
         saveDealerCatalog(stamped);
       }
-      const addedCount = Math.max(0, stamped.dealers.length - beforeCount);
-      return { catalog: stamped, addedCount, skippedCooldown: false };
+      const effective = mergeDealerCatalog(getSeedDealerCatalog(), stamped).catalog;
+      const addedCount = Math.max(0, effective.dealers.length - beforeCount);
+      logActivity(
+        failedPages > 0 || aborted ? 'warn' : 'info',
+        'dealer-catalog',
+        `Händler-Sync: ${effective.dealers.length} Händler (+${addedCount} neu, ${failedPages} fehlgeschlagen${aborted ? ', abgebrochen' : ''})`
+      );
+      return { catalog: effective, addedCount, skippedCooldown: false, failedPages, aborted };
     })();
 
     try {
@@ -30333,6 +30525,10 @@ const SHADOW_MODAL_STYLES = `
       }
     });
     dlg.addEventListener('close', () => {
+      if (dealerSyncController) {
+        dealerSyncController.abort();
+        dealerSyncController = null;
+      }
       if (dealerRenderTimer) {
         clearTimeout(dealerRenderTimer);
         dealerRenderTimer = null;
@@ -30413,7 +30609,7 @@ const SHADOW_MODAL_STYLES = `
     const dealerResultsEl = dlg.querySelector('#tp-cfc-dealer-results');
     const dealerChipsEl = dlg.querySelector('#tp-cfc-selected-dealers');
     const dealerSyncBtn = dlg.querySelector('#tp-cfc-dealer-sync');
-    let dealerAutoSyncAttempted = false;
+    let dealerSyncController = null;
     let dealerSyncLoading = false;
     let dealerSyncProgress = null;
     let dealerActiveLetter = '';
@@ -30573,14 +30769,18 @@ const SHADOW_MODAL_STYLES = `
       updateAdvancedSummary();
     };
 
-    const triggerDealerSync = async ({ force = false, silent = false } = {}) => {
+    const triggerDealerSync = async () => {
       if (dealerSyncBtn) dealerSyncBtn.disabled = true;
       dealerSyncLoading = true;
       dealerSyncProgress = null;
-      if (!silent && dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+      if (dealerSyncController) dealerSyncController.abort();
+      dealerSyncController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const signal = dealerSyncController?.signal ?? null;
+      if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
       try {
         const res = await syncDealerCatalogFromServer(undefined, {
-          force,
+          force: true,
+          signal,
           onProgress: (prog) => {
             dealerSyncProgress = prog;
             if (dlg.isConnected && dealerResultsEl && !dealerResultsEl.hidden) {
@@ -30593,17 +30793,23 @@ const SHADOW_MODAL_STYLES = `
         dealerSyncProgress = null;
         refreshDealerCatalogState(res.catalog);
         if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
-        if (!silent && !res.skippedCooldown) {
-          const suffix = res.addedCount > 0 ? ` (+${res.addedCount} neu)` : '';
-          showToast(`✓ ${res.catalog.dealers.length} Händler geladen${suffix}`);
+        if (!res.skippedCooldown) {
+          if (res.failedPages > 0 || res.aborted) {
+            const detail = res.failedPages > 0 ? `${res.failedPages} Seiten fehlgeschlagen` : 'abgebrochen';
+            showToast(`⚠ ${res.catalog.dealers.length} Händler geladen (${detail})`);
+          } else {
+            const suffix = res.addedCount > 0 ? ` (+${res.addedCount} neu)` : '';
+            showToast(`✓ ${res.catalog.dealers.length} Händler geladen${suffix}`);
+          }
         }
       } catch (err) {
         dealerSyncLoading = false;
         dealerSyncProgress = null;
         if (!dlg.isConnected) return;
         if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
-        if (!silent) showToast(`Händler-Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
+        showToast(`Händler-Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
       } finally {
+        dealerSyncController = null;
         dealerSyncLoading = false;
         dealerSyncProgress = null;
         if (dealerSyncBtn) dealerSyncBtn.disabled = false;
@@ -30625,10 +30831,6 @@ const SHADOW_MODAL_STYLES = `
 
     dealerInput?.addEventListener('focus', () => {
       flushDealerRender({ scrollIntoView: true });
-      if (!dealerAutoSyncAttempted && isDealerCatalogStale(dealerCatalog)) {
-        dealerAutoSyncAttempted = true;
-        triggerDealerSync({ force: false, silent: true });
-      }
     });
     dealerInput?.addEventListener('click', () => {
       if (dealerResultsEl?.hidden) flushDealerRender({ scrollIntoView: true });
@@ -30684,7 +30886,7 @@ const SHADOW_MODAL_STYLES = `
     });
 
     dealerSyncBtn?.addEventListener('click', () => {
-      triggerDealerSync({ force: true, silent: false });
+      triggerDealerSync();
     });
 
     dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {
@@ -33390,7 +33592,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.642';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.643';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {

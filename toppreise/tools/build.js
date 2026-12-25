@@ -102,6 +102,7 @@ export function buildBundle() {
     'page/feed-refresh.js',
     'features/custom-feed-fetcher.js',
     'features/custom-feed-pool.js',
+    'features/dealer-seed.js',
     'features/dealer-catalog.js',
     'scanner/transport.js',
     'scanner/scanner.js',

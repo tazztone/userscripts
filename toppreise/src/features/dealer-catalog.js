@@ -6,17 +6,34 @@
  */
 
 import { SELECTORS } from '../page/selectors.js';
-import { fetchWithTimeout } from '../state/net.js';
+import { fetchWithTimeout, getOriginCooldownUntil } from '../state/net.js';
+import { logActivity } from '../state/activity-log.js';
+import { DEALER_SEED } from './dealer-seed.js';
 
 export const DEALER_CATALOG_KEY = 'TP_DEALER_CATALOG';
 export const DEALER_CATALOG_LS_KEY = 'tp_dealer_catalog_v1';
 export const DEALER_CATALOG_TTL_MS = 7 * 24 * 3600 * 1000;
 const AUTO_SYNC_COOLDOWN_MS = 60 * 1000;
-const MAX_SHOP_DIR_PAGES = 32;
-const DEFAULT_DIR_PACING_MS = 120;
+const MAX_SHOP_DIR_PAGES = 50;
+const DEFAULT_DIR_PACING_MS = 300;
 
 let inflightSyncPromise = null;
 let lastAutoSyncFailedAt = 0;
+let cachedSeedCatalog = null;
+
+export function getSeedDealerCatalog() {
+  if (!cachedSeedCatalog) {
+    cachedSeedCatalog = {
+      dealers: Array.isArray(DEALER_SEED)
+        ? DEALER_SEED.map(([id, name]) => ({ id: String(id), name: String(name), hits: 0 }))
+        : [],
+      favoriteIds: [],
+      updatedAt: 0,
+      source: 'seed'
+    };
+  }
+  return cachedSeedCatalog;
+}
 
 export function resetDealerCatalogStateForTesting() {
   inflightSyncPromise = null;
@@ -190,7 +207,7 @@ export function mergeDealerCatalog(existing, incoming) {
   };
 }
 
-export function getDealerCatalog() {
+function getRawStoredDealerCatalog() {
   try {
     if (typeof GM_getValue === 'function') {
       const gm = GM_getValue(DEALER_CATALOG_KEY, null);
@@ -207,6 +224,20 @@ export function getDealerCatalog() {
     }
   } catch {}
   return emptyCatalog();
+}
+
+export function getDealerCatalog() {
+  const stored = getRawStoredDealerCatalog();
+  const seed = getSeedDealerCatalog();
+  if (stored.dealers.length === 0 && stored.favoriteIds.length === 0) {
+    return {
+      dealers: seed.dealers.map(d => ({ ...d })),
+      favoriteIds: [],
+      updatedAt: 0,
+      source: 'seed'
+    };
+  }
+  return mergeDealerCatalog(seed, stored).catalog;
 }
 
 export function saveDealerCatalog(catalog) {
@@ -234,10 +265,10 @@ export function isDealerCatalogStale(catalog, now = Date.now()) {
 export function harvestDealersFromDoc(doc = (typeof document !== 'undefined' ? document : null)) {
   const parsed = parseDealerFilterFromDoc(doc);
   if (!parsed) return { catalog: getDealerCatalog(), changed: false };
-  const existing = getDealerCatalog();
+  const existing = getRawStoredDealerCatalog();
   const { catalog, changed } = mergeDealerCatalog(existing, parsed);
   if (changed) saveDealerCatalog(catalog);
-  return { catalog, changed };
+  return { catalog: mergeDealerCatalog(getSeedDealerCatalog(), catalog).catalog, changed };
 }
 
 export function getDealerNameMap(catalog = getDealerCatalog()) {
@@ -268,45 +299,40 @@ function compareLetterBuckets(a, b) {
 }
 
 export function discoverShopDirectoryUrls(doc, baseUrl = 'https://www.toppreise.ch/shops') {
-  if (!doc?.querySelectorAll) return [];
+  if (!doc?.querySelector && !doc?.querySelectorAll) return [];
   let baseParsed;
   try {
     baseParsed = new URL(baseUrl);
   } catch {
     return [];
   }
-  const baseHrefNorm = `${baseParsed.origin}${baseParsed.pathname.replace(/\/+$/, '')}${baseParsed.search}`;
-  const pathLetterRe = /^\/(?:(?:de|fr|en)\/)?shops\/(?:0-9|[a-z]|num)\/?$/i;
-  const queryDirRe = /(?:^|&)(?:p|page|l|letter|char|start|filter|idx|o)=/i;
-  const shopDetailRe = /\/shops\/[^/?#]+-[ds]\d+(?:[/?#]|$)/i;
-  const shopsPathRe = /^\/(?:(?:de|fr|en)\/)?shops\/?$/i;
+  const cleanBase = `${baseParsed.origin}${baseParsed.pathname.replace(/\/+$/, '')}`;
+  let maxPage = 0;
+  const notePage = (raw) => {
+    const n = parseInt(String(raw ?? '').trim(), 10);
+    if (Number.isFinite(n) && n > maxPage) maxPage = n;
+  };
 
-  const out = [];
-  const seen = new Set([baseHrefNorm]);
-  const links = doc.querySelectorAll('a[href]') || [];
-  for (const a of Array.from(links)) {
-    const rawHref = String(a.getAttribute?.('href') || '').trim();
-    if (!rawHref || rawHref.startsWith('#') || /^javascript:/i.test(rawHref)) continue;
-    let u;
-    try {
-      u = new URL(rawHref, baseParsed.href);
-    } catch {
-      continue;
+  // Toppreise /shops renders pages 0, 1, 2, maxPage as <a> links and puts 3..maxPage inside select.f_native.
+  const pager = doc.querySelector?.(SELECTORS.dealerFilter.pagination) || null;
+  if (pager?.querySelectorAll) {
+    for (const el of Array.from(pager.querySelectorAll(SELECTORS.dealerFilter.paginationLink) || [])) {
+      notePage(el.getAttribute?.('data-page'));
     }
-    if (u.origin !== baseParsed.origin) continue;
-    if (shopDetailRe.test(u.pathname)) continue;
-    const cleanPath = u.pathname.replace(/\/+$/, '');
-    const queryStr = u.search ? u.search.slice(1) : '';
-    const isLetterPath = pathLetterRe.test(u.pathname);
-    const isQueryDir = shopsPathRe.test(u.pathname) && Boolean(queryStr) && queryDirRe.test(queryStr);
-    if (!isLetterPath && !isQueryDir) continue;
-    const norm = `${u.origin}${cleanPath}${u.search}`;
-    if (seen.has(norm)) continue;
-    seen.add(norm);
-    out.push(norm);
-    if (out.length >= MAX_SHOP_DIR_PAGES) break;
+    for (const opt of Array.from(pager.querySelectorAll(SELECTORS.dealerFilter.paginationOption) || [])) {
+      notePage(opt.getAttribute?.('value') ?? opt.value);
+    }
   }
-  return out;
+  if (maxPage === 0 && doc.querySelectorAll) {
+    for (const a of Array.from(doc.querySelectorAll('a[href*="/shops"]') || [])) {
+      const m = String(a.getAttribute?.('href') || '').match(/[?&]p=(\d+)/i);
+      if (m) notePage(m[1]);
+    }
+  }
+
+  const capped = Math.min(maxPage, MAX_SHOP_DIR_PAGES);
+  if (capped <= 0) return [];
+  return Array.from({ length: capped }, (_, i) => `${cleanBase}?p=${i + 1}`);
 }
 
 export function queryDealers(catalog, { query = '', letter = '', favoritesOnly = false, limit = 0 } = {}) {
@@ -411,22 +437,24 @@ export async function syncDealerCatalogFromServer(
   { signal = null, origin = null, force = false, onProgress = null, pacingMs = DEFAULT_DIR_PACING_MS } = {}
 ) {
   if (!force && lastAutoSyncFailedAt > 0 && (Date.now() - lastAutoSyncFailedAt) < AUTO_SYNC_COOLDOWN_MS) {
-    return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: true };
+    return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: true, failedPages: 0, aborted: false };
   }
   if (inflightSyncPromise) return inflightSyncPromise;
 
   const base = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
   inflightSyncPromise = (async () => {
-    const existing = getDealerCatalog();
-    const beforeCount = existing.dealers.length;
+    const existingRaw = getRawStoredDealerCatalog();
+    const beforeCount = mergeDealerCatalog(getSeedDealerCatalog(), existingRaw).catalog.dealers.length;
     let lastError = null;
     let parsed = null;
+    let failedPages = 0;
+    let aborted = false;
 
     if (typeof DOMParser !== 'function') {
       throw new Error('DOMParser nicht verfügbar');
     }
 
-    // Primary: /shops directory (+ any alphabetical/pagination sub-pages)
+    // Primary: /shops directory (?p=0..maxPage)
     const shopsUrl = `${base}/shops`;
     try {
       const html = await fetchHtmlNoXhr(shopsUrl, customFetch, { signal });
@@ -440,9 +468,20 @@ export async function syncDealerCatalogFromServer(
         const total = subUrls.length + 1;
         onProgress?.({ step: 1, total, count: running.dealers.length });
         for (let i = 0; i < subUrls.length; i++) {
-          if (signal?.aborted) break;
-          if (pacingMs > 0) {
-            try { await sleepAbortable(pacingMs, signal); } catch { break; }
+          if (signal?.aborted) {
+            aborted = true;
+            break;
+          }
+          const cooldownMs = getOriginCooldownUntil() - Date.now();
+          if (cooldownMs > 15000) {
+            aborted = true;
+            logActivity('warn', 'dealer-catalog', 'Rate-Limit aktiv – Händler-Sync gestoppt');
+            break;
+          }
+          if (cooldownMs > 0) {
+            try { await sleepAbortable(cooldownMs + 200, signal); } catch { aborted = true; break; }
+          } else if (pacingMs > 0) {
+            try { await sleepAbortable(pacingMs, signal); } catch { aborted = true; break; }
           }
           try {
             const subHtml = await fetchHtmlNoXhr(subUrls[i], customFetch, { signal });
@@ -452,6 +491,11 @@ export async function syncDealerCatalogFromServer(
               running = mergeDealerCatalog(running, subParsed).catalog;
             }
           } catch (subErr) {
+            if (subErr?.cancelled || signal?.aborted) {
+              aborted = true;
+              break;
+            }
+            failedPages++;
             lastError = lastError || subErr;
           }
           onProgress?.({ step: i + 2, total, count: running.dealers.length });
@@ -461,34 +505,47 @@ export async function syncDealerCatalogFromServer(
         }
       }
     } catch (err) {
-      lastError = err;
+      if (err?.cancelled || signal?.aborted) {
+        aborted = true;
+      } else {
+        lastError = err;
+      }
     }
 
     // Fallback: /produktsuche .Plugin_DealerFilter
-    if (!parsed) {
+    if (!parsed && !aborted) {
       try {
         const html = await fetchHtmlNoXhr(`${base}/produktsuche`, customFetch, { signal });
         const doc = new DOMParser().parseFromString(html, 'text/html');
         parsed = parseDealerFilterFromDoc(doc);
       } catch (err) {
-        lastError = lastError || err;
+        if (err?.cancelled || signal?.aborted) aborted = true;
+        else lastError = lastError || err;
       }
     }
 
     if (!parsed) {
+      if (aborted) {
+        return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: false, failedPages, aborted: true };
+      }
       lastAutoSyncFailedAt = Date.now();
       throw lastError || new Error('Keine Händler gefunden');
     }
 
     lastAutoSyncFailedAt = 0;
-    const { catalog, changed } = mergeDealerCatalog(existing, parsed);
-    // Always stamp updatedAt on explicit sync so staleness TTL resets cleanly.
-    const stamped = { ...catalog, updatedAt: Date.now() };
-    if (changed || force || isDealerCatalogStale(existing)) {
+    const { catalog: storedMerged, changed } = mergeDealerCatalog(existingRaw, parsed);
+    const stamped = { ...storedMerged, updatedAt: Date.now() };
+    if (changed || force || isDealerCatalogStale(existingRaw)) {
       saveDealerCatalog(stamped);
     }
-    const addedCount = Math.max(0, stamped.dealers.length - beforeCount);
-    return { catalog: stamped, addedCount, skippedCooldown: false };
+    const effective = mergeDealerCatalog(getSeedDealerCatalog(), stamped).catalog;
+    const addedCount = Math.max(0, effective.dealers.length - beforeCount);
+    logActivity(
+      failedPages > 0 || aborted ? 'warn' : 'info',
+      'dealer-catalog',
+      `Händler-Sync: ${effective.dealers.length} Händler (+${addedCount} neu, ${failedPages} fehlgeschlagen${aborted ? ', abgebrochen' : ''})`
+    );
+    return { catalog: effective, addedCount, skippedCooldown: false, failedPages, aborted };
   })();
 
   try {

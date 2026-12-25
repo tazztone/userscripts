@@ -9,11 +9,15 @@ import {
   queryDealers,
   filterDealers,
   getDealerNameMap,
+  getDealerCatalog,
+  getSeedDealerCatalog,
   isDealerCatalogStale,
   syncDealerCatalogFromServer,
   resetDealerCatalogStateForTesting,
+  DEALER_CATALOG_LS_KEY,
   DEALER_CATALOG_TTL_MS
 } from '../../src/features/dealer-catalog.js';
+import { DEALER_SEED } from '../../src/features/dealer-seed.js';
 
 function makeMockFilterDoc(items, favIds = '') {
   const container = {
@@ -197,8 +201,10 @@ test('syncDealerCatalogFromServer omits X-Requested-With, dedupes inflight, fall
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://www.toppreise.ch/shops');
     assert.equal('X-Requested-With' in calls[0].headers, false);
-    assert.equal(r1.catalog.dealers.length, 1);
-    assert.equal(r2.catalog.dealers[0].id, '4');
+    assert.ok(r1.catalog.dealers.some(d => d.id === '4'));
+    assert.ok(r2.catalog.dealers.some(d => d.id === '4'));
+    assert.equal(r1.failedPages, 0);
+    assert.equal(r1.aborted, false);
 
     // 2. Fallback to /produktsuche when /shops yields no matching links
     const fbCalls = [];
@@ -208,7 +214,8 @@ test('syncDealerCatalogFromServer omits X-Requested-With, dedupes inflight, fall
     };
     const r3 = await syncDealerCatalogFromServer(fbFetch, { origin: 'https://www.toppreise.ch', force: true });
     assert.deepEqual(fbCalls, ['https://www.toppreise.ch/shops', 'https://www.toppreise.ch/produktsuche']);
-    assert.equal(r3.catalog.dealers.length, 2);
+    assert.ok(r3.catalog.dealers.some(d => d.id === '757'));
+    assert.ok(r3.catalog.favoriteIds.includes('757'));
 
     // 3. Failure sets cooldown for non-forced auto-sync
     const failFetch = async () => ({ ok: false, status: 403, text: async () => '' });
@@ -271,40 +278,78 @@ test('queryDealers supports unlimited default, letter filter, favoritesOnly, and
   assert.equal(limited.truncated, true);
 });
 
-test('discoverShopDirectoryUrls extracts alphabetical and paginated links, skips shop details, dedupes, and caps at 32', () => {
-  const manyLetterLinks = Array.from({ length: 40 }, (_, i) => ({
-    getAttribute: () => `/shops?p=${i + 1}`
-  }));
-  const doc = {
-    querySelectorAll: (sel) => {
-      if (!sel.includes('a[href]')) return [];
-      return [
-        { getAttribute: () => '/shops' },
-        { getAttribute: () => '/shops/0-9' },
-        { getAttribute: () => '/shops/a' },
-        { getAttribute: () => '/shops/a/' },
-        { getAttribute: () => '/de/shops/b' },
-        { getAttribute: () => '/shops?l=C' },
-        { getAttribute: () => '/shops/BRACK-CH-AG-s4' },
-        { getAttribute: () => '/shops/bewertungen' },
-        { getAttribute: () => 'https://example.com/shops/z' },
-        { getAttribute: () => '#top' },
-        ...manyLetterLinks
-      ];
-    }
-  };
-  const urls = discoverShopDirectoryUrls(doc, 'https://www.toppreise.ch/shops');
-  assert.equal(urls.length, 32);
-  assert.equal(urls[0], 'https://www.toppreise.ch/shops/0-9');
-  assert.equal(urls[1], 'https://www.toppreise.ch/shops/a');
-  assert.equal(urls[2], 'https://www.toppreise.ch/de/shops/b');
-  assert.equal(urls[3], 'https://www.toppreise.ch/shops?l=C');
-  assert.equal(urls.some(u => u.includes('BRACK-CH-AG-s4')), false);
-  assert.equal(urls.some(u => u.includes('bewertungen')), false);
-  assert.equal(urls.some(u => u.includes('example.com')), false);
+test('DEALER_SEED integrity and getDealerCatalog seed merge beneath partial stored cache', () => {
+  assert.ok(DEALER_SEED.length >= 700, `Expected >=700 seed dealers, got ${DEALER_SEED.length}`);
+  const ids = new Set();
+  const letters = new Set();
+  for (const [id, name] of DEALER_SEED) {
+    assert.match(id, /^\d+$/);
+    assert.ok(name && name.trim().length > 0);
+    assert.equal(ids.has(id), false, `Duplicate seed ID ${id}`);
+    ids.add(id);
+    letters.add(getDealerLetterBucket(name));
+  }
+  assert.ok(letters.has('0-9'));
+  for (let code = 65; code <= 90; code++) {
+    assert.ok(letters.has(String.fromCharCode(code)), `Missing letter ${String.fromCharCode(code)}`);
+  }
+  const map = getDealerNameMap(getSeedDealerCatalog());
+  assert.equal(map.get('757'), 'digitec');
+  assert.equal(map.get('680'), 'Galaxus');
+  assert.equal(map.get('4'), 'BRACK.CH AG');
+  assert.equal(map.get('1000'), 'Media Markt');
+
+  // Partial old stored cache still gets full seed merged underneath while preserving favorites & hits
+  const prevLs = globalThis.localStorage;
+  const lsMap = new Map([[DEALER_CATALOG_LS_KEY, JSON.stringify({
+    dealers: [{ id: '4', name: 'BRACK.CH AG', hits: 504 }, { id: '99999', name: 'CustomLocal', hits: 2 }],
+    favoriteIds: ['680'],
+    updatedAt: 5000,
+    source: 'filter'
+  })]]);
+  globalThis.localStorage = { getItem: k => lsMap.get(k) ?? null, setItem: (k, v) => lsMap.set(k, String(v)), removeItem: k => lsMap.delete(k) };
+  try {
+    const merged = getDealerCatalog();
+    assert.ok(merged.dealers.length >= DEALER_SEED.length + 1);
+    assert.ok(merged.favoriteIds.includes('680'));
+    assert.equal(merged.dealers.find(d => d.id === '4')?.hits, 504);
+    assert.ok(merged.dealers.some(d => d.id === '757'));
+    assert.ok(merged.dealers.some(d => d.id === '99999'));
+  } finally {
+    if (prevLs === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLs;
+  }
 });
 
-test('syncDealerCatalogFromServer follows discovered alphabetical sub-pages, reports progress, and tolerates sub-page failure', async () => {
+test('discoverShopDirectoryUrls reads Plugin_Filter_Pagination_ShopList select.f_native and caps at 50', () => {
+  const makePagerDoc = (maxOpt, linkPages = [0, 1, 2]) => {
+    const pager = {
+      querySelectorAll: (sel) => {
+        if (sel.includes('data-page')) return linkPages.map(p => ({ getAttribute: () => String(p) }));
+        if (sel.includes('option')) {
+          return Array.from({ length: maxOpt - 1 }, (_, i) => ({
+            getAttribute: () => String(i + 2),
+            value: String(i + 2)
+          }));
+        }
+        return [];
+      }
+    };
+    return { querySelector: (sel) => (sel.includes('Pagination_ShopList') ? pager : null), querySelectorAll: () => [] };
+  };
+
+  const urls24 = discoverShopDirectoryUrls(makePagerDoc(24, [0, 1, 2, 24]), 'https://www.toppreise.ch/shops');
+  assert.equal(urls24.length, 24);
+  assert.equal(urls24[0], 'https://www.toppreise.ch/shops?p=1');
+  assert.equal(urls24[2], 'https://www.toppreise.ch/shops?p=3');
+  assert.equal(urls24[23], 'https://www.toppreise.ch/shops?p=24');
+
+  const urlsCapped = discoverShopDirectoryUrls(makePagerDoc(90, [0, 1, 90]), 'https://www.toppreise.ch/shops');
+  assert.equal(urlsCapped.length, 50);
+  assert.equal(urlsCapped[49], 'https://www.toppreise.ch/shops?p=50');
+});
+
+test('syncDealerCatalogFromServer follows ?p=1..N pages, reports progress & failedPages, and supports abort', async () => {
   resetDealerCatalogStateForTesting();
   const prevDOMParser = globalThis.DOMParser;
   const prevLs = globalThis.localStorage;
@@ -317,23 +362,20 @@ test('syncDealerCatalogFromServer follows discovered alphabetical sub-pages, rep
   globalThis.DOMParser = class {
     parseFromString(html) {
       if (html === 'ROOT_SHOPS') {
-        return {
+        const pager = {
           querySelectorAll: (sel) => {
-            if (sel.includes('/shops/')) {
-              return [{ getAttribute: () => '/shops/Alpha-s10', textContent: 'Alpha' }];
-            }
-            if (sel.includes('a[href]')) {
-              return [
-                { getAttribute: () => '/shops/b' },
-                { getAttribute: () => '/shops/z' }
-              ];
-            }
+            if (sel.includes('data-page')) return [{ getAttribute: () => '0' }, { getAttribute: () => '1' }, { getAttribute: () => '2' }];
+            if (sel.includes('option')) return [{ getAttribute: () => '2', value: '2' }];
             return [];
           }
         };
+        return {
+          querySelector: (sel) => (sel.includes('Pagination_ShopList') ? pager : null),
+          querySelectorAll: (sel) => (sel.includes('/shops/') ? [{ getAttribute: () => '/shops/Alpha-s99901', textContent: 'AlphaTest' }] : [])
+        };
       }
-      if (html === 'PAGE_Z') {
-        return makeMockShopsDoc([{ href: '/shops/Zeta-s99', text: 'Zeta' }]);
+      if (html === 'PAGE_2') {
+        return makeMockShopsDoc([{ href: '/shops/Zeta-s99902', text: 'ZetaTest' }]);
       }
       return makeMockShopsDoc([]);
     }
@@ -345,8 +387,8 @@ test('syncDealerCatalogFromServer follows discovered alphabetical sub-pages, rep
     const mockFetch = async (url) => {
       visited.push(url);
       if (url === 'https://www.toppreise.ch/shops') return { ok: true, status: 200, text: async () => 'ROOT_SHOPS' };
-      if (url === 'https://www.toppreise.ch/shops/b') return { ok: false, status: 500, text: async () => '' };
-      if (url === 'https://www.toppreise.ch/shops/z') return { ok: true, status: 200, text: async () => 'PAGE_Z' };
+      if (url === 'https://www.toppreise.ch/shops?p=1') return { ok: false, status: 500, text: async () => '' };
+      if (url === 'https://www.toppreise.ch/shops?p=2') return { ok: true, status: 200, text: async () => 'PAGE_2' };
       return { ok: false, status: 404, text: async () => '' };
     };
     const res = await syncDealerCatalogFromServer(mockFetch, {
@@ -357,13 +399,30 @@ test('syncDealerCatalogFromServer follows discovered alphabetical sub-pages, rep
     });
     assert.deepEqual(visited, [
       'https://www.toppreise.ch/shops',
-      'https://www.toppreise.ch/shops/b',
-      'https://www.toppreise.ch/shops/z'
+      'https://www.toppreise.ch/shops?p=1',
+      'https://www.toppreise.ch/shops?p=2'
     ]);
-    assert.deepEqual(res.catalog.dealers.map(d => d.id), ['10', '99']);
+    assert.equal(res.failedPages, 1);
+    assert.equal(res.aborted, false);
+    assert.ok(res.catalog.dealers.some(d => d.id === '99901'));
+    assert.ok(res.catalog.dealers.some(d => d.id === '99902'));
     assert.equal(progressEvents.length, 3);
     assert.deepEqual(progressEvents[0], { step: 1, total: 3, count: 1 });
     assert.deepEqual(progressEvents[2], { step: 3, total: 3, count: 2 });
+
+    // Abort mid-crawl stops before fetching ?p=1 / ?p=2
+    const ac = new AbortController();
+    const abortedCalls = [];
+    const abortRes = await syncDealerCatalogFromServer(async (url) => {
+      abortedCalls.push(url);
+      if (url === 'https://www.toppreise.ch/shops') {
+        ac.abort();
+        return { ok: true, status: 200, text: async () => 'ROOT_SHOPS' };
+      }
+      return { ok: true, status: 200, text: async () => 'PAGE_2' };
+    }, { origin: 'https://www.toppreise.ch', force: true, pacingMs: 0, signal: ac.signal });
+    assert.equal(abortRes.aborted, true);
+    assert.deepEqual(abortedCalls, ['https://www.toppreise.ch/shops']);
   } finally {
     globalThis.DOMParser = prevDOMParser;
     if (prevLs === undefined) delete globalThis.localStorage;
