@@ -4,6 +4,9 @@ import {
   parseDealerFilterFromDoc,
   parseShopsDirectoryFromDoc,
   mergeDealerCatalog,
+  getDealerLetterBucket,
+  discoverShopDirectoryUrls,
+  queryDealers,
   filterDealers,
   getDealerNameMap,
   isDealerCatalogStale,
@@ -214,6 +217,153 @@ test('syncDealerCatalogFromServer omits X-Requested-With, dedupes inflight, fall
     const cooled = await syncDealerCatalogFromServer(async () => { hitAfterCooldown++; return { ok: true, status: 200, text: async () => 'SHOPS_OK' }; }, { origin: 'https://www.toppreise.ch', force: false });
     assert.equal(cooled.skippedCooldown, true);
     assert.equal(hitAfterCooldown, 0);
+  } finally {
+    globalThis.DOMParser = prevDOMParser;
+    if (prevLs === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLs;
+    resetDealerCatalogStateForTesting();
+  }
+});
+
+test('getDealerLetterBucket normalizes digits, umlauts, lowercase, and symbols', () => {
+  assert.equal(getDealerLetterBucket('1Advd.ch'), '0-9');
+  assert.equal(getDealerLetterBucket('Ärztebedarf'), 'A');
+  assert.equal(getDealerLetterBucket('Öko-Shop'), 'O');
+  assert.equal(getDealerLetterBucket('Überraschung'), 'U');
+  assert.equal(getDealerLetterBucket('digitec'), 'D');
+  assert.equal(getDealerLetterBucket('!special'), '#');
+  assert.equal(getDealerLetterBucket(''), '#');
+});
+
+test('queryDealers supports unlimited default, letter filter, favoritesOnly, and text search override', () => {
+  const dealers = [
+    { id: '1', name: '1Advd.ch', hits: 10 },
+    { id: '2', name: 'Alpha', hits: 5 },
+    { id: '3', name: 'Äpple', hits: 3 },
+    { id: '4', name: 'BRACK.CH AG', hits: 500 },
+    { id: '757', name: 'digitec', hits: 1000 },
+    { id: '680', name: 'galaxus', hits: 900 }
+  ];
+  const catalog = { dealers, favoriteIds: ['680'], updatedAt: 1000 };
+
+  const all = queryDealers(catalog);
+  assert.equal(all.totalCount, 6);
+  assert.equal(all.truncated, false);
+  assert.equal(all.hasFavorites, true);
+  assert.deepEqual(all.letters, ['0-9', 'A', 'B', 'D', 'G']);
+  assert.equal(all.items[0].id, '680');
+
+  const letterA = queryDealers(catalog, { letter: 'A' });
+  assert.deepEqual(letterA.items.map(d => d.id), ['2', '3']);
+  assert.equal(letterA.totalCount, 2);
+
+  const favs = queryDealers(catalog, { favoritesOnly: true });
+  assert.deepEqual(favs.items.map(d => d.id), ['680']);
+
+  // Text search ignores active letter filter
+  const searchOverride = queryDealers(catalog, { query: 'digi', letter: 'A' });
+  assert.deepEqual(searchOverride.items.map(d => d.id), ['757']);
+
+  // Explicit limit sets truncated flag
+  const limited = queryDealers(catalog, { limit: 2 });
+  assert.equal(limited.items.length, 2);
+  assert.equal(limited.totalCount, 6);
+  assert.equal(limited.truncated, true);
+});
+
+test('discoverShopDirectoryUrls extracts alphabetical and paginated links, skips shop details, dedupes, and caps at 32', () => {
+  const manyLetterLinks = Array.from({ length: 40 }, (_, i) => ({
+    getAttribute: () => `/shops?p=${i + 1}`
+  }));
+  const doc = {
+    querySelectorAll: (sel) => {
+      if (!sel.includes('a[href]')) return [];
+      return [
+        { getAttribute: () => '/shops' },
+        { getAttribute: () => '/shops/0-9' },
+        { getAttribute: () => '/shops/a' },
+        { getAttribute: () => '/shops/a/' },
+        { getAttribute: () => '/de/shops/b' },
+        { getAttribute: () => '/shops?l=C' },
+        { getAttribute: () => '/shops/BRACK-CH-AG-s4' },
+        { getAttribute: () => '/shops/bewertungen' },
+        { getAttribute: () => 'https://example.com/shops/z' },
+        { getAttribute: () => '#top' },
+        ...manyLetterLinks
+      ];
+    }
+  };
+  const urls = discoverShopDirectoryUrls(doc, 'https://www.toppreise.ch/shops');
+  assert.equal(urls.length, 32);
+  assert.equal(urls[0], 'https://www.toppreise.ch/shops/0-9');
+  assert.equal(urls[1], 'https://www.toppreise.ch/shops/a');
+  assert.equal(urls[2], 'https://www.toppreise.ch/de/shops/b');
+  assert.equal(urls[3], 'https://www.toppreise.ch/shops?l=C');
+  assert.equal(urls.some(u => u.includes('BRACK-CH-AG-s4')), false);
+  assert.equal(urls.some(u => u.includes('bewertungen')), false);
+  assert.equal(urls.some(u => u.includes('example.com')), false);
+});
+
+test('syncDealerCatalogFromServer follows discovered alphabetical sub-pages, reports progress, and tolerates sub-page failure', async () => {
+  resetDealerCatalogStateForTesting();
+  const prevDOMParser = globalThis.DOMParser;
+  const prevLs = globalThis.localStorage;
+  const lsMap = new Map();
+  globalThis.localStorage = {
+    getItem: k => lsMap.get(k) ?? null,
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: k => lsMap.delete(k)
+  };
+  globalThis.DOMParser = class {
+    parseFromString(html) {
+      if (html === 'ROOT_SHOPS') {
+        return {
+          querySelectorAll: (sel) => {
+            if (sel.includes('/shops/')) {
+              return [{ getAttribute: () => '/shops/Alpha-s10', textContent: 'Alpha' }];
+            }
+            if (sel.includes('a[href]')) {
+              return [
+                { getAttribute: () => '/shops/b' },
+                { getAttribute: () => '/shops/z' }
+              ];
+            }
+            return [];
+          }
+        };
+      }
+      if (html === 'PAGE_Z') {
+        return makeMockShopsDoc([{ href: '/shops/Zeta-s99', text: 'Zeta' }]);
+      }
+      return makeMockShopsDoc([]);
+    }
+  };
+
+  try {
+    const progressEvents = [];
+    const visited = [];
+    const mockFetch = async (url) => {
+      visited.push(url);
+      if (url === 'https://www.toppreise.ch/shops') return { ok: true, status: 200, text: async () => 'ROOT_SHOPS' };
+      if (url === 'https://www.toppreise.ch/shops/b') return { ok: false, status: 500, text: async () => '' };
+      if (url === 'https://www.toppreise.ch/shops/z') return { ok: true, status: 200, text: async () => 'PAGE_Z' };
+      return { ok: false, status: 404, text: async () => '' };
+    };
+    const res = await syncDealerCatalogFromServer(mockFetch, {
+      origin: 'https://www.toppreise.ch',
+      force: true,
+      pacingMs: 0,
+      onProgress: (p) => progressEvents.push(p)
+    });
+    assert.deepEqual(visited, [
+      'https://www.toppreise.ch/shops',
+      'https://www.toppreise.ch/shops/b',
+      'https://www.toppreise.ch/shops/z'
+    ]);
+    assert.deepEqual(res.catalog.dealers.map(d => d.id), ['10', '99']);
+    assert.equal(progressEvents.length, 3);
+    assert.deepEqual(progressEvents[0], { step: 1, total: 3, count: 1 });
+    assert.deepEqual(progressEvents[2], { step: 3, total: 3, count: 2 });
   } finally {
     globalThis.DOMParser = prevDOMParser;
     if (prevLs === undefined) delete globalThis.localStorage;

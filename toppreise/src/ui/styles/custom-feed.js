@@ -420,13 +420,67 @@ export const STYLES_CUSTOM_FEED = `
     min-width: 0 !important;
   }
   .tp-cfc-dealer-results {
-    max-height: 190px !important;
+    max-height: 280px !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .tp-cfc-dealer-alpha {
+    flex: 0 0 auto !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 2px !important;
+    padding: 5px 6px !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
+    background: var(--tp-bg-sub) !important;
+  }
+  .tp-cfc-dealer-alpha[hidden] {
+    display: none !important;
+  }
+  .tp-cfc-alpha-btn {
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: var(--tp-txt-dim, #334155) !important;
+    border-radius: 4px !important;
+    padding: 1px 5px !important;
+    min-width: 20px !important;
+    font: 600 10.5px/1.4 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
+  }
+  .tp-cfc-alpha-btn:hover {
+    background: rgba(3, 105, 161, 0.12) !important;
+  }
+  .tp-cfc-alpha-btn.active {
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    color: #fff !important;
+  }
+  .tp-cfc-dealer-list {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
   }
   .tp-cfc-dealer-item {
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
     gap: 8px !important;
+    min-height: 30px !important;
+    line-height: 1.25 !important;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 30px;
+  }
+  .tp-cfc-dealer-foot {
+    flex: 0 0 auto !important;
+    padding: 4px 9px !important;
+    border-top: 1px solid var(--tp-divider) !important;
+    background: var(--tp-bg-sub) !important;
+    color: var(--tp-mut, #64748b) !important;
+    font-size: 11px !important;
+  }
+  .tp-cfc-dealer-foot[hidden] {
+    display: none !important;
   }
   .tp-cfc-dealer-fav {
     color: var(--tp-warn-txt, #d97706) !important;

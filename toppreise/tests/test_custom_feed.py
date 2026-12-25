@@ -1152,9 +1152,9 @@ def test_custom_feed_empty_cta_and_cancel_refresh(page: Page):
 
 
 def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
-    """Händler picker harvests .Plugin_DealerFilter, opens searchable dropdown on focus
-    with favorites first, handles Escape without closing modal, persists multi-select chips
-    into d~id1.id2 URLs, and refreshes niche shops from /shops."""
+    """Händler picker harvests .Plugin_DealerFilter, shows all dealers with sticky A-Z
+    navigation and count footer (no 40-item cutoff), handles Escape without closing modal,
+    persists multi-select chips into d~id1.id2 URLs, and crawls /shops sub-pages."""
     card_1 = _card_html("7201", "Brack Voucher Item", "129.00")
     page.evaluate(
         """(c1) => {
@@ -1173,10 +1173,18 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
             df.id = 'tp-test-dealer-filter';
             df.className = 'Plugin_DealerFilter f_Plugin_Filter_DealerFilter';
             df.setAttribute('data-favoriteshopids', '680');
+            const filler = Array.from({ length: 55 }, (_, i) => {
+                const id = 5000 + i;
+                const name = `AlphaShop${String(i).padStart(2, '0')}`;
+                return `<div class="f_item" data-search="${name}"><input type="checkbox" value="${id}"><label>${name}</label></div>`;
+            }).join('');
             df.innerHTML = `
+              ${filler}
+              <div class="f_item" data-search="1Shop"><input type="checkbox" value="101"><label>1Shop</label></div>
               <div class="f_item" data-search="BRACK.CH AG"><input type="checkbox" value="4"><label>BRACK.CH AG <span class="hits">504</span></label></div>
               <div class="f_item" data-search="digitec"><input type="checkbox" value="757"><label>digitec <span class="hits">1133</span></label></div>
               <div class="f_item" data-search="galaxus"><input type="checkbox" value="680"><label>galaxus <span class="hits">900</span></label></div>
+              <div class="f_item" data-search="ZebraShop"><input type="checkbox" value="9001"><label>ZebraShop</label></div>
             `;
             document.body.appendChild(df);
             localStorage.removeItem('tp_dealer_catalog_v1');
@@ -1185,14 +1193,21 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
                 includeCatIds: ['c200'], pagesPerSource: 1, dealerId: ''
             }]);
             window.__tpDealerUrls = [];
-            window.__tpShopsFetched = false;
+            window.__tpShopsVisited = [];
             const origFetch = window.fetch;
             window.fetch = async (url, opts) => {
-                if (typeof url === 'string' && url.includes('/shops')) {
-                    window.__tpShopsFetched = true;
+                if (typeof url === 'string' && url.includes('/shops/n')) {
+                    window.__tpShopsVisited.push(url);
                     return {
                         ok: true, status: 200,
-                        text: async () => '<a href="/shops/NicheShop-s9876">NicheShop</a><a href="/shops/BRACK-CH-AG-s4">BRACK.CH AG</a>'
+                        text: async () => '<a href="/shops/NicheShop-s9876">NicheShop</a>'
+                    };
+                }
+                if (typeof url === 'string' && url.includes('/shops')) {
+                    window.__tpShopsVisited.push(url);
+                    return {
+                        ok: true, status: 200,
+                        text: async () => '<a href="/shops/BRACK-CH-AG-s4">BRACK.CH AG</a><a href="/shops/n">N</a>'
                     };
                 }
                 if (typeof url === 'string' && url.includes('/produktsuche')) {
@@ -1211,11 +1226,22 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
     page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
     page.click('.tp-cfc-advanced summary')
 
-    # Focus opens dropdown with favorite (galaxus) pinned first
+    # Focus opens dropdown with ALL 60 dealers (no 40-item cutoff), favorite pinned first, and count footer
     page.focus('#tp-cfc-dealer')
     page.wait_for_selector('#tp-cfc-dealer-results .tp-cfc-dealer-item')
+    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() == 60
+    assert '60 Händler' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-foot').text_content() or '')
+    assert page.locator('#tp-cfc-dealer-results [data-pick-dealer-id="9001"]').count() == 1
     first_text = page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').first.text_content() or ''
     assert 'galaxus' in first_text and '★' in first_text
+
+    # Sticky A-Z navigation filters directly to letter D and toggles back to Alle
+    page.click('#tp-cfc-dealer-results [data-dealer-letter="D"]')
+    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() == 1
+    assert 'digitec' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-list').text_content() or '')
+    assert '1 in „D“' in (page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-foot').text_content() or '')
+    page.click('#tp-cfc-dealer-results [data-dealer-letter=""]')
+    assert page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').count() == 60
 
     # Escape closes the dropdown first without closing the modal
     page.keyboard.press('Escape')
@@ -1234,9 +1260,9 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
     page.click('#tp-cfc-dealer-results [data-pick-dealer-id="757"]')
     assert 'Händler: BRACK.CH AG, digitec' in (page.locator('#tp-cfc-adv-summary').text_content() or '')
 
-    # Refresh button loads /shops directory and makes NicheShop searchable
+    # Refresh button crawls /shops + /shops/n sub-page and makes NicheShop searchable
     page.click('#tp-cfc-dealer-sync')
-    page.wait_for_function("() => window.__tpShopsFetched === true")
+    page.wait_for_function("() => window.__tpShopsVisited.some(u => u.includes('/shops/n'))")
     page.fill('#tp-cfc-dealer', 'niche')
     page.wait_for_selector('#tp-cfc-dealer-results [data-pick-dealer-id="9876"]')
     # Dismiss dropdown with outside click before saving

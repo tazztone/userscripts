@@ -12,6 +12,8 @@ export const DEALER_CATALOG_KEY = 'TP_DEALER_CATALOG';
 export const DEALER_CATALOG_LS_KEY = 'tp_dealer_catalog_v1';
 export const DEALER_CATALOG_TTL_MS = 7 * 24 * 3600 * 1000;
 const AUTO_SYNC_COOLDOWN_MS = 60 * 1000;
+const MAX_SHOP_DIR_PAGES = 32;
+const DEFAULT_DIR_PACING_MS = 120;
 
 let inflightSyncPromise = null;
 let lastAutoSyncFailedAt = 0;
@@ -247,16 +249,89 @@ export function getDealerNameMap(catalog = getDealerCatalog()) {
   return map;
 }
 
-export function filterDealers(catalog, query = '', maxResults = 40) {
+export function getDealerLetterBucket(name) {
+  const s = normalizeDealerName(name);
+  if (!s) return '#';
+  const ch = s[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  if (/^[0-9]$/.test(ch)) return '0-9';
+  if (/^[A-Z]$/.test(ch)) return ch;
+  return '#';
+}
+
+function compareLetterBuckets(a, b) {
+  if (a === b) return 0;
+  if (a === '0-9') return -1;
+  if (b === '0-9') return 1;
+  if (a === '#') return 1;
+  if (b === '#') return -1;
+  return a.localeCompare(b, 'en');
+}
+
+export function discoverShopDirectoryUrls(doc, baseUrl = 'https://www.toppreise.ch/shops') {
+  if (!doc?.querySelectorAll) return [];
+  let baseParsed;
+  try {
+    baseParsed = new URL(baseUrl);
+  } catch {
+    return [];
+  }
+  const baseHrefNorm = `${baseParsed.origin}${baseParsed.pathname.replace(/\/+$/, '')}${baseParsed.search}`;
+  const pathLetterRe = /^\/(?:(?:de|fr|en)\/)?shops\/(?:0-9|[a-z]|num)\/?$/i;
+  const queryDirRe = /(?:^|&)(?:p|page|l|letter|char|start|filter|idx|o)=/i;
+  const shopDetailRe = /\/shops\/[^/?#]+-[ds]\d+(?:[/?#]|$)/i;
+  const shopsPathRe = /^\/(?:(?:de|fr|en)\/)?shops\/?$/i;
+
+  const out = [];
+  const seen = new Set([baseHrefNorm]);
+  const links = doc.querySelectorAll('a[href]') || [];
+  for (const a of Array.from(links)) {
+    const rawHref = String(a.getAttribute?.('href') || '').trim();
+    if (!rawHref || rawHref.startsWith('#') || /^javascript:/i.test(rawHref)) continue;
+    let u;
+    try {
+      u = new URL(rawHref, baseParsed.href);
+    } catch {
+      continue;
+    }
+    if (u.origin !== baseParsed.origin) continue;
+    if (shopDetailRe.test(u.pathname)) continue;
+    const cleanPath = u.pathname.replace(/\/+$/, '');
+    const queryStr = u.search ? u.search.slice(1) : '';
+    const isLetterPath = pathLetterRe.test(u.pathname);
+    const isQueryDir = shopsPathRe.test(u.pathname) && Boolean(queryStr) && queryDirRe.test(queryStr);
+    if (!isLetterPath && !isQueryDir) continue;
+    const norm = `${u.origin}${cleanPath}${u.search}`;
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(norm);
+    if (out.length >= MAX_SHOP_DIR_PAGES) break;
+  }
+  return out;
+}
+
+export function queryDealers(catalog, { query = '', letter = '', favoritesOnly = false, limit = 0 } = {}) {
   const dealers = Array.isArray(catalog?.dealers) ? catalog.dealers : [];
   const favSet = new Set(Array.isArray(catalog?.favoriteIds) ? catalog.favoriteIds : []);
   const q = String(query ?? '').trim().toLowerCase();
+  const activeLetter = q ? '' : String(letter ?? '').trim().toUpperCase();
+  const onlyFavs = !q && Boolean(favoritesOnly);
 
+  const letterSet = new Set();
+  let hasFavorites = false;
   const matches = [];
+
   for (const d of dealers) {
     if (!d?.id || !d?.name) continue;
-    const nameLower = d.name.toLowerCase();
     const idStr = String(d.id);
+    const isFav = favSet.has(idStr);
+    if (isFav) hasFavorites = true;
+    const bucket = getDealerLetterBucket(d.name);
+    letterSet.add(bucket);
+
+    if (onlyFavs && !isFav) continue;
+    if (activeLetter && bucket !== activeLetter) continue;
+
+    const nameLower = d.name.toLowerCase();
     let tier = -1;
     if (!q) {
       tier = 3;
@@ -268,7 +343,7 @@ export function filterDealers(catalog, query = '', maxResults = 40) {
       tier = 2;
     }
     if (tier === -1) continue;
-    matches.push({ dealer: d, isFav: favSet.has(idStr), tier });
+    matches.push({ dealer: d, isFav, tier });
   }
 
   matches.sort((a, b) => {
@@ -278,8 +353,46 @@ export function filterDealers(catalog, query = '', maxResults = 40) {
     return a.dealer.name.localeCompare(b.dealer.name, 'de', { sensitivity: 'base' });
   });
 
-  const cap = Number.isFinite(Number(maxResults)) && Number(maxResults) > 0 ? Math.floor(Number(maxResults)) : 40;
-  return matches.slice(0, cap).map(m => ({ ...m.dealer, isFavorite: m.isFav }));
+  const letters = Array.from(letterSet).sort(compareLetterBuckets);
+  const totalCount = matches.length;
+  const cap = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Math.floor(Number(limit)) : 0;
+  const truncated = cap > 0 && totalCount > cap;
+  const slice = cap > 0 ? matches.slice(0, cap) : matches;
+
+  return {
+    items: slice.map(m => ({ ...m.dealer, isFavorite: m.isFav })),
+    totalCount,
+    truncated,
+    letters,
+    hasFavorites
+  };
+}
+
+export function filterDealers(catalog, query = '', maxResults = 40) {
+  return queryDealers(catalog, { query, limit: maxResults }).items;
+}
+
+function sleepAbortable(ms, signal) {
+  if (!ms || ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const e = new Error('cancelled');
+      e.cancelled = true;
+      reject(e);
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      const e = new Error('cancelled');
+      e.cancelled = true;
+      reject(e);
+    };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
 }
 
 async function fetchHtmlNoXhr(url, customFetch, { signal = null, timeoutMs = 12000 } = {}) {
@@ -293,7 +406,10 @@ async function fetchHtmlNoXhr(url, customFetch, { signal = null, timeoutMs = 120
   return body;
 }
 
-export async function syncDealerCatalogFromServer(customFetch = undefined, { signal = null, origin = null, force = false } = {}) {
+export async function syncDealerCatalogFromServer(
+  customFetch = undefined,
+  { signal = null, origin = null, force = false, onProgress = null, pacingMs = DEFAULT_DIR_PACING_MS } = {}
+) {
   if (!force && lastAutoSyncFailedAt > 0 && (Date.now() - lastAutoSyncFailedAt) < AUTO_SYNC_COOLDOWN_MS) {
     return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: true };
   }
@@ -310,11 +426,40 @@ export async function syncDealerCatalogFromServer(customFetch = undefined, { sig
       throw new Error('DOMParser nicht verfügbar');
     }
 
-    // Primary: full alphabetical /shops directory
+    // Primary: /shops directory (+ any alphabetical/pagination sub-pages)
+    const shopsUrl = `${base}/shops`;
     try {
-      const html = await fetchHtmlNoXhr(`${base}/shops`, customFetch, { signal });
+      const html = await fetchHtmlNoXhr(shopsUrl, customFetch, { signal });
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      parsed = parseShopsDirectoryFromDoc(doc);
+      const rootParsed = parseShopsDirectoryFromDoc(doc);
+      if (rootParsed) parsed = rootParsed;
+
+      const subUrls = discoverShopDirectoryUrls(doc, shopsUrl);
+      if (subUrls.length > 0) {
+        let running = parsed ? { ...parsed } : { dealers: [], favoriteIds: [], updatedAt: Date.now(), source: 'shops' };
+        const total = subUrls.length + 1;
+        onProgress?.({ step: 1, total, count: running.dealers.length });
+        for (let i = 0; i < subUrls.length; i++) {
+          if (signal?.aborted) break;
+          if (pacingMs > 0) {
+            try { await sleepAbortable(pacingMs, signal); } catch { break; }
+          }
+          try {
+            const subHtml = await fetchHtmlNoXhr(subUrls[i], customFetch, { signal });
+            const subDoc = new DOMParser().parseFromString(subHtml, 'text/html');
+            const subParsed = parseShopsDirectoryFromDoc(subDoc);
+            if (subParsed) {
+              running = mergeDealerCatalog(running, subParsed).catalog;
+            }
+          } catch (subErr) {
+            lastError = lastError || subErr;
+          }
+          onProgress?.({ step: i + 2, total, count: running.dealers.length });
+        }
+        if (running.dealers.length > 0) {
+          parsed = running;
+        }
+      }
     } catch (err) {
       lastError = err;
     }

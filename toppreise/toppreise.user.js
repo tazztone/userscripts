@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.641
+// @version      2.18.642
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -4413,13 +4413,67 @@ const STYLES_CUSTOM_FEED = `
     min-width: 0 !important;
   }
   .tp-cfc-dealer-results {
-    max-height: 190px !important;
+    max-height: 280px !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .tp-cfc-dealer-alpha {
+    flex: 0 0 auto !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 2px !important;
+    padding: 5px 6px !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
+    background: var(--tp-bg-sub) !important;
+  }
+  .tp-cfc-dealer-alpha[hidden] {
+    display: none !important;
+  }
+  .tp-cfc-alpha-btn {
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: var(--tp-txt-dim, #334155) !important;
+    border-radius: 4px !important;
+    padding: 1px 5px !important;
+    min-width: 20px !important;
+    font: 600 10.5px/1.4 var(--tp-font, system-ui, sans-serif) !important;
+    cursor: pointer !important;
+  }
+  .tp-cfc-alpha-btn:hover {
+    background: rgba(3, 105, 161, 0.12) !important;
+  }
+  .tp-cfc-alpha-btn.active {
+    background: var(--tp-accent-hoverblue, #005a8c) !important;
+    color: #fff !important;
+  }
+  .tp-cfc-dealer-list {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
   }
   .tp-cfc-dealer-item {
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
     gap: 8px !important;
+    min-height: 30px !important;
+    line-height: 1.25 !important;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 30px;
+  }
+  .tp-cfc-dealer-foot {
+    flex: 0 0 auto !important;
+    padding: 4px 9px !important;
+    border-top: 1px solid var(--tp-divider) !important;
+    background: var(--tp-bg-sub) !important;
+    color: var(--tp-mut, #64748b) !important;
+    font-size: 11px !important;
+  }
+  .tp-cfc-dealer-foot[hidden] {
+    display: none !important;
   }
   .tp-cfc-dealer-fav {
     color: var(--tp-warn-txt, #d97706) !important;
@@ -19327,6 +19381,8 @@ const SHADOW_MODAL_STYLES = `
   const DEALER_CATALOG_LS_KEY = 'tp_dealer_catalog_v1';
   const DEALER_CATALOG_TTL_MS = 7 * 24 * 3600 * 1000;
   const AUTO_SYNC_COOLDOWN_MS = 60 * 1000;
+  const MAX_SHOP_DIR_PAGES = 32;
+  const DEFAULT_DIR_PACING_MS = 120;
 
   let inflightSyncPromise = null;
   let lastAutoSyncFailedAt = 0;
@@ -19562,16 +19618,89 @@ const SHADOW_MODAL_STYLES = `
     return map;
   }
 
-  function filterDealers(catalog, query = '', maxResults = 40) {
+  function getDealerLetterBucket(name) {
+    const s = normalizeDealerName(name);
+    if (!s) return '#';
+    const ch = s[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    if (/^[0-9]$/.test(ch)) return '0-9';
+    if (/^[A-Z]$/.test(ch)) return ch;
+    return '#';
+  }
+
+  function compareLetterBuckets(a, b) {
+    if (a === b) return 0;
+    if (a === '0-9') return -1;
+    if (b === '0-9') return 1;
+    if (a === '#') return 1;
+    if (b === '#') return -1;
+    return a.localeCompare(b, 'en');
+  }
+
+  function discoverShopDirectoryUrls(doc, baseUrl = 'https://www.toppreise.ch/shops') {
+    if (!doc?.querySelectorAll) return [];
+    let baseParsed;
+    try {
+      baseParsed = new URL(baseUrl);
+    } catch {
+      return [];
+    }
+    const baseHrefNorm = `${baseParsed.origin}${baseParsed.pathname.replace(/\/+$/, '')}${baseParsed.search}`;
+    const pathLetterRe = /^\/(?:(?:de|fr|en)\/)?shops\/(?:0-9|[a-z]|num)\/?$/i;
+    const queryDirRe = /(?:^|&)(?:p|page|l|letter|char|start|filter|idx|o)=/i;
+    const shopDetailRe = /\/shops\/[^/?#]+-[ds]\d+(?:[/?#]|$)/i;
+    const shopsPathRe = /^\/(?:(?:de|fr|en)\/)?shops\/?$/i;
+
+    const out = [];
+    const seen = new Set([baseHrefNorm]);
+    const links = doc.querySelectorAll('a[href]') || [];
+    for (const a of Array.from(links)) {
+      const rawHref = String(a.getAttribute?.('href') || '').trim();
+      if (!rawHref || rawHref.startsWith('#') || /^javascript:/i.test(rawHref)) continue;
+      let u;
+      try {
+        u = new URL(rawHref, baseParsed.href);
+      } catch {
+        continue;
+      }
+      if (u.origin !== baseParsed.origin) continue;
+      if (shopDetailRe.test(u.pathname)) continue;
+      const cleanPath = u.pathname.replace(/\/+$/, '');
+      const queryStr = u.search ? u.search.slice(1) : '';
+      const isLetterPath = pathLetterRe.test(u.pathname);
+      const isQueryDir = shopsPathRe.test(u.pathname) && Boolean(queryStr) && queryDirRe.test(queryStr);
+      if (!isLetterPath && !isQueryDir) continue;
+      const norm = `${u.origin}${cleanPath}${u.search}`;
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      out.push(norm);
+      if (out.length >= MAX_SHOP_DIR_PAGES) break;
+    }
+    return out;
+  }
+
+  function queryDealers(catalog, { query = '', letter = '', favoritesOnly = false, limit = 0 } = {}) {
     const dealers = Array.isArray(catalog?.dealers) ? catalog.dealers : [];
     const favSet = new Set(Array.isArray(catalog?.favoriteIds) ? catalog.favoriteIds : []);
     const q = String(query ?? '').trim().toLowerCase();
+    const activeLetter = q ? '' : String(letter ?? '').trim().toUpperCase();
+    const onlyFavs = !q && Boolean(favoritesOnly);
 
+    const letterSet = new Set();
+    let hasFavorites = false;
     const matches = [];
+
     for (const d of dealers) {
       if (!d?.id || !d?.name) continue;
-      const nameLower = d.name.toLowerCase();
       const idStr = String(d.id);
+      const isFav = favSet.has(idStr);
+      if (isFav) hasFavorites = true;
+      const bucket = getDealerLetterBucket(d.name);
+      letterSet.add(bucket);
+
+      if (onlyFavs && !isFav) continue;
+      if (activeLetter && bucket !== activeLetter) continue;
+
+      const nameLower = d.name.toLowerCase();
       let tier = -1;
       if (!q) {
         tier = 3;
@@ -19583,7 +19712,7 @@ const SHADOW_MODAL_STYLES = `
         tier = 2;
       }
       if (tier === -1) continue;
-      matches.push({ dealer: d, isFav: favSet.has(idStr), tier });
+      matches.push({ dealer: d, isFav, tier });
     }
 
     matches.sort((a, b) => {
@@ -19593,8 +19722,46 @@ const SHADOW_MODAL_STYLES = `
       return a.dealer.name.localeCompare(b.dealer.name, 'de', { sensitivity: 'base' });
     });
 
-    const cap = Number.isFinite(Number(maxResults)) && Number(maxResults) > 0 ? Math.floor(Number(maxResults)) : 40;
-    return matches.slice(0, cap).map(m => ({ ...m.dealer, isFavorite: m.isFav }));
+    const letters = Array.from(letterSet).sort(compareLetterBuckets);
+    const totalCount = matches.length;
+    const cap = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Math.floor(Number(limit)) : 0;
+    const truncated = cap > 0 && totalCount > cap;
+    const slice = cap > 0 ? matches.slice(0, cap) : matches;
+
+    return {
+      items: slice.map(m => ({ ...m.dealer, isFavorite: m.isFav })),
+      totalCount,
+      truncated,
+      letters,
+      hasFavorites
+    };
+  }
+
+  function filterDealers(catalog, query = '', maxResults = 40) {
+    return queryDealers(catalog, { query, limit: maxResults }).items;
+  }
+
+  function sleepAbortable(ms, signal) {
+    if (!ms || ms <= 0) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        const e = new Error('cancelled');
+        e.cancelled = true;
+        reject(e);
+        return;
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener?.('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        const e = new Error('cancelled');
+        e.cancelled = true;
+        reject(e);
+      };
+      signal?.addEventListener?.('abort', onAbort, { once: true });
+    });
   }
 
   async function fetchHtmlNoXhr(url, customFetch, { signal = null, timeoutMs = 12000 } = {}) {
@@ -19608,7 +19775,10 @@ const SHADOW_MODAL_STYLES = `
     return body;
   }
 
-  async function syncDealerCatalogFromServer(customFetch = undefined, { signal = null, origin = null, force = false } = {}) {
+  async function syncDealerCatalogFromServer(
+    customFetch = undefined,
+    { signal = null, origin = null, force = false, onProgress = null, pacingMs = DEFAULT_DIR_PACING_MS } = {}
+  ) {
     if (!force && lastAutoSyncFailedAt > 0 && (Date.now() - lastAutoSyncFailedAt) < AUTO_SYNC_COOLDOWN_MS) {
       return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: true };
     }
@@ -19625,11 +19795,40 @@ const SHADOW_MODAL_STYLES = `
         throw new Error('DOMParser nicht verfügbar');
       }
 
-      // Primary: full alphabetical /shops directory
+      // Primary: /shops directory (+ any alphabetical/pagination sub-pages)
+      const shopsUrl = `${base}/shops`;
       try {
-        const html = await fetchHtmlNoXhr(`${base}/shops`, customFetch, { signal });
+        const html = await fetchHtmlNoXhr(shopsUrl, customFetch, { signal });
         const doc = new DOMParser().parseFromString(html, 'text/html');
-        parsed = parseShopsDirectoryFromDoc(doc);
+        const rootParsed = parseShopsDirectoryFromDoc(doc);
+        if (rootParsed) parsed = rootParsed;
+
+        const subUrls = discoverShopDirectoryUrls(doc, shopsUrl);
+        if (subUrls.length > 0) {
+          let running = parsed ? { ...parsed } : { dealers: [], favoriteIds: [], updatedAt: Date.now(), source: 'shops' };
+          const total = subUrls.length + 1;
+          onProgress?.({ step: 1, total, count: running.dealers.length });
+          for (let i = 0; i < subUrls.length; i++) {
+            if (signal?.aborted) break;
+            if (pacingMs > 0) {
+              try { await sleepAbortable(pacingMs, signal); } catch { break; }
+            }
+            try {
+              const subHtml = await fetchHtmlNoXhr(subUrls[i], customFetch, { signal });
+              const subDoc = new DOMParser().parseFromString(subHtml, 'text/html');
+              const subParsed = parseShopsDirectoryFromDoc(subDoc);
+              if (subParsed) {
+                running = mergeDealerCatalog(running, subParsed).catalog;
+              }
+            } catch (subErr) {
+              lastError = lastError || subErr;
+            }
+            onProgress?.({ step: i + 2, total, count: running.dealers.length });
+          }
+          if (running.dealers.length > 0) {
+            parsed = running;
+          }
+        }
       } catch (err) {
         lastError = err;
       }
@@ -30134,6 +30333,10 @@ const SHADOW_MODAL_STYLES = `
       }
     });
     dlg.addEventListener('close', () => {
+      if (dealerRenderTimer) {
+        clearTimeout(dealerRenderTimer);
+        dealerRenderTimer = null;
+      }
       dlg.remove();
     });
     dlg.addEventListener('click', e => {
@@ -30212,10 +30415,31 @@ const SHADOW_MODAL_STYLES = `
     const dealerSyncBtn = dlg.querySelector('#tp-cfc-dealer-sync');
     let dealerAutoSyncAttempted = false;
     let dealerSyncLoading = false;
+    let dealerSyncProgress = null;
+    let dealerActiveLetter = '';
+    let dealerRenderTimer = null;
+    let dealerAlphaSig = '';
+    let dealerListSig = '';
+    let dealerAlphaEl = null;
+    let dealerListEl = null;
+    let dealerFootEl = null;
+
+    const ensureDealerShell = () => {
+      if (!dealerResultsEl || dealerListEl) return;
+      dealerResultsEl.innerHTML =
+        '<div class="tp-cfc-dealer-alpha" hidden></div>' +
+        '<div class="tp-cfc-dealer-list"></div>' +
+        '<div class="tp-cfc-dealer-foot" hidden></div>';
+      dealerAlphaEl = dealerResultsEl.querySelector('.tp-cfc-dealer-alpha');
+      dealerListEl = dealerResultsEl.querySelector('.tp-cfc-dealer-list');
+      dealerFootEl = dealerResultsEl.querySelector('.tp-cfc-dealer-foot');
+    };
 
     const refreshDealerCatalogState = (nextCatalog) => {
       dealerCatalog = nextCatalog || getDealerCatalog();
       dealerNameMap = getDealerNameMap(dealerCatalog);
+      dealerAlphaSig = '';
+      dealerListSig = '';
       renderSelectedDealerChips();
       updateAdvancedSummary();
     };
@@ -30233,38 +30457,104 @@ const SHADOW_MODAL_STYLES = `
       }).join('');
     };
 
-    const renderDealerDropdown = ({ scrollIntoView = false } = {}) => {
+    const renderDealerDropdown = ({ scrollIntoView = false, resetScroll = false } = {}) => {
       if (!dealerResultsEl || !dealerInput) return;
+      ensureDealerShell();
       const q = dealerInput.value.trim();
       const parsedFromQuery = q ? parseDealerIds(q).filter(id => !selectedDealerIds.has(id)) : [];
-      const hits = filterDealers(dealerCatalog, q, 40);
-      const rows = [];
+      const activeFavOnly = !q && dealerActiveLetter === '__fav__';
+      const activeLetterBucket = (!q && !activeFavOnly) ? dealerActiveLetter : '';
+      const { items, totalCount, letters, hasFavorites } = queryDealers(dealerCatalog, {
+        query: q,
+        letter: activeLetterBucket,
+        favoritesOnly: activeFavOnly,
+        limit: 0
+      });
 
-      if (parsedFromQuery.length > 0) {
-        const display = parsedFromQuery.map(id => dealerNameMap.get(id) || id).join(', ');
-        rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-ids="${escHtml(parsedFromQuery.join('.'))}"><span>+ Händler-ID ${escHtml(display)} hinzufügen</span></button>`);
+      if (dealerAlphaEl) {
+        const showAlpha = dealerCatalog.dealers.length > 30;
+        dealerAlphaEl.hidden = !showAlpha;
+        if (showAlpha) {
+          const nextAlphaSig = `${q ? 1 : 0}|${dealerActiveLetter}|${hasFavorites ? 1 : 0}|${letters.join(',')}`;
+          if (nextAlphaSig !== dealerAlphaSig) {
+            dealerAlphaSig = nextAlphaSig;
+            const btns = [];
+            const effectiveActive = q ? '' : dealerActiveLetter;
+            btns.push(`<button type="button" class="tp-cfc-alpha-btn${effectiveActive === '' ? ' active' : ''}" data-dealer-letter="">Alle</button>`);
+            if (hasFavorites) {
+              btns.push(`<button type="button" class="tp-cfc-alpha-btn${effectiveActive === '__fav__' ? ' active' : ''}" data-dealer-letter="__fav__" title="Favoriten">★</button>`);
+            }
+            for (const ch of letters) {
+              btns.push(`<button type="button" class="tp-cfc-alpha-btn${effectiveActive === ch ? ' active' : ''}" data-dealer-letter="${escHtml(ch)}">${escHtml(ch)}</button>`);
+            }
+            dealerAlphaEl.innerHTML = btns.join('');
+          }
+        }
       }
 
-      for (const d of hits) {
-        const selected = selectedDealerIds.has(d.id);
-        const favHtml = d.isFavorite ? '<span class="tp-cfc-dealer-fav" title="Favorit">★</span> ' : '';
-        const mark = selected ? '✓ ' : '';
-        const metaParts = [d.hits > 0 ? `${d.hits}` : null, `#${d.id}`].filter(Boolean).join(' · ');
-        rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-id="${escHtml(d.id)}"><span>${mark}${favHtml}${escHtml(d.name)}</span><span class="tp-cfc-dealer-meta">${escHtml(metaParts)}</span></button>`);
+      if (dealerListEl) {
+        const nextListSig = `${dealerCatalog.updatedAt}|${dealerCatalog.dealers.length}|${dealerSyncLoading ? 1 : 0}|${q}|${activeLetterBucket}|${activeFavOnly ? 1 : 0}|${Array.from(selectedDealerIds).join('.')}`;
+        if (nextListSig !== dealerListSig) {
+          dealerListSig = nextListSig;
+          const rows = [];
+          if (parsedFromQuery.length > 0) {
+            const display = parsedFromQuery.map(id => dealerNameMap.get(id) || id).join(', ');
+            rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-ids="${escHtml(parsedFromQuery.join('.'))}"><span>+ Händler-ID ${escHtml(display)} hinzufügen</span></button>`);
+          }
+          for (const d of items) {
+            const selected = selectedDealerIds.has(d.id);
+            const favHtml = d.isFavorite ? '<span class="tp-cfc-dealer-fav" title="Favorit">★</span> ' : '';
+            const mark = selected ? '✓ ' : '';
+            const metaParts = [d.hits > 0 ? `${d.hits}` : null, `#${d.id}`].filter(Boolean).join(' · ');
+            rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-id="${escHtml(d.id)}"><span>${mark}${favHtml}${escHtml(d.name)}</span><span class="tp-cfc-dealer-meta">${escHtml(metaParts)}</span></button>`);
+          }
+          if (rows.length === 0) {
+            const emptyMsg = dealerSyncLoading
+              ? 'Lade Händlerliste…'
+              : (dealerCatalog.dealers.length === 0
+                  ? 'Keine Händler im Cache — ↻ klicken oder ID/Link einfügen'
+                  : 'Keine Händler gefunden');
+            dealerListEl.innerHTML = `<div class="tp-cfc-cat-empty">${emptyMsg}</div>`;
+          } else {
+            dealerListEl.innerHTML = rows.join('');
+          }
+        }
+        if (resetScroll) dealerListEl.scrollTop = 0;
       }
 
-      if (rows.length === 0) {
-        const emptyMsg = dealerSyncLoading
-          ? 'Lade Händlerliste…'
-          : (dealerCatalog.dealers.length === 0
-              ? 'Keine Händler im Cache — ↻ klicken oder ID/Link einfügen'
-              : 'Keine Händler gefunden');
-        dealerResultsEl.innerHTML = `<div class="tp-cfc-cat-empty">${emptyMsg}</div>`;
-      } else {
-        dealerResultsEl.innerHTML = rows.join('');
+      if (dealerFootEl) {
+        if (dealerSyncLoading && dealerSyncProgress) {
+          dealerFootEl.textContent = `Lade Händlerliste (${dealerSyncProgress.step}/${dealerSyncProgress.total} · ${dealerSyncProgress.count} gefunden)…`;
+          dealerFootEl.hidden = false;
+        } else if (dealerSyncLoading) {
+          dealerFootEl.textContent = 'Lade Händlerliste…';
+          dealerFootEl.hidden = false;
+        } else if (dealerCatalog.dealers.length > 0) {
+          if (q) {
+            dealerFootEl.textContent = `${totalCount} Treffer für „${q}“`;
+          } else if (activeFavOnly) {
+            dealerFootEl.textContent = `${totalCount} Favoriten`;
+          } else if (activeLetterBucket) {
+            dealerFootEl.textContent = `${totalCount} in „${activeLetterBucket}“`;
+          } else {
+            dealerFootEl.textContent = `${totalCount} Händler`;
+          }
+          dealerFootEl.hidden = false;
+        } else {
+          dealerFootEl.hidden = true;
+        }
       }
+
       dealerResultsEl.hidden = false;
       if (scrollIntoView) dealerResultsEl.scrollIntoView?.({ block: 'nearest' });
+    };
+
+    const flushDealerRender = (opts) => {
+      if (dealerRenderTimer) {
+        clearTimeout(dealerRenderTimer);
+        dealerRenderTimer = null;
+      }
+      renderDealerDropdown(opts);
     };
 
     const toggleDealerId = (rawId) => {
@@ -30278,6 +30568,7 @@ const SHADOW_MODAL_STYLES = `
         showToast(`Maximal ${MAX_DEALER_IDS} Händler auswählbar`);
         return;
       }
+      dealerListSig = '';
       renderSelectedDealerChips();
       updateAdvancedSummary();
     };
@@ -30285,11 +30576,21 @@ const SHADOW_MODAL_STYLES = `
     const triggerDealerSync = async ({ force = false, silent = false } = {}) => {
       if (dealerSyncBtn) dealerSyncBtn.disabled = true;
       dealerSyncLoading = true;
+      dealerSyncProgress = null;
       if (!silent && dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
       try {
-        const res = await syncDealerCatalogFromServer(undefined, { force });
+        const res = await syncDealerCatalogFromServer(undefined, {
+          force,
+          onProgress: (prog) => {
+            dealerSyncProgress = prog;
+            if (dlg.isConnected && dealerResultsEl && !dealerResultsEl.hidden) {
+              renderDealerDropdown();
+            }
+          }
+        });
         if (!dlg.isConnected) return;
         dealerSyncLoading = false;
+        dealerSyncProgress = null;
         refreshDealerCatalogState(res.catalog);
         if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
         if (!silent && !res.skippedCooldown) {
@@ -30298,11 +30599,13 @@ const SHADOW_MODAL_STYLES = `
         }
       } catch (err) {
         dealerSyncLoading = false;
+        dealerSyncProgress = null;
         if (!dlg.isConnected) return;
         if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
         if (!silent) showToast(`Händler-Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
       } finally {
         dealerSyncLoading = false;
+        dealerSyncProgress = null;
         if (dealerSyncBtn) dealerSyncBtn.disabled = false;
       }
     };
@@ -30314,32 +30617,54 @@ const SHADOW_MODAL_STYLES = `
       const rmId = rmBtn?.getAttribute('data-rm-dealer-id');
       if (!rmId) return;
       selectedDealerIds.delete(rmId);
+      dealerListSig = '';
       renderSelectedDealerChips();
       updateAdvancedSummary();
       if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
     });
 
     dealerInput?.addEventListener('focus', () => {
-      renderDealerDropdown({ scrollIntoView: true });
+      flushDealerRender({ scrollIntoView: true });
       if (!dealerAutoSyncAttempted && isDealerCatalogStale(dealerCatalog)) {
         dealerAutoSyncAttempted = true;
         triggerDealerSync({ force: false, silent: true });
       }
     });
     dealerInput?.addEventListener('click', () => {
-      if (dealerResultsEl?.hidden) renderDealerDropdown({ scrollIntoView: true });
+      if (dealerResultsEl?.hidden) flushDealerRender({ scrollIntoView: true });
     });
     dealerInput?.addEventListener('input', () => {
-      renderDealerDropdown({ scrollIntoView: true });
+      const isClearOnLarge = dealerInput.value.trim() === '' && dealerCatalog.dealers.length > 300;
+      if (dealerRenderTimer) {
+        clearTimeout(dealerRenderTimer);
+        dealerRenderTimer = null;
+      }
+      if (isClearOnLarge) {
+        dealerRenderTimer = setTimeout(() => {
+          dealerRenderTimer = null;
+          if (dlg.isConnected) renderDealerDropdown({ scrollIntoView: true, resetScroll: true });
+        }, 60);
+      } else {
+        renderDealerDropdown({ scrollIntoView: true, resetScroll: true });
+      }
     });
     dealerInput?.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        dealerResultsEl?.querySelector('.tp-cfc-cat-result-item')?.click();
+        if (dealerRenderTimer) flushDealerRender({ scrollIntoView: false });
+        dealerResultsEl?.querySelector('.tp-cfc-dealer-list .tp-cfc-cat-result-item')?.click();
       }
     });
 
     dealerResultsEl?.addEventListener('click', e => {
+      const letterBtn = e.target?.closest?.('[data-dealer-letter]');
+      if (letterBtn) {
+        const nextLetter = letterBtn.getAttribute('data-dealer-letter') || '';
+        dealerActiveLetter = (nextLetter && nextLetter === dealerActiveLetter) ? '' : nextLetter;
+        if (dealerInput && dealerInput.value) dealerInput.value = '';
+        flushDealerRender({ scrollIntoView: false, resetScroll: true });
+        return;
+      }
       const btn = e.target?.closest?.('.tp-cfc-cat-result-item');
       if (!btn) return;
       const bulkIds = btn.getAttribute('data-pick-dealer-ids');
@@ -30354,7 +30679,6 @@ const SHADOW_MODAL_STYLES = `
         return;
       }
       if (dealerInput) dealerInput.value = '';
-      dealerResultsEl.innerHTML = '';
       dealerResultsEl.hidden = true;
       updateAdvancedSummary();
     });
@@ -33066,7 +33390,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.641';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.642';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
