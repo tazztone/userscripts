@@ -16,6 +16,7 @@ import {
   mergeFetchedCards
 } from '../domain/custom-feed.js';
 import { extractCanonicalPrice, parsePrice } from '../domain/price.js';
+import { SELECTORS } from '../page/selectors.js';
 import { getProductCards, getCardProductId, extractOfferCount, extractCardDiff } from '../page/cards.js';
 import { isShippingPriceActive } from '../page/adapter.js';
 import { sanitizeImportedNode, hydrateImportedImages } from '../page/sanitize.js';
@@ -406,6 +407,11 @@ async function executeFeedFetchSteps({
       const priceProduct = parsePrice(card.querySelector?.('.productPrice .Plugin_Price')?.textContent || '');
       const offerCount = extractOfferCount(card);
       const siteDiff = extractCardDiff(card);
+      const dealerOffers = Array.from(card.querySelectorAll?.(SELECTORS.cards.dealerRows) || []).map(row => ({
+        storeName: (row.querySelector?.('.title')?.textContent || '').toLowerCase().replace(/[^a-z0-9]/g, ''),
+        priceShipping: parsePrice(row.querySelector?.('.shippingPrice .Plugin_Price')?.textContent || ''),
+        priceProduct: parsePrice(row.querySelector?.('.productPrice .Plugin_Price')?.textContent || '')
+      })).filter(o => o.storeName);
       const titleNodes = card.querySelectorAll?.('.bold, .product-name, .productDetails, .Plugin_ProductHeading');
       const titleLower = (titleNodes && titleNodes.length
         ? Array.from(titleNodes, n => n.textContent || '').join(' ')
@@ -422,6 +428,7 @@ async function executeFeedFetchSteps({
         priceBasis: priceData.basis || '',
         offerCount: Number.isFinite(offerCount) ? offerCount : 0,
         siteDiff: typeof siteDiff === 'number' && !isNaN(siteDiff) ? siteDiff : null,
+        dealerOffers,
         titleLower,
         dataLink,
         html: clone.outerHTML

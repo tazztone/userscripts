@@ -51,6 +51,28 @@ describe('product-offers module', () => {
     assert.equal(extractCheapestDealerRow(card), row2);
   });
 
+  it('extractCheapestDealerRow returns null when filtered dealer row exceeds card headline price', () => {
+    const jumboRow = {
+      querySelector: sel => (sel === '.productPrice .Plugin_Price' ? { textContent: "CHF 1'199.00" } : null)
+    };
+    const headlineEl = { textContent: 'CHF 499.95' };
+    const card = {
+      querySelector: sel => (sel === '.priceContainer.shippingPrice .Plugin_Price' || sel === '.priceContainer.productPrice .Plugin_Price' ? headlineEl : null),
+      querySelectorAll: () => [jumboRow]
+    };
+    assert.equal(extractCheapestDealerRow(card, true), null);
+
+    // Matching price (within 0.05 tolerance) still returns the row.
+    const matchRow = {
+      querySelector: sel => (sel === '.productPrice .Plugin_Price' ? { textContent: 'CHF 499.95' } : null)
+    };
+    const matchCard = {
+      querySelector: card.querySelector,
+      querySelectorAll: () => [matchRow]
+    };
+    assert.equal(extractCheapestDealerRow(matchCard, true), matchRow);
+  });
+
   it('isAllowedAmazonUrl and resolveAmazonAsin gate inline ASINs on allowed Amazon hosts', async () => {
     assert.equal(isAllowedAmazonUrl('https://www.amazon.de/dp/B08N5WRWNW'), true);
     assert.equal(isAllowedAmazonUrl('http://amazon.de/dp/B08N5WRWNW'), true);

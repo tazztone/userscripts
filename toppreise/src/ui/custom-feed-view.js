@@ -5,7 +5,8 @@
  * live multi-source refresh, and 1-click "Alle als gesehen" workflow.
  */
 
-import { DEFAULT_FEED_PROFILE, normalizeCatId, normalizeFeedProfile } from '../domain/custom-feed.js';
+import { DEFAULT_FEED_PROFILE, normalizeCatId, normalizeFeedProfile, parseDealerIds } from '../domain/custom-feed.js';
+import { getDealerCatalog, getDealerNameMap } from '../features/dealer-catalog.js';
 import {
   refreshCustomFeed,
   loadCustomFeedPage,
@@ -189,6 +190,13 @@ function parseWindowItemsIntoNodes(missingItems, alreadySanitized) {
   return out;
 }
 
+function getActiveDealerNames() {
+  const ids = parseDealerIds(getActiveFeedProfile().dealerId);
+  if (!ids.length) return [];
+  const nameMap = getDealerNameMap(getDealerCatalog());
+  return ids.map(id => (nameMap.get(id) || '').toLowerCase().replace(/[^a-z0-9]/g, '')).filter(Boolean);
+}
+
 export function syncCustomFeedWindow() {
   if (typeof document === 'undefined' || !isWindowedSnapshotActive()) {
     lastPoolEval = null;
@@ -201,7 +209,8 @@ export function syncCustomFeedWindow() {
   const evalRes = evaluateFeedPool(currentSnapshot.items, {
     useShipping: isShippingPriceActive(),
     termsList: parseNegativeTerms(),
-    minOffers: CONFIG.MIN_OFFERS
+    minOffers: CONFIG.MIN_OFFERS,
+    activeStores: getActiveDealerNames()
   });
   lastPoolEval = evalRes;
 
@@ -1015,6 +1024,7 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
   registerFeedPoolProvider({
     isWindowed: isWindowedSnapshotActive,
     syncWindow: syncCustomFeedWindow,
+    getActiveDealerNames,
     getMountedCardByPid: pid => {
       const node = mountedNodesByPid.get(String(pid));
       return node?.isConnected ? node : null;
@@ -1024,7 +1034,8 @@ export function mountCustomFeedView({ deferSnapshot = false } = {}) {
       const evalRes = evaluateFeedPool(currentSnapshot.items, {
         useShipping: isShippingPriceActive(),
         termsList: parseNegativeTerms(),
-        minOffers: CONFIG.MIN_OFFERS
+        minOffers: CONFIG.MIN_OFFERS,
+        activeStores: getActiveDealerNames()
       });
       lastPoolEval = evalRes;
       return evalRes.scanTargets;

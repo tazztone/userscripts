@@ -107,32 +107,40 @@ export function applyCardFilters(cd, termsList, minOffers, pageHasOffers) {
   return res;
 }
 
+export function isDealerOfferLoser(offers, bestPrice, activeStores, useShipping = false, marginPercent = CONFIG.MARGIN_PERCENT) {
+  if (!activeStores || activeStores.length === 0) return false;
+  if (!offers || offers.length === 0) return false;
+  const matched = offers.filter(o => o.storeName && activeStores.some(store => o.storeName.includes(store) || store.includes(o.storeName)));
+  if (matched.length === 0) return true;
+  if (!(bestPrice > 0)) return false;
+  const limit = bestPrice * (1 + marginPercent / 100);
+  // Any qualifying selected dealer keeps the card: rows are evaluated in
+  // DOM order but the verdict must not depend on it.
+  for (const o of matched) {
+    // Rows carry a single offer price (host marks it .productPrice even in
+    // shipping mode): prefer the active basis but fall back — a missing
+    // wrapper must not disqualify every selected dealer.
+    const storePrice = useShipping
+      ? (o.priceShipping > 0 ? o.priceShipping : o.priceProduct)
+      : (o.priceProduct > 0 ? o.priceProduct : o.priceShipping);
+    if (storePrice > 0 && storePrice <= limit) return false;
+  }
+  return true;
+}
+
 export function dealerLoserFor(card, activeStores) {
   if (!activeStores || activeStores.length === 0) return false;
   const dealerRows = getCardDealerRows(card);
   if (dealerRows.length === 0) return false;
-  const matchedRows = dealerRows
-    .filter(item => item.storeName && activeStores.some(store => item.storeName.includes(store) || store.includes(item.storeName)))
-    .map(item => item.row);
-  if (matchedRows.length === 0) return true;
+  const offers = dealerRows.map(({ row, storeName }) => ({
+    storeName,
+    priceShipping: parsePrice(row.querySelector?.('.shippingPrice .Plugin_Price')?.textContent),
+    priceProduct: parsePrice(row.querySelector?.('.productPrice .Plugin_Price')?.textContent)
+  }));
   const priceData = extractCanonicalPrice(card);
   const useShipping = isShippingPriceActive(card);
   const bestPrice = priceData.price > 0 ? priceData.price : (priceData.el ? parsePrice(priceData.el.textContent) : 0);
-  if (!(bestPrice > 0)) return false;
-  const limit = bestPrice * (1 + CONFIG.MARGIN_PERCENT / 100);
-  // Any qualifying selected dealer keeps the card: rows are evaluated in
-  // DOM order but the verdict must not depend on it.
-  for (const row of matchedRows) {
-    // Rows carry a single offer price (host marks it .productPrice even in
-    // shipping mode): prefer the active basis but fall back — a missing
-    // wrapper must not disqualify every selected dealer.
-    const storePriceEl = useShipping
-      ? (row.querySelector('.shippingPrice .Plugin_Price') || row.querySelector('.productPrice .Plugin_Price'))
-      : (row.querySelector('.productPrice .Plugin_Price') || row.querySelector('.shippingPrice .Plugin_Price'));
-    const storePrice = storePriceEl ? parsePrice(storePriceEl.textContent) : 0;
-    if (storePrice > 0 && bestPrice > 0 && storePrice <= limit) return false;
-  }
-  return true;
+  return isDealerOfferLoser(offers, bestPrice, activeStores, useShipping, CONFIG.MARGIN_PERCENT);
 }
 
 export const FILTER_CAUSE_DEFS = [

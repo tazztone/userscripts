@@ -100,6 +100,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
         <div class="tp-cfc-chips">
           <label class="tp-cfc-chip" title="Übernimmt automatisch deine ignorierten Kategorien von /neue-toppreise"><input type="radio" name="tp-cfc-catmode" value="sync" ${prof.categoryMode === 'sync' ? 'checked' : ''}> <span>Sync von /neue-toppreise (<span id="tp-cfc-ignored-count">${ignoredSnap.ids.length}</span> ignoriert)</span></label>
           <label class="tp-cfc-chip" title="Nur gewählte Haupt- und Unterkategorien laden"><input type="radio" name="tp-cfc-catmode" value="custom" ${prof.categoryMode === 'custom' ? 'checked' : ''}> <span>Eigene Auswahl</span></label>
+          <label class="tp-cfc-chip" title="Alle Kategorien ohne Ausschlüsse laden"><input type="radio" name="tp-cfc-catmode" value="all" ${prof.categoryMode === 'all' ? 'checked' : ''}> <span>Alle Kategorien</span></label>
           <button type="button" class="tp-cf-btn" id="tp-cfc-sync-btn"${prof.categoryMode === 'sync' ? '' : ' hidden'} title="Ignorierte Kategorien von /neue-toppreise aktualisieren">↻ Sync</button>
         </div>
         <div id="tp-cfc-cats-wrap" style="display:${prof.categoryMode === 'custom' ? 'flex' : 'none'};flex-direction:column;gap:6px;">
@@ -613,10 +614,11 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {
     radio.addEventListener('change', () => {
       const isCustom = radio.value === 'custom' && radio.checked;
+      const isSync = radio.value === 'sync' && radio.checked;
       const wrap = dlg.querySelector('#tp-cfc-cats-wrap');
       if (wrap) wrap.style.display = isCustom ? 'flex' : 'none';
       const syncBtn = dlg.querySelector('#tp-cfc-sync-btn');
-      if (syncBtn) syncBtn.hidden = isCustom;
+      if (syncBtn) syncBtn.hidden = !isSync;
     });
   });
   dlg.querySelectorAll('input[name="tp-cfc-rating"], #tp-cfc-pages').forEach(el => {

@@ -4,7 +4,7 @@
  */
 
 import { SELECTORS } from './selectors.js';
-import { parsePrice } from '../domain/price.js';
+import { extractCanonicalPrice, parsePrice } from '../domain/price.js';
 import {
   getCachedDealer,
   setCachedDealer,
@@ -285,12 +285,18 @@ export function extractShareData(card, { freshImage = false } = {}) {
 export function extractCheapestDealerRow(card, useShipping = false) {
   const rows = Array.from(card?.querySelectorAll?.(SELECTORS.cards.dealerRows) || []);
   if (!rows.length) return null;
-  const priceSel = useShipping ? '.shippingPrice .Plugin_Price' : '.productPrice .Plugin_Price';
   let best = null;
   for (const row of rows) {
-    const price = parsePrice(row.querySelector?.(priceSel)?.textContent);
+    const priceEl = useShipping
+      ? (row.querySelector?.('.shippingPrice .Plugin_Price') || row.querySelector?.('.productPrice .Plugin_Price'))
+      : (row.querySelector?.('.productPrice .Plugin_Price') || row.querySelector?.('.shippingPrice .Plugin_Price'));
+    const price = parsePrice(priceEl?.textContent);
     if (!(price > 0)) continue;
     if (!best || price < best.price) best = { row, price };
+  }
+  if (best && typeof card?.querySelector === 'function') {
+    const cardBestPrice = extractCanonicalPrice(card).price;
+    if (cardBestPrice > 0 && best.price > cardBestPrice + 0.05) return null;
   }
   return best ? best.row : rows[0];
 }

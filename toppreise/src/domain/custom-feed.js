@@ -112,7 +112,9 @@ export function normalizeFeedProfile(raw = {}) {
     ? Array.from(new Set(src.ratings.map(String).filter(r => Object.hasOwn(PRICE_RATING_SOURCES, r))))
     : [];
   const ratings = validRatings.length > 0 ? validRatings : ['2'];
-  const categoryMode = src.categoryMode === 'custom' ? 'custom' : 'sync';
+  const categoryMode = src.categoryMode === 'custom'
+    ? 'custom'
+    : (src.categoryMode === 'all' ? 'all' : 'sync');
   const includeCatIds = Array.isArray(src.includeCatIds)
     ? Array.from(new Set(src.includeCatIds.map(normalizeCatId).filter(Boolean)))
     : [];
@@ -162,6 +164,9 @@ const MAX_EXPANDED_CPSIDS = 60;
 
 export function resolveFeedCategories(profile, { allRootIds = [], ignoredIds = [], categoryIndex = null } = {}) {
   const norm = normalizeFeedProfile(profile);
+  if (norm.categoryMode === 'all') {
+    return { cpsids: [], excludedSubcatSlugs: new Set() };
+  }
   if (norm.categoryMode === 'custom') {
     return { cpsids: norm.includeCatIds, excludedSubcatSlugs: new Set() };
   }
@@ -282,6 +287,9 @@ export function resolveSingleCategoryScope(rootId, profile, { ignoredIds = [], c
   if (!cid) return { cpsids: [], excludedSubcatSlugs: new Set() };
   const norm = normalizeFeedProfile(profile);
 
+  if (norm.categoryMode === 'all') {
+    return { cpsids: [cid], excludedSubcatSlugs: new Set() };
+  }
   if (norm.categoryMode === 'custom') {
     if (norm.includeCatIds.length > 0 && !norm.includeCatIds.includes(cid) && categoryIndex?.byId) {
       const matchingSubs = norm.includeCatIds.filter(incId => {

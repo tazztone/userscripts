@@ -28,6 +28,8 @@ import {
   clearCustomFeedPageCache,
   loadCustomFeedSnapshot
 } from '../../src/features/custom-feed-fetcher.js';
+import { evaluateFeedPool } from '../../src/features/custom-feed-pool.js';
+import { CONFIG } from '../../src/state/config.js';
 import { indexCategoryData, extractCategorySlugFromUrl, resolveCardCategory } from '../../src/features/category-tree-model.js';
 import { clearSightings, classifySighting } from '../../src/state/sightings.js';
 
@@ -848,6 +850,84 @@ test('loadMoreCustomFeedCategory deduplicates against earlier pages and auto-adv
     globalThis.DOMParser = prevDOMParser;
     clearCustomFeedPageCache('cat-dedupe');
     clearSightings();
+  }
+});
+
+test('categoryMode all: normalizes, omits cpsids, and ignores exclusions in single-category scope', () => {
+  const prof = normalizeFeedProfile({ categoryMode: 'all', includeCatIds: ['c200'], ratings: ['2'], pagesPerSource: 1 });
+  assert.equal(prof.categoryMode, 'all');
+
+  const resolved = resolveFeedCategories(prof, { allRootIds: ['c200', 'c653'], ignoredIds: ['c200'] });
+  assert.deepEqual(resolved.cpsids, []);
+  assert.equal(resolved.excludedSubcatSlugs.size, 0);
+
+  const { plan } = buildFetchPlan(prof, { allRootIds: ['c200', 'c653'], ignoredIds: ['c200'] });
+  assert.equal(plan.length, 1);
+  assert.ok(!plan[0].url.includes('cpsids='));
+
+  const single = resolveSingleCategoryScope('c643', prof, { ignoredIds: ['c643', 'c829'] });
+  assert.deepEqual(single.cpsids, ['c643']);
+  assert.equal(single.excludedSubcatSlugs.size, 0);
+});
+
+test('evaluateFeedPool: tracks dealerActive, counts dealer losers, and applies DEALER_MODE', () => {
+  const prevDealerMode = CONFIG.DEALER_MODE;
+  const prevFiltersEnabled = CONFIG.FILTERS_ENABLED;
+  const prevMargin = CONFIG.MARGIN_PERCENT;
+  CONFIG.FILTERS_ENABLED = true;
+  CONFIG.MARGIN_PERCENT = 0;
+
+  const items = [
+    {
+      pid: '101',
+      price: 100,
+      priceShipping: 100,
+      priceProduct: 95,
+      priceBasis: 'shipping',
+      offerCount: 5,
+      titleLower: 'product a',
+      dealerOffers: [{ storeName: 'jumboch', priceShipping: 199, priceProduct: 199 }]
+    },
+    {
+      pid: '102',
+      price: 50,
+      priceShipping: 50,
+      priceProduct: 50,
+      priceBasis: 'shipping',
+      offerCount: 3,
+      titleLower: 'product b',
+      dealerOffers: [{ storeName: 'jumboch', priceShipping: 50, priceProduct: 50 }]
+    },
+    {
+      pid: '103',
+      price: 80,
+      priceShipping: 80,
+      priceProduct: 80,
+      priceBasis: 'shipping',
+      offerCount: 2,
+      titleLower: 'product c',
+      dealerOffers: [{ storeName: 'digitec', priceShipping: 80, priceProduct: 80 }]
+    }
+  ];
+
+  try {
+    CONFIG.DEALER_MODE = 'dim';
+    const dimRes = evaluateFeedPool(items, { useShipping: true, activeStores: ['jumboch'] });
+    assert.equal(dimRes.counts.dealerActive, true);
+    assert.equal(dimRes.counts.dealer, 2);
+    assert.equal(dimRes.counts.dimmed, 2);
+    assert.equal(dimRes.counts.filteredCount, 0);
+
+    CONFIG.DEALER_MODE = 'hide';
+    const hideRes = evaluateFeedPool(items, { useShipping: true, activeStores: ['jumboch'] });
+    assert.equal(hideRes.counts.dealerActive, true);
+    assert.equal(hideRes.counts.dealer, 2);
+    assert.equal(hideRes.counts.filteredCount, 2);
+    assert.deepEqual(hideRes.visibleEntries.map(e => e.pid), ['102']);
+  } finally {
+    CONFIG.DEALER_MODE = prevDealerMode;
+    CONFIG.FILTERS_ENABLED = prevFiltersEnabled;
+    CONFIG.MARGIN_PERCENT = prevMargin;
   }
 });
 

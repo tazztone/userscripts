@@ -9,7 +9,7 @@ import { CONFIG, clampIntensity01, normalizeHeatmapScale } from '../state/config
 import { extractCanonicalPrice, pctRise, priceToCents, recordRefForPrice, computeSavingsChf } from '../domain/price.js';
 import { computeDealScore, getDisplayDelta, vortiefDropPct } from '../domain/deal-score.js';
 import { getCachedPriceStats, hasUsablePriceStats, cacheTtlMsFor } from '../scanner/cache.js';
-import { isCustomFeedPage } from './adapter.js';
+import { isCustomFeedPage, getFeedPoolProvider } from './adapter.js';
 
 const normalizeName = name => name ? name.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
 
@@ -301,6 +301,9 @@ export function getBadgeHeatStyle(diffPercent, provisional = false, intensity = 
 }
 
 export function extractActiveStores() {
+  if (isCustomFeedPage()) {
+    return getFeedPoolProvider()?.getActiveDealerNames?.() || [];
+  }
   const filterElements = document.querySelectorAll(SELECTORS.layout.activeStoreFilters);
   return Array.from(filterElements).map(el => {
     const clone = el.cloneNode(true);

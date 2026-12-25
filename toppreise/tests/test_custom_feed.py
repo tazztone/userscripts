@@ -1265,3 +1265,59 @@ def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
     urls = page.evaluate("() => window.__tpDealerUrls")
     assert all('d~4.757' in u for u in urls)
 
+
+def test_custom_feed_all_categories_and_active_dealer_filter(page, mock_server_url):
+    """Alle Kategorien omits cpsids= & hides sync/grid; custom feed dealer activates Filter row."""
+    page.goto(f'{mock_server_url}/produktsuche')
+    page.wait_for_selector('#tp-nav-custom-feed')
+
+    card_html = (
+        '<div class="Plugin_Product" data-entity-id="9001" data-link="/preisvergleich/Test/MOVA-p9001">'
+        '<a href="/preisvergleich/Test/MOVA-p9001" class="bold">MOVA V70 Ultra Complete</a>'
+        '<div class="Plugin_PriceInformation">'
+        '<div class="priceContainer shippingPrice"><span class="Plugin_Price">CHF 499.95</span></div>'
+        '</div>'
+        '<div class="Plugin_DealerRelProdPriceInfo"><div class="title">jumbo.ch</div>'
+        '<div class="productPrice"><span class="Plugin_Price">CHF 1\'199.00</span></div></div>'
+        '</div>'
+    )
+    page.evaluate(
+        """(c) => {
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default', name: 'Feed 3', ratings: ['2'], categoryMode: 'custom',
+                includeCatIds: ['c200'], pagesPerSource: 1, dealerId: '1875'
+            }]);
+            window.__tpAllCatsUrls = [];
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    window.__tpAllCatsUrls.push(url);
+                    return { ok: true, status: 200, text: async () => `<span class="f_hits">1 Treffer</span>${c}` };
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+        }""",
+        card_html,
+    )
+
+    page.click('#tp-cf-cfg-btn')
+    page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
+    # Switch to Alle Kategorien -> both sync btn and category wrap hidden
+    page.click('input[name="tp-cfc-catmode"][value="all"]')
+    assert page.locator('#tp-cfc-sync-btn').is_visible() is False
+    assert page.locator('#tp-cfc-cats-wrap').is_visible() is False
+    page.click('#tp-cfc-save')
+
+    page.wait_for_function("() => window.__tpAllCatsUrls.length >= 1")
+    urls = page.evaluate("() => window.__tpAllCatsUrls")
+    assert all('cpsids=' not in u for u in urls)
+    assert all('d~1875' in u for u in urls)
+
+    # Filter popover dealer row is active (not "inaktiv – kein Händler gewählt")
+    page.wait_for_selector('[data-filter-row="dealer"]')
+    dealer_row = page.locator('[data-filter-row="dealer"]')
+    assert 'inaktiv' not in (dealer_row.text_content() or '')
+    assert dealer_row.locator('[data-mode-key="DEALER_MODE"]').is_disabled() is False
+

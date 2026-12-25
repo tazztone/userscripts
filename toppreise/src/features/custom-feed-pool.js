@@ -6,15 +6,33 @@
  */
 
 import { CONFIG } from '../state/config.js';
-import { computeSavingsChf } from '../domain/price.js';
+import { computeSavingsChf, parsePrice } from '../domain/price.js';
 import { computeDealScore, getDisplayDelta } from '../domain/deal-score.js';
 import { hasUsablePriceStats } from '../scanner/cache.js';
 import { getSighting, classifySighting } from '../state/sightings.js';
 import { basisMatchesFor, getCardStats, getCardEffectiveDiscount } from '../page/cards.js';
-import { FILTER_CAUSE_DEFS } from '../page/card-filters.js';
+import { FILTER_CAUSE_DEFS, isDealerOfferLoser } from '../page/card-filters.js';
+import { SELECTORS } from '../page/selectors.js';
 import { resolveCardCategory } from './category-tree-model.js';
 
 export const CUSTOM_FEED_RENDER_WINDOW = 60;
+
+function getItemDealerOffers(item) {
+  if (Array.isArray(item?.dealerOffers)) return item.dealerOffers;
+  if (!item?.html || typeof DOMParser !== 'function') return [];
+  try {
+    const doc = new DOMParser().parseFromString(item.html, 'text/html');
+    const offers = Array.from(doc.querySelectorAll(SELECTORS.cards.dealerRows)).map(row => ({
+      storeName: (row.querySelector('.title')?.textContent || '').toLowerCase().replace(/[^a-z0-9]/g, ''),
+      priceShipping: parsePrice(row.querySelector('.shippingPrice .Plugin_Price')?.textContent || ''),
+      priceProduct: parsePrice(row.querySelector('.productPrice .Plugin_Price')?.textContent || '')
+    })).filter(o => o.storeName);
+    item.dealerOffers = offers;
+    return offers;
+  } catch {
+    return [];
+  }
+}
 
 function matchesNegativeText(textLower, termsList) {
   if (!textLower || !termsList || termsList.length === 0) return false;
@@ -49,7 +67,8 @@ function resolveItemPrice(item, useShipping) {
 export function evaluateFeedPool(items, {
   useShipping = true,
   termsList = [],
-  minOffers = CONFIG.MIN_OFFERS || 0
+  minOffers = CONFIG.MIN_OFFERS || 0,
+  activeStores = []
 } = {}) {
   const list = Array.isArray(items) ? items : [];
   const counts = {
@@ -64,7 +83,7 @@ export function evaluateFeedPool(items, {
     vortief: 0,
     uncheckedHidden: 0,
     dealer: 0,
-    dealerActive: false,
+    dealerActive: activeStores.length > 0,
     filteredCount: 0,
     dimmed: 0,
     highlighted: 0,
@@ -128,6 +147,10 @@ export function evaluateFeedPool(items, {
     const minS = CONFIG.FILTER_SAVINGS_MIN || 0;
     const isBelowMinSavings = CONFIG.FILTER_SAVINGS_ENABLED && isVerified && minS > 0 && savingsChf < minS;
 
+    const isDealerLoser = activeStores.length > 0
+      ? isDealerOfferLoser(getItemDealerOffers(item), cardPrice, activeStores, useShipping, CONFIG.MARGIN_PERCENT)
+      : false;
+
     const filters = {
       isNeg,
       isLowOffers,
@@ -136,7 +159,7 @@ export function evaluateFeedPool(items, {
       isBelowMinSavings,
       isVortiefExcluded,
       isUnchecked,
-      isDealerLoser: false
+      isDealerLoser
     };
 
     const hasHit = pred => FILTER_CAUSE_DEFS.some(d => filters[d.flag] && pred(CONFIG[d.modeKey]));
@@ -160,6 +183,7 @@ export function evaluateFeedPool(items, {
     if (isBelowMinSavings) counts.savings++;
     if (isUnchecked) counts.uncheckedHidden++;
     if (isVortiefExcluded) counts.vortief++;
+    if (isDealerLoser) counts.dealer++;
 
     if (dealScore) counts.bestpreiseDeals++;
     else if ((kind === 'at-low' || kind === 'new-low') && CONFIG.BESTPREISE_INCLUDE_VORTIEF !== false) counts.bestpreiseDeals++;

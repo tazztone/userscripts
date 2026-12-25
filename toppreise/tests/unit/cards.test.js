@@ -1,7 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getDistinctProductIds, extractCardDiff, extractCardDiscount, getInsetHeatStyle, getBadgeHeatStyle, extractOfferCount, extractCardData, scanEligibility, getCardEffectiveDiscount } from '../../src/page/cards.js';
-import { applyCardFilters, isCardFilteredOut, parseNegativeTerms, matchesNegativeTerms, findMatchedNegativeTerm, formatDimReasons, dealerLoserFor, FILTER_CAUSE_DEFS } from '../../src/page/card-filters.js';
+import { applyCardFilters, isCardFilteredOut, parseNegativeTerms, matchesNegativeTerms, findMatchedNegativeTerm, formatDimReasons, dealerLoserFor, isDealerOfferLoser, FILTER_CAUSE_DEFS } from '../../src/page/card-filters.js';
 import { STYLES_CARDS } from '../../src/ui/styles/cards.js';
 import { STYLES_BADGES } from '../../src/ui/styles/badges.js';
 import { setCachedPriceStats, memoryCache, statsKey } from '../../src/scanner/cache.js';
@@ -611,6 +611,14 @@ describe('dealerLoserFor any-match', () => {
       };
       assert.equal(dealerLoserFor(card, ['billigag']), false);
     });
+  });
+
+  it('isDealerOfferLoser matches offers with shipping/product fallback and margin', () => {
+    const offers = [{ storeName: 'jumboch', priceShipping: 0, priceProduct: 1199 }];
+    assert.equal(isDealerOfferLoser(offers, 499.95, ['jumboch'], true, 0), true);
+    assert.equal(isDealerOfferLoser(offers, 1199, ['jumboch'], true, 0), false);
+    assert.equal(isDealerOfferLoser(offers, 499.95, [], true, 0), false);
+    assert.equal(isDealerOfferLoser([], 499.95, ['jumboch'], true, 0), false);
   });
 });
 
