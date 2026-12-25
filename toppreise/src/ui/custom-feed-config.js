@@ -9,10 +9,19 @@ import {
   PRICE_RATING_ORDER,
   AVAILABILITY_OPTIONS,
   SOURCE_SORT_OPTIONS,
-  parseDealerId,
+  MAX_DEALER_IDS,
+  parseDealerIds,
   normalizeFeedProfile
 } from '../domain/custom-feed.js';
 import { getRootCategoryCatalog, syncIgnoredCatsFromServer } from '../features/custom-feed-fetcher.js';
+import {
+  harvestDealersFromDoc,
+  getDealerCatalog,
+  getDealerNameMap,
+  filterDealers,
+  isDealerCatalogStale,
+  syncDealerCatalogFromServer
+} from '../features/dealer-catalog.js';
 import {
   getIgnoredCatsSnapshot,
   getCachedCategoryTree,
@@ -43,6 +52,10 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   const roots = getRootCategoryCatalog();
   const rootIdSet = new Set(roots.map(r => r.id));
   const selectedCatIds = new Set(prof.includeCatIds);
+  const selectedDealerIds = new Set(parseDealerIds(prof.dealerId));
+  harvestDealersFromDoc(document);
+  let dealerCatalog = getDealerCatalog();
+  let dealerNameMap = getDealerNameMap(dealerCatalog);
   const ignoredSnap = getIgnoredCatsSnapshot();
   const dlg = document.createElement('dialog');
   dlg.id = CONFIG_DIALOG_ID;
@@ -131,8 +144,15 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
             </div>
           </div>
           <div class="tp-cfc-field">
-            <label for="tp-cfc-dealer" title="Optional auf bestimmte Händler beschränken (ID oder Link mit d~…)">Händler (optional)</label>
-            <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="200" placeholder="Händler-ID oder Toppreise-Link (d~…)" value="${escHtml(prof.dealerId || '')}">
+            <label for="tp-cfc-dealer" title="Optional auf bestimmte Händler beschränken (Name suchen, ID oder Toppreise-Link einfügen)">Händler (optional)</label>
+            <div class="tp-cfc-search-wrap tp-cfc-dealer-search-wrap">
+              <div class="tp-cfc-dealer-row">
+                <input id="tp-cfc-dealer" class="tp-cfc-input" type="search" maxlength="200" autocomplete="off" placeholder="Händler suchen (z.B. digitec, BRACK) oder ID/Link…">
+                <button type="button" class="tp-cf-btn" id="tp-cfc-dealer-sync" title="Händlerliste von Toppreise (/shops) aktualisieren" aria-label="Händlerliste aktualisieren">↻</button>
+              </div>
+              <div id="tp-cfc-dealer-results" class="tp-cfc-cat-results tp-cfc-dealer-results" hidden></div>
+            </div>
+            <div id="tp-cfc-selected-dealers" class="tp-cfc-chips"></div>
           </div>
           ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
         </div>
@@ -172,14 +192,21 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     const sortVal = dlg.querySelector('#tp-cfc-sort')?.value || 'rd';
     const sortLabel = sortVal !== 'rd' ? (SOURCE_SORT_OPTIONS.find(o => o.value === sortVal)?.label || '') : '';
     const pages = Math.max(1, Math.min(10, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
-    const dealerParsed = parseDealerId(dlg.querySelector('#tp-cfc-dealer')?.value || '');
+    const pendingDealerIds = parseDealerIds(dlg.querySelector('#tp-cfc-dealer')?.value || '');
+    const effectiveDealerIds = Array.from(new Set([...selectedDealerIds, ...pendingDealerIds])).slice(0, MAX_DEALER_IDS);
+    let dealerSummary = null;
+    if (effectiveDealerIds.length > 0) {
+      const names = effectiveDealerIds.slice(0, 2).map(id => dealerNameMap.get(id) || id);
+      const extra = effectiveDealerIds.length > 2 ? ` +${effectiveDealerIds.length - 2}` : '';
+      dealerSummary = `Händler: ${names.join(', ')}${extra}`;
+    }
     const parts = [
       'Erweitert',
       availLabel || null,
       Number.isFinite(yearNum) && yearNum >= 2000 ? `ab ${yearNum}` : null,
       sortLabel || null,
       `${pages} ${pages === 1 ? 'Seite' : 'Seiten'}`,
-      dealerParsed ? `Händler ${dealerParsed}` : null
+      dealerSummary
     ].filter(Boolean);
     sumEl.textContent = parts.join(' · ');
   };
@@ -208,11 +235,29 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
   dlg.querySelector('#tp-cfc-form')?.addEventListener('submit', e => {
     e.preventDefault();
   });
+  dlg.addEventListener('cancel', e => {
+    const dealerRes = dlg.querySelector('#tp-cfc-dealer-results');
+    const catRes = dlg.querySelector('#tp-cfc-cat-results');
+    const dealerOpen = dealerRes && !dealerRes.hidden;
+    const catOpen = catRes && !catRes.hidden;
+    if (dealerOpen || catOpen) {
+      e.preventDefault();
+      if (dealerOpen) dealerRes.hidden = true;
+      if (catOpen) catRes.hidden = true;
+    }
+  });
   dlg.addEventListener('close', () => {
     dlg.remove();
   });
   dlg.addEventListener('click', e => {
-    if (e.target === dlg) closeCustomFeedConfig();
+    if (e.target === dlg) {
+      closeCustomFeedConfig();
+      return;
+    }
+    if (!e.target?.closest?.('.tp-cfc-dealer-search-wrap')) {
+      const dealerRes = dlg.querySelector('#tp-cfc-dealer-results');
+      if (dealerRes && !dealerRes.hidden) dealerRes.hidden = true;
+    }
   });
 
   dlg.querySelector('#tp-cfc-selected-subcats')?.addEventListener('click', e => {
@@ -274,6 +319,163 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     resultsEl.hidden = true;
   });
 
+  const dealerInput = dlg.querySelector('#tp-cfc-dealer');
+  const dealerResultsEl = dlg.querySelector('#tp-cfc-dealer-results');
+  const dealerChipsEl = dlg.querySelector('#tp-cfc-selected-dealers');
+  const dealerSyncBtn = dlg.querySelector('#tp-cfc-dealer-sync');
+  let dealerAutoSyncAttempted = false;
+  let dealerSyncLoading = false;
+
+  const refreshDealerCatalogState = (nextCatalog) => {
+    dealerCatalog = nextCatalog || getDealerCatalog();
+    dealerNameMap = getDealerNameMap(dealerCatalog);
+    renderSelectedDealerChips();
+    updateAdvancedSummary();
+  };
+
+  const renderSelectedDealerChips = () => {
+    if (!dealerChipsEl) return;
+    const ids = Array.from(selectedDealerIds);
+    if (ids.length === 0) {
+      dealerChipsEl.innerHTML = '';
+      return;
+    }
+    dealerChipsEl.innerHTML = ids.map(id => {
+      const label = dealerNameMap.get(id) || `#${id}`;
+      return `<span class="tp-cfc-subcat-chip" data-dealer-id="${escHtml(id)}" title="Händler-ID ${escHtml(id)}">${escHtml(label)} <button type="button" class="tp-cfc-subcat-rm tp-cfc-dealer-rm" data-rm-dealer-id="${escHtml(id)}" aria-label="Entfernen">×</button></span>`;
+    }).join('');
+  };
+
+  const renderDealerDropdown = ({ scrollIntoView = false } = {}) => {
+    if (!dealerResultsEl || !dealerInput) return;
+    const q = dealerInput.value.trim();
+    const parsedFromQuery = q ? parseDealerIds(q).filter(id => !selectedDealerIds.has(id)) : [];
+    const hits = filterDealers(dealerCatalog, q, 40);
+    const rows = [];
+
+    if (parsedFromQuery.length > 0) {
+      const display = parsedFromQuery.map(id => dealerNameMap.get(id) || id).join(', ');
+      rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-ids="${escHtml(parsedFromQuery.join('.'))}"><span>+ Händler-ID ${escHtml(display)} hinzufügen</span></button>`);
+    }
+
+    for (const d of hits) {
+      const selected = selectedDealerIds.has(d.id);
+      const favHtml = d.isFavorite ? '<span class="tp-cfc-dealer-fav" title="Favorit">★</span> ' : '';
+      const mark = selected ? '✓ ' : '';
+      const metaParts = [d.hits > 0 ? `${d.hits}` : null, `#${d.id}`].filter(Boolean).join(' · ');
+      rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-id="${escHtml(d.id)}"><span>${mark}${favHtml}${escHtml(d.name)}</span><span class="tp-cfc-dealer-meta">${escHtml(metaParts)}</span></button>`);
+    }
+
+    if (rows.length === 0) {
+      const emptyMsg = dealerSyncLoading
+        ? 'Lade Händlerliste…'
+        : (dealerCatalog.dealers.length === 0
+            ? 'Keine Händler im Cache — ↻ klicken oder ID/Link einfügen'
+            : 'Keine Händler gefunden');
+      dealerResultsEl.innerHTML = `<div class="tp-cfc-cat-empty">${emptyMsg}</div>`;
+    } else {
+      dealerResultsEl.innerHTML = rows.join('');
+    }
+    dealerResultsEl.hidden = false;
+    if (scrollIntoView) dealerResultsEl.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  const toggleDealerId = (rawId) => {
+    const id = String(rawId || '').trim();
+    if (!id) return;
+    if (selectedDealerIds.has(id)) {
+      selectedDealerIds.delete(id);
+    } else if (selectedDealerIds.size < MAX_DEALER_IDS) {
+      selectedDealerIds.add(id);
+    } else {
+      showToast(`Maximal ${MAX_DEALER_IDS} Händler auswählbar`);
+      return;
+    }
+    renderSelectedDealerChips();
+    updateAdvancedSummary();
+  };
+
+  const triggerDealerSync = async ({ force = false, silent = false } = {}) => {
+    if (dealerSyncBtn) dealerSyncBtn.disabled = true;
+    dealerSyncLoading = true;
+    if (!silent && dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+    try {
+      const res = await syncDealerCatalogFromServer(undefined, { force });
+      if (!dlg.isConnected) return;
+      dealerSyncLoading = false;
+      refreshDealerCatalogState(res.catalog);
+      if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+      if (!silent && !res.skippedCooldown) {
+        const suffix = res.addedCount > 0 ? ` (+${res.addedCount} neu)` : '';
+        showToast(`✓ ${res.catalog.dealers.length} Händler geladen${suffix}`);
+      }
+    } catch (err) {
+      dealerSyncLoading = false;
+      if (!dlg.isConnected) return;
+      if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+      if (!silent) showToast(`Händler-Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
+    } finally {
+      dealerSyncLoading = false;
+      if (dealerSyncBtn) dealerSyncBtn.disabled = false;
+    }
+  };
+
+  renderSelectedDealerChips();
+
+  dealerChipsEl?.addEventListener('click', e => {
+    const rmBtn = e.target?.closest?.('.tp-cfc-dealer-rm');
+    const rmId = rmBtn?.getAttribute('data-rm-dealer-id');
+    if (!rmId) return;
+    selectedDealerIds.delete(rmId);
+    renderSelectedDealerChips();
+    updateAdvancedSummary();
+    if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+  });
+
+  dealerInput?.addEventListener('focus', () => {
+    renderDealerDropdown({ scrollIntoView: true });
+    if (!dealerAutoSyncAttempted && isDealerCatalogStale(dealerCatalog)) {
+      dealerAutoSyncAttempted = true;
+      triggerDealerSync({ force: false, silent: true });
+    }
+  });
+  dealerInput?.addEventListener('click', () => {
+    if (dealerResultsEl?.hidden) renderDealerDropdown({ scrollIntoView: true });
+  });
+  dealerInput?.addEventListener('input', () => {
+    renderDealerDropdown({ scrollIntoView: true });
+  });
+  dealerInput?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      dealerResultsEl?.querySelector('.tp-cfc-cat-result-item')?.click();
+    }
+  });
+
+  dealerResultsEl?.addEventListener('click', e => {
+    const btn = e.target?.closest?.('.tp-cfc-cat-result-item');
+    if (!btn) return;
+    const bulkIds = btn.getAttribute('data-pick-dealer-ids');
+    const singleId = btn.getAttribute('data-pick-dealer-id');
+    if (bulkIds) {
+      for (const id of parseDealerIds(bulkIds)) {
+        if (!selectedDealerIds.has(id)) toggleDealerId(id);
+      }
+    } else if (singleId) {
+      toggleDealerId(singleId);
+    } else {
+      return;
+    }
+    if (dealerInput) dealerInput.value = '';
+    dealerResultsEl.innerHTML = '';
+    dealerResultsEl.hidden = true;
+    updateAdvancedSummary();
+  });
+
+  dealerSyncBtn?.addEventListener('click', () => {
+    triggerDealerSync({ force: true, silent: false });
+  });
+
   dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {
     radio.addEventListener('change', () => {
       const isCustom = radio.value === 'custom' && radio.checked;
@@ -322,6 +524,10 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
     const catMode = dlg.querySelector('input[name="tp-cfc-catmode"]:checked')?.value || 'sync';
     const includeCatIds = Array.from(selectedCatIds);
 
+    const mergedDealerIds = Array.from(
+      new Set([...selectedDealerIds, ...parseDealerIds(dlg.querySelector('#tp-cfc-dealer')?.value || '')])
+    ).slice(0, MAX_DEALER_IDS);
+
     const updated = normalizeFeedProfile({
       id: prof.id,
       name: dlg.querySelector('#tp-cfc-name')?.value,
@@ -332,7 +538,7 @@ export function openCustomFeedConfig(rawProfile, { canDelete = false, onSave, on
       maxPriceChf: parseFloat(dlg.querySelector('#tp-cfc-maxp')?.value) || 0,
       availability: dlg.querySelector('#tp-cfc-avail')?.value ?? '1',
       minYear: parseInt(dlg.querySelector('#tp-cfc-year')?.value, 10) || 0,
-      dealerId: dlg.querySelector('#tp-cfc-dealer')?.value || '',
+      dealerId: mergedDealerIds.join('.'),
       sourceSort: dlg.querySelector('#tp-cfc-sort')?.value || 'rd',
       pagesPerSource: parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 2
     });

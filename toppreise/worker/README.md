@@ -81,10 +81,10 @@ Run the probe from the target LXC/VM first to verify IP reputation:
 node /opt/toppreise-worker/toppreise/worker/probe.mjs
 ```
 
-Install dependencies, configure `config.json` and `.env`, run `--seed-only` once, then install the `systemd` units (`Type=oneshot` prevents overlapping runs automatically):
+Install dependencies, configure `config.json` and `.env`, run `--seed-only` once, then install the `systemd` units from `/opt/toppreise-worker` (`Type=oneshot` prevents overlapping runs automatically):
 
 ```bash
-sudo cp deploy/toppreise-worker.service deploy/toppreise-worker.timer /etc/systemd/system/
+sudo cp toppreise/worker/deploy/toppreise-worker.service toppreise/worker/deploy/toppreise-worker.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now toppreise-worker.timer
 systemctl list-timers toppreise-worker.timer
@@ -94,7 +94,7 @@ journalctl -u toppreise-worker.service -n 50
 Optional always-on localhost Web UI (access via `ssh -L 8787:127.0.0.1:8787 <user>@192.168.1.111`):
 
 ```bash
-sudo cp deploy/toppreise-worker-ui.service /etc/systemd/system/
+sudo cp toppreise/worker/deploy/toppreise-worker-ui.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now toppreise-worker-ui.service
 ```

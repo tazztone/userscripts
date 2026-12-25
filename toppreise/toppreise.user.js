@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Toppreise.ch Suite: Power Filter & Price Alarm Auto-Filler
 // @namespace    https://github.com/tazztone/userscripts
-// @version      2.18.640
+// @version      2.18.641
 // @description  All-in-one suite for Toppreise.ch: Highlights best prices, discount heatmap, excludes negative keywords, sorts/filters by offer count/discount, checks real all-time Tiefstpreise, and automates price alarms.
 // @author       tazztone
 // @license      MIT
@@ -4403,6 +4403,32 @@ const STYLES_CUSTOM_FEED = `
     color: var(--tp-mut, #64748b) !important;
     font-size: 11.5px !important;
   }
+  .tp-cfc-dealer-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .tp-cfc-dealer-row .tp-cfc-input {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  .tp-cfc-dealer-results {
+    max-height: 190px !important;
+  }
+  .tp-cfc-dealer-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+  }
+  .tp-cfc-dealer-fav {
+    color: var(--tp-warn-txt, #d97706) !important;
+  }
+  .tp-cfc-dealer-meta {
+    color: var(--tp-mut, #64748b) !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
   .tp-cfc-subcat-chip {
     display: inline-flex !important;
     align-items: center !important;
@@ -5553,6 +5579,14 @@ const SHADOW_MODAL_STYLES = `
       rangePrices: '.priceRatingRangePrices',
       facts: '.priceRatingFacts',
       highlight: '.priceRatingHighlight'
+    }),
+    dealerFilter: Object.freeze({
+      container: '.Plugin_DealerFilter',
+      item: '.f_item',
+      checkbox: 'input[type="checkbox"][value]',
+      label: 'label',
+      hits: '.hits',
+      shopLinks: 'a[href*="/shops/"]'
     })
   });
 
@@ -6498,17 +6532,29 @@ const SHADOW_MODAL_STYLES = `
     pagesPerSource: 2
   });
 
-  function parseDealerId(raw) {
+  const MAX_DEALER_IDS = 10;
+
+  function parseDealerIds(raw) {
     const s = String(raw ?? '').trim();
-    if (!s) return '';
+    if (!s) return [];
+    let body = '';
     const sfhMatch = s.match(/(?:^|[?&+=%]|2b)d~([0-9]+(?:\.[0-9]+)*)/i);
-    if (sfhMatch) return sfhMatch[1].slice(0, 40);
-    const shopMatch = s.match(/-d(\d+)(?:[/?#]|$)/i);
-    if (shopMatch) return shopMatch[1].slice(0, 40);
-    if (/^\d+(?:[.,;\s]+\d+)*$/.test(s)) {
-      return s.replace(/[.,;\s]+/g, '.').slice(0, 40);
+    if (sfhMatch) {
+      body = sfhMatch[1];
+    } else {
+      const shopMatch = s.match(/\/shops\/[^/?#]+-([ds])(\d+)(?:[/?#]|$)/i);
+      if (shopMatch) {
+        body = shopMatch[2];
+      } else if (/^\d+(?:[.,;\s]+\d+)*$/.test(s)) {
+        body = s.replace(/[.,;\s]+/g, '.');
+      }
     }
-    return '';
+    if (!body) return [];
+    return Array.from(new Set(body.split('.').filter(Boolean))).slice(0, MAX_DEALER_IDS);
+  }
+
+  function parseDealerId(raw) {
+    return parseDealerIds(raw).join('.');
   }
 
   function normalizeCatId(raw) {
@@ -7153,8 +7199,8 @@ const SHADOW_MODAL_STYLES = `
   // ─── MODULE: src/scanner/cache.js ───────────────────────────────────────────
   /**
    * Bounded Price History Cache Contract
-   * Provides in-memory LRU cache (capped at MAX_MEMORY_CACHE_ITEMS = 500)
-   * backed by localStorage with configurable TTL and auto-pruning.
+   * Provides in-memory LRU cache (default MAX_MEMORY_CACHE_ITEMS = 2000)
+   * backed by IndexedDB (localStorage fallback) with configurable TTL and auto-pruning.
    */
 
 
@@ -19267,6 +19313,361 @@ const SHADOW_MODAL_STYLES = `
     };
   }
 
+  // ─── MODULE: src/features/dealer-catalog.js ─────────────────────────────────
+  /**
+   * Dealer Catalog & Harvester
+   * Harvests Toppreise shop IDs, names, hit counts, and favorite shop IDs from
+   * native .Plugin_DealerFilter markup (zero network) and optional WAF-safe
+   * /shops directory fetches (falling back to /produktsuche).
+   */
+
+
+
+  const DEALER_CATALOG_KEY = 'TP_DEALER_CATALOG';
+  const DEALER_CATALOG_LS_KEY = 'tp_dealer_catalog_v1';
+  const DEALER_CATALOG_TTL_MS = 7 * 24 * 3600 * 1000;
+  const AUTO_SYNC_COOLDOWN_MS = 60 * 1000;
+
+  let inflightSyncPromise = null;
+  let lastAutoSyncFailedAt = 0;
+
+  function resetDealerCatalogStateForTesting() {
+    inflightSyncPromise = null;
+    lastAutoSyncFailedAt = 0;
+  }
+
+  function emptyCatalog() {
+    return { dealers: [], favoriteIds: [], updatedAt: 0, source: 'filter' };
+  }
+
+  function normalizeId(raw) {
+    const s = String(raw ?? '').trim();
+    return /^\d+$/.test(s) ? s : '';
+  }
+
+  function normalizeHits(raw) {
+    const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+    return digits ? parseInt(digits, 10) : 0;
+  }
+
+  function normalizeDealerName(raw) {
+    return String(raw ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  function slugToDisplayName(slug) {
+    const clean = String(slug ?? '').trim();
+    if (!clean) return '';
+    try {
+      return decodeURIComponent(clean).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    } catch {
+      return clean.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  function extractLabelName(labelEl) {
+    if (!labelEl) return '';
+    if (typeof labelEl.cloneNode === 'function') {
+      const clone = labelEl.cloneNode(true);
+      const hitsNodes = clone.querySelectorAll?.(SELECTORS.dealerFilter.hits) || [];
+      for (const h of Array.from(hitsNodes)) h.remove?.();
+      return normalizeDealerName(clone.textContent || '');
+    }
+    const rawText = String(labelEl.textContent || '');
+    const hitsEl = labelEl.querySelector?.(SELECTORS.dealerFilter.hits);
+    const hitsText = hitsEl ? String(hitsEl.textContent || '') : '';
+    const stripped = hitsText ? rawText.replace(hitsText, '') : rawText;
+    return normalizeDealerName(stripped);
+  }
+
+  function parseDealerFilterFromDoc(doc) {
+    if (!doc?.querySelector) return null;
+    const container = doc.querySelector(SELECTORS.dealerFilter.container);
+    if (!container) return null;
+
+    const favRaw = container.getAttribute?.('data-favoriteshopids') || '';
+    const favoriteIds = Array.from(new Set(favRaw.split(/[^0-9]+/).map(normalizeId).filter(Boolean)));
+
+    const byId = new Map();
+    const items = container.querySelectorAll?.(SELECTORS.dealerFilter.item) || [];
+    for (const item of Array.from(items)) {
+      const cb = item.querySelector?.(SELECTORS.dealerFilter.checkbox);
+      const id = normalizeId(cb?.getAttribute?.('value') ?? cb?.value);
+      if (!id) continue;
+      const labelEl = item.querySelector?.(SELECTORS.dealerFilter.label);
+      const name = normalizeDealerName(item.getAttribute?.('data-search') || '') || extractLabelName(labelEl);
+      if (!name) continue;
+      const hitsText = item.querySelector?.(SELECTORS.dealerFilter.hits)?.textContent || '';
+      const hits = normalizeHits(hitsText);
+      const prev = byId.get(id);
+      if (!prev || hits > prev.hits || name.length > prev.name.length) {
+        byId.set(id, { id, name, hits: Math.max(hits, prev?.hits || 0) });
+      }
+    }
+
+    const dealers = Array.from(byId.values());
+    if (dealers.length === 0 && favoriteIds.length === 0) return null;
+    return { dealers, favoriteIds, updatedAt: Date.now(), source: 'filter' };
+  }
+
+  function parseShopsDirectoryFromDoc(doc) {
+    if (!doc?.querySelectorAll) return null;
+    const links = doc.querySelectorAll(SELECTORS.dealerFilter.shopLinks) || [];
+    const byId = new Map();
+    for (const a of Array.from(links)) {
+      const href = String(a.getAttribute?.('href') || '');
+      const m = href.match(/\/shops\/([^/?#]+)-s(\d+)(?:[/?#]|$)/i);
+      if (!m) continue;
+      const slug = m[1];
+      const id = normalizeId(m[2]);
+      if (!id) continue;
+      const linkName = normalizeDealerName(a.textContent || '');
+      const name = linkName || slugToDisplayName(slug);
+      if (!name) continue;
+      const prev = byId.get(id);
+      if (!prev || (!prev.hasText && linkName) || (linkName && name.length > prev.name.length)) {
+        byId.set(id, { id, name, hits: 0, hasText: Boolean(linkName) });
+      }
+    }
+    const dealers = Array.from(byId.values()).map(({ id, name, hits }) => ({ id, name, hits }));
+    if (dealers.length === 0) return null;
+    return { dealers, favoriteIds: [], updatedAt: Date.now(), source: 'shops' };
+  }
+
+  function mergeDealerCatalog(existing, incoming) {
+    const base = (existing && typeof existing === 'object') ? existing : emptyCatalog();
+    const inc = (incoming && typeof incoming === 'object') ? incoming : null;
+    if (!inc || (!Array.isArray(inc.dealers) && !Array.isArray(inc.favoriteIds))) {
+      return {
+        catalog: {
+          dealers: Array.isArray(base.dealers) ? base.dealers.map(d => ({ ...d })) : [],
+          favoriteIds: Array.isArray(base.favoriteIds) ? [...base.favoriteIds] : [],
+          updatedAt: Number(base.updatedAt) || 0,
+          source: base.source || 'filter'
+        },
+        changed: false
+      };
+    }
+
+    const byId = new Map();
+    let changed = false;
+
+    for (const raw of Array.isArray(base.dealers) ? base.dealers : []) {
+      const id = normalizeId(raw?.id);
+      const name = normalizeDealerName(raw?.name);
+      if (!id || !name) continue;
+      byId.set(id, { id, name, hits: Number(raw?.hits) > 0 ? Math.floor(Number(raw.hits)) : 0 });
+    }
+
+    for (const raw of Array.isArray(inc.dealers) ? inc.dealers : []) {
+      const id = normalizeId(raw?.id);
+      const name = normalizeDealerName(raw?.name);
+      if (!id || !name) continue;
+      const hits = Number(raw?.hits) > 0 ? Math.floor(Number(raw.hits)) : 0;
+      const prev = byId.get(id);
+      if (!prev) {
+        byId.set(id, { id, name, hits });
+        changed = true;
+      } else {
+        const nextName = name.length > prev.name.length ? name : prev.name;
+        const nextHits = hits > prev.hits ? hits : prev.hits;
+        if (nextName !== prev.name || nextHits !== prev.hits) {
+          byId.set(id, { id, name: nextName, hits: nextHits });
+          changed = true;
+        }
+      }
+    }
+
+    const favSet = new Set(Array.isArray(base.favoriteIds) ? base.favoriteIds.map(normalizeId).filter(Boolean) : []);
+    for (const rawFav of Array.isArray(inc.favoriteIds) ? inc.favoriteIds : []) {
+      const fid = normalizeId(rawFav);
+      if (fid && !favSet.has(fid)) {
+        favSet.add(fid);
+        changed = true;
+      }
+    }
+
+    const baseSrc = base.source || '';
+    const incSrc = inc.source || '';
+    let source = baseSrc || incSrc || 'filter';
+    if (baseSrc && incSrc && baseSrc !== incSrc) {
+      source = 'merged';
+    }
+
+    const dealers = Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
+    const favoriteIds = Array.from(favSet);
+    const updatedAt = changed ? (Number(inc.updatedAt) || Date.now()) : (Number(base.updatedAt) || 0);
+
+    return {
+      catalog: { dealers, favoriteIds, updatedAt, source },
+      changed
+    };
+  }
+
+  function getDealerCatalog() {
+    try {
+      if (typeof GM_getValue === 'function') {
+        const gm = GM_getValue(DEALER_CATALOG_KEY, null);
+        if (gm && Array.isArray(gm.dealers)) return gm;
+      }
+    } catch {}
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(DEALER_CATALOG_LS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.dealers)) return parsed;
+        }
+      }
+    } catch {}
+    return emptyCatalog();
+  }
+
+  function saveDealerCatalog(catalog) {
+    const payload = {
+      dealers: Array.isArray(catalog?.dealers) ? catalog.dealers : [],
+      favoriteIds: Array.isArray(catalog?.favoriteIds) ? catalog.favoriteIds : [],
+      updatedAt: Number(catalog?.updatedAt) || Date.now(),
+      source: catalog?.source || 'filter'
+    };
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(DEALER_CATALOG_KEY, payload);
+    } catch {}
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(DEALER_CATALOG_LS_KEY, JSON.stringify(payload));
+    } catch {}
+    return payload;
+  }
+
+  function isDealerCatalogStale(catalog, now = Date.now()) {
+    if (!catalog || !Array.isArray(catalog.dealers) || catalog.dealers.length === 0) return true;
+    const updatedAt = Number(catalog.updatedAt) || 0;
+    return updatedAt <= 0 || (now - updatedAt) > DEALER_CATALOG_TTL_MS;
+  }
+
+  function harvestDealersFromDoc(doc = (typeof document !== 'undefined' ? document : null)) {
+    const parsed = parseDealerFilterFromDoc(doc);
+    if (!parsed) return { catalog: getDealerCatalog(), changed: false };
+    const existing = getDealerCatalog();
+    const { catalog, changed } = mergeDealerCatalog(existing, parsed);
+    if (changed) saveDealerCatalog(catalog);
+    return { catalog, changed };
+  }
+
+  function getDealerNameMap(catalog = getDealerCatalog()) {
+    const map = new Map();
+    for (const d of Array.isArray(catalog?.dealers) ? catalog.dealers : []) {
+      const id = normalizeId(d?.id);
+      if (id && d?.name) map.set(id, d.name);
+    }
+    return map;
+  }
+
+  function filterDealers(catalog, query = '', maxResults = 40) {
+    const dealers = Array.isArray(catalog?.dealers) ? catalog.dealers : [];
+    const favSet = new Set(Array.isArray(catalog?.favoriteIds) ? catalog.favoriteIds : []);
+    const q = String(query ?? '').trim().toLowerCase();
+
+    const matches = [];
+    for (const d of dealers) {
+      if (!d?.id || !d?.name) continue;
+      const nameLower = d.name.toLowerCase();
+      const idStr = String(d.id);
+      let tier = -1;
+      if (!q) {
+        tier = 3;
+      } else if (idStr === q || nameLower === q) {
+        tier = 0;
+      } else if (nameLower.startsWith(q) || idStr.startsWith(q)) {
+        tier = 1;
+      } else if (nameLower.includes(q)) {
+        tier = 2;
+      }
+      if (tier === -1) continue;
+      matches.push({ dealer: d, isFav: favSet.has(idStr), tier });
+    }
+
+    matches.sort((a, b) => {
+      if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if ((b.dealer.hits || 0) !== (a.dealer.hits || 0)) return (b.dealer.hits || 0) - (a.dealer.hits || 0);
+      return a.dealer.name.localeCompare(b.dealer.name, 'de', { sensitivity: 'base' });
+    });
+
+    const cap = Number.isFinite(Number(maxResults)) && Number(maxResults) > 0 ? Math.floor(Number(maxResults)) : 40;
+    return matches.slice(0, cap).map(m => ({ ...m.dealer, isFavorite: m.isFav }));
+  }
+
+  async function fetchHtmlNoXhr(url, customFetch, { signal = null, timeoutMs = 12000 } = {}) {
+    // Never send X-Requested-With on GET: Toppreise WAF returns 403.
+    const { res, body } = await fetchWithTimeout(
+      url,
+      { cache: 'no-cache', credentials: 'same-origin' },
+      { timeoutMs, source: 'dealer-catalog', label: 'dealers', readAs: 'text', customFetch, signal }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return body;
+  }
+
+  async function syncDealerCatalogFromServer(customFetch = undefined, { signal = null, origin = null, force = false } = {}) {
+    if (!force && lastAutoSyncFailedAt > 0 && (Date.now() - lastAutoSyncFailedAt) < AUTO_SYNC_COOLDOWN_MS) {
+      return { catalog: getDealerCatalog(), addedCount: 0, skippedCooldown: true };
+    }
+    if (inflightSyncPromise) return inflightSyncPromise;
+
+    const base = origin || (typeof location !== 'undefined' && location.origin?.startsWith('http') ? location.origin : 'https://www.toppreise.ch');
+    inflightSyncPromise = (async () => {
+      const existing = getDealerCatalog();
+      const beforeCount = existing.dealers.length;
+      let lastError = null;
+      let parsed = null;
+
+      if (typeof DOMParser !== 'function') {
+        throw new Error('DOMParser nicht verfügbar');
+      }
+
+      // Primary: full alphabetical /shops directory
+      try {
+        const html = await fetchHtmlNoXhr(`${base}/shops`, customFetch, { signal });
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        parsed = parseShopsDirectoryFromDoc(doc);
+      } catch (err) {
+        lastError = err;
+      }
+
+      // Fallback: /produktsuche .Plugin_DealerFilter
+      if (!parsed) {
+        try {
+          const html = await fetchHtmlNoXhr(`${base}/produktsuche`, customFetch, { signal });
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          parsed = parseDealerFilterFromDoc(doc);
+        } catch (err) {
+          lastError = lastError || err;
+        }
+      }
+
+      if (!parsed) {
+        lastAutoSyncFailedAt = Date.now();
+        throw lastError || new Error('Keine Händler gefunden');
+      }
+
+      lastAutoSyncFailedAt = 0;
+      const { catalog, changed } = mergeDealerCatalog(existing, parsed);
+      // Always stamp updatedAt on explicit sync so staleness TTL resets cleanly.
+      const stamped = { ...catalog, updatedAt: Date.now() };
+      if (changed || force || isDealerCatalogStale(existing)) {
+        saveDealerCatalog(stamped);
+      }
+      const addedCount = Math.max(0, stamped.dealers.length - beforeCount);
+      return { catalog: stamped, addedCount, skippedCooldown: false };
+    })();
+
+    try {
+      return await inflightSyncPromise;
+    } finally {
+      inflightSyncPromise = null;
+    }
+  }
+
   // ─── MODULE: src/scanner/transport.js ───────────────────────────────────────
   /**
    * Scanner Transport
@@ -26108,8 +26509,8 @@ const SHADOW_MODAL_STYLES = `
 
   // ─── MODULE: src/ui/toolbar-calc.js ─────────────────────────────────────────
   /**
-   * Toolbar calc controls (split from ui/toolbar.js): weight/min-points/horizon/
-   * outlier slider pairs, calc popover assembly + reset, live sync.
+   * Toolbar calc controls (split from ui/toolbar.js): weight/min-points/horizon
+   * controls, calc popover assembly + reset, live sync.
    * Sections re-query the live bar by ID (bar can be removed + recreated).
    */
 
@@ -29515,6 +29916,7 @@ const SHADOW_MODAL_STYLES = `
 
 
 
+
   const CONFIG_DIALOG_ID = 'tp-custom-feed-config-dialog';
 
   function escHtml(s) {
@@ -29537,6 +29939,10 @@ const SHADOW_MODAL_STYLES = `
     const roots = getRootCategoryCatalog();
     const rootIdSet = new Set(roots.map(r => r.id));
     const selectedCatIds = new Set(prof.includeCatIds);
+    const selectedDealerIds = new Set(parseDealerIds(prof.dealerId));
+    harvestDealersFromDoc(document);
+    let dealerCatalog = getDealerCatalog();
+    let dealerNameMap = getDealerNameMap(dealerCatalog);
     const ignoredSnap = getIgnoredCatsSnapshot();
     const dlg = document.createElement('dialog');
     dlg.id = CONFIG_DIALOG_ID;
@@ -29625,8 +30031,15 @@ const SHADOW_MODAL_STYLES = `
               </div>
             </div>
             <div class="tp-cfc-field">
-              <label for="tp-cfc-dealer" title="Optional auf bestimmte Händler beschränken (ID oder Link mit d~…)">Händler (optional)</label>
-              <input id="tp-cfc-dealer" class="tp-cfc-input" type="text" maxlength="200" placeholder="Händler-ID oder Toppreise-Link (d~…)" value="${escHtml(prof.dealerId || '')}">
+              <label for="tp-cfc-dealer" title="Optional auf bestimmte Händler beschränken (Name suchen, ID oder Toppreise-Link einfügen)">Händler (optional)</label>
+              <div class="tp-cfc-search-wrap tp-cfc-dealer-search-wrap">
+                <div class="tp-cfc-dealer-row">
+                  <input id="tp-cfc-dealer" class="tp-cfc-input" type="search" maxlength="200" autocomplete="off" placeholder="Händler suchen (z.B. digitec, BRACK) oder ID/Link…">
+                  <button type="button" class="tp-cf-btn" id="tp-cfc-dealer-sync" title="Händlerliste von Toppreise (/shops) aktualisieren" aria-label="Händlerliste aktualisieren">↻</button>
+                </div>
+                <div id="tp-cfc-dealer-results" class="tp-cfc-cat-results tp-cfc-dealer-results" hidden></div>
+              </div>
+              <div id="tp-cfc-selected-dealers" class="tp-cfc-chips"></div>
             </div>
             ${showIppHint ? `<div class="tp-cfc-hint">💡 Tipp: Toppreise liefert aktuell ${ippVal} Artikel/Seite. Wenn du in der Produktsuche auf 96/Seite umstellst, holt dein Feed bis zu 4× mehr Deals pro Request.</div>` : ''}
           </div>
@@ -29666,14 +30079,21 @@ const SHADOW_MODAL_STYLES = `
       const sortVal = dlg.querySelector('#tp-cfc-sort')?.value || 'rd';
       const sortLabel = sortVal !== 'rd' ? (SOURCE_SORT_OPTIONS.find(o => o.value === sortVal)?.label || '') : '';
       const pages = Math.max(1, Math.min(10, parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 1));
-      const dealerParsed = parseDealerId(dlg.querySelector('#tp-cfc-dealer')?.value || '');
+      const pendingDealerIds = parseDealerIds(dlg.querySelector('#tp-cfc-dealer')?.value || '');
+      const effectiveDealerIds = Array.from(new Set([...selectedDealerIds, ...pendingDealerIds])).slice(0, MAX_DEALER_IDS);
+      let dealerSummary = null;
+      if (effectiveDealerIds.length > 0) {
+        const names = effectiveDealerIds.slice(0, 2).map(id => dealerNameMap.get(id) || id);
+        const extra = effectiveDealerIds.length > 2 ? ` +${effectiveDealerIds.length - 2}` : '';
+        dealerSummary = `Händler: ${names.join(', ')}${extra}`;
+      }
       const parts = [
         'Erweitert',
         availLabel || null,
         Number.isFinite(yearNum) && yearNum >= 2000 ? `ab ${yearNum}` : null,
         sortLabel || null,
         `${pages} ${pages === 1 ? 'Seite' : 'Seiten'}`,
-        dealerParsed ? `Händler ${dealerParsed}` : null
+        dealerSummary
       ].filter(Boolean);
       sumEl.textContent = parts.join(' · ');
     };
@@ -29702,11 +30122,29 @@ const SHADOW_MODAL_STYLES = `
     dlg.querySelector('#tp-cfc-form')?.addEventListener('submit', e => {
       e.preventDefault();
     });
+    dlg.addEventListener('cancel', e => {
+      const dealerRes = dlg.querySelector('#tp-cfc-dealer-results');
+      const catRes = dlg.querySelector('#tp-cfc-cat-results');
+      const dealerOpen = dealerRes && !dealerRes.hidden;
+      const catOpen = catRes && !catRes.hidden;
+      if (dealerOpen || catOpen) {
+        e.preventDefault();
+        if (dealerOpen) dealerRes.hidden = true;
+        if (catOpen) catRes.hidden = true;
+      }
+    });
     dlg.addEventListener('close', () => {
       dlg.remove();
     });
     dlg.addEventListener('click', e => {
-      if (e.target === dlg) closeCustomFeedConfig();
+      if (e.target === dlg) {
+        closeCustomFeedConfig();
+        return;
+      }
+      if (!e.target?.closest?.('.tp-cfc-dealer-search-wrap')) {
+        const dealerRes = dlg.querySelector('#tp-cfc-dealer-results');
+        if (dealerRes && !dealerRes.hidden) dealerRes.hidden = true;
+      }
     });
 
     dlg.querySelector('#tp-cfc-selected-subcats')?.addEventListener('click', e => {
@@ -29768,6 +30206,163 @@ const SHADOW_MODAL_STYLES = `
       resultsEl.hidden = true;
     });
 
+    const dealerInput = dlg.querySelector('#tp-cfc-dealer');
+    const dealerResultsEl = dlg.querySelector('#tp-cfc-dealer-results');
+    const dealerChipsEl = dlg.querySelector('#tp-cfc-selected-dealers');
+    const dealerSyncBtn = dlg.querySelector('#tp-cfc-dealer-sync');
+    let dealerAutoSyncAttempted = false;
+    let dealerSyncLoading = false;
+
+    const refreshDealerCatalogState = (nextCatalog) => {
+      dealerCatalog = nextCatalog || getDealerCatalog();
+      dealerNameMap = getDealerNameMap(dealerCatalog);
+      renderSelectedDealerChips();
+      updateAdvancedSummary();
+    };
+
+    const renderSelectedDealerChips = () => {
+      if (!dealerChipsEl) return;
+      const ids = Array.from(selectedDealerIds);
+      if (ids.length === 0) {
+        dealerChipsEl.innerHTML = '';
+        return;
+      }
+      dealerChipsEl.innerHTML = ids.map(id => {
+        const label = dealerNameMap.get(id) || `#${id}`;
+        return `<span class="tp-cfc-subcat-chip" data-dealer-id="${escHtml(id)}" title="Händler-ID ${escHtml(id)}">${escHtml(label)} <button type="button" class="tp-cfc-subcat-rm tp-cfc-dealer-rm" data-rm-dealer-id="${escHtml(id)}" aria-label="Entfernen">×</button></span>`;
+      }).join('');
+    };
+
+    const renderDealerDropdown = ({ scrollIntoView = false } = {}) => {
+      if (!dealerResultsEl || !dealerInput) return;
+      const q = dealerInput.value.trim();
+      const parsedFromQuery = q ? parseDealerIds(q).filter(id => !selectedDealerIds.has(id)) : [];
+      const hits = filterDealers(dealerCatalog, q, 40);
+      const rows = [];
+
+      if (parsedFromQuery.length > 0) {
+        const display = parsedFromQuery.map(id => dealerNameMap.get(id) || id).join(', ');
+        rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-ids="${escHtml(parsedFromQuery.join('.'))}"><span>+ Händler-ID ${escHtml(display)} hinzufügen</span></button>`);
+      }
+
+      for (const d of hits) {
+        const selected = selectedDealerIds.has(d.id);
+        const favHtml = d.isFavorite ? '<span class="tp-cfc-dealer-fav" title="Favorit">★</span> ' : '';
+        const mark = selected ? '✓ ' : '';
+        const metaParts = [d.hits > 0 ? `${d.hits}` : null, `#${d.id}`].filter(Boolean).join(' · ');
+        rows.push(`<button type="button" class="tp-cfc-cat-result-item tp-cfc-dealer-item" data-pick-dealer-id="${escHtml(d.id)}"><span>${mark}${favHtml}${escHtml(d.name)}</span><span class="tp-cfc-dealer-meta">${escHtml(metaParts)}</span></button>`);
+      }
+
+      if (rows.length === 0) {
+        const emptyMsg = dealerSyncLoading
+          ? 'Lade Händlerliste…'
+          : (dealerCatalog.dealers.length === 0
+              ? 'Keine Händler im Cache — ↻ klicken oder ID/Link einfügen'
+              : 'Keine Händler gefunden');
+        dealerResultsEl.innerHTML = `<div class="tp-cfc-cat-empty">${emptyMsg}</div>`;
+      } else {
+        dealerResultsEl.innerHTML = rows.join('');
+      }
+      dealerResultsEl.hidden = false;
+      if (scrollIntoView) dealerResultsEl.scrollIntoView?.({ block: 'nearest' });
+    };
+
+    const toggleDealerId = (rawId) => {
+      const id = String(rawId || '').trim();
+      if (!id) return;
+      if (selectedDealerIds.has(id)) {
+        selectedDealerIds.delete(id);
+      } else if (selectedDealerIds.size < MAX_DEALER_IDS) {
+        selectedDealerIds.add(id);
+      } else {
+        showToast(`Maximal ${MAX_DEALER_IDS} Händler auswählbar`);
+        return;
+      }
+      renderSelectedDealerChips();
+      updateAdvancedSummary();
+    };
+
+    const triggerDealerSync = async ({ force = false, silent = false } = {}) => {
+      if (dealerSyncBtn) dealerSyncBtn.disabled = true;
+      dealerSyncLoading = true;
+      if (!silent && dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+      try {
+        const res = await syncDealerCatalogFromServer(undefined, { force });
+        if (!dlg.isConnected) return;
+        dealerSyncLoading = false;
+        refreshDealerCatalogState(res.catalog);
+        if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+        if (!silent && !res.skippedCooldown) {
+          const suffix = res.addedCount > 0 ? ` (+${res.addedCount} neu)` : '';
+          showToast(`✓ ${res.catalog.dealers.length} Händler geladen${suffix}`);
+        }
+      } catch (err) {
+        dealerSyncLoading = false;
+        if (!dlg.isConnected) return;
+        if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+        if (!silent) showToast(`Händler-Sync fehlgeschlagen (${err?.message || 'Fehler'})`);
+      } finally {
+        dealerSyncLoading = false;
+        if (dealerSyncBtn) dealerSyncBtn.disabled = false;
+      }
+    };
+
+    renderSelectedDealerChips();
+
+    dealerChipsEl?.addEventListener('click', e => {
+      const rmBtn = e.target?.closest?.('.tp-cfc-dealer-rm');
+      const rmId = rmBtn?.getAttribute('data-rm-dealer-id');
+      if (!rmId) return;
+      selectedDealerIds.delete(rmId);
+      renderSelectedDealerChips();
+      updateAdvancedSummary();
+      if (dealerResultsEl && !dealerResultsEl.hidden) renderDealerDropdown();
+    });
+
+    dealerInput?.addEventListener('focus', () => {
+      renderDealerDropdown({ scrollIntoView: true });
+      if (!dealerAutoSyncAttempted && isDealerCatalogStale(dealerCatalog)) {
+        dealerAutoSyncAttempted = true;
+        triggerDealerSync({ force: false, silent: true });
+      }
+    });
+    dealerInput?.addEventListener('click', () => {
+      if (dealerResultsEl?.hidden) renderDealerDropdown({ scrollIntoView: true });
+    });
+    dealerInput?.addEventListener('input', () => {
+      renderDealerDropdown({ scrollIntoView: true });
+    });
+    dealerInput?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        dealerResultsEl?.querySelector('.tp-cfc-cat-result-item')?.click();
+      }
+    });
+
+    dealerResultsEl?.addEventListener('click', e => {
+      const btn = e.target?.closest?.('.tp-cfc-cat-result-item');
+      if (!btn) return;
+      const bulkIds = btn.getAttribute('data-pick-dealer-ids');
+      const singleId = btn.getAttribute('data-pick-dealer-id');
+      if (bulkIds) {
+        for (const id of parseDealerIds(bulkIds)) {
+          if (!selectedDealerIds.has(id)) toggleDealerId(id);
+        }
+      } else if (singleId) {
+        toggleDealerId(singleId);
+      } else {
+        return;
+      }
+      if (dealerInput) dealerInput.value = '';
+      dealerResultsEl.innerHTML = '';
+      dealerResultsEl.hidden = true;
+      updateAdvancedSummary();
+    });
+
+    dealerSyncBtn?.addEventListener('click', () => {
+      triggerDealerSync({ force: true, silent: false });
+    });
+
     dlg.querySelectorAll('input[name="tp-cfc-catmode"]').forEach(radio => {
       radio.addEventListener('change', () => {
         const isCustom = radio.value === 'custom' && radio.checked;
@@ -29816,6 +30411,10 @@ const SHADOW_MODAL_STYLES = `
       const catMode = dlg.querySelector('input[name="tp-cfc-catmode"]:checked')?.value || 'sync';
       const includeCatIds = Array.from(selectedCatIds);
 
+      const mergedDealerIds = Array.from(
+        new Set([...selectedDealerIds, ...parseDealerIds(dlg.querySelector('#tp-cfc-dealer')?.value || '')])
+      ).slice(0, MAX_DEALER_IDS);
+
       const updated = normalizeFeedProfile({
         id: prof.id,
         name: dlg.querySelector('#tp-cfc-name')?.value,
@@ -29826,7 +30425,7 @@ const SHADOW_MODAL_STYLES = `
         maxPriceChf: parseFloat(dlg.querySelector('#tp-cfc-maxp')?.value) || 0,
         availability: dlg.querySelector('#tp-cfc-avail')?.value ?? '1',
         minYear: parseInt(dlg.querySelector('#tp-cfc-year')?.value, 10) || 0,
-        dealerId: dlg.querySelector('#tp-cfc-dealer')?.value || '',
+        dealerId: mergedDealerIds.join('.'),
         sourceSort: dlg.querySelector('#tp-cfc-sort')?.value || 'rd',
         pagesPerSource: parseInt(dlg.querySelector('#tp-cfc-pages')?.value, 10) || 2
       });
@@ -32467,7 +33066,7 @@ const SHADOW_MODAL_STYLES = `
   }
 
   // ─── APPLICATION & LIFECYCLE LOGIC ──────────────────────────────────────────
-const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.640';
+const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.18.641';
   const diagVersion = typeof GM_info !== 'undefined' ? (GM_info.script?.version || 'dev') : 'dev';
   const existingInstance = detectExistingSuiteInstance(suiteVersion);
   if (existingInstance) {
@@ -32937,6 +33536,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
     cancelCustomFeedFetch();
     logActivity('info', 'app', 'Route transition');
     clearDealerAutoTried();
+    harvestDealersFromDoc(document);
     checkPageProfileTransition();
     ensureNavbarFeedLink();
     if (isCustomFeedPage()) {
@@ -33042,6 +33642,7 @@ const suiteVersion = (typeof GM_info !== 'undefined' && GM_info?.script?.version
     }
   } catch {}
   initPageProfiles();
+  harvestDealersFromDoc(document);
   setupUI();
   watchForLateDuplicateInstance({ ownVersion: suiteVersion, diagVersion, expectedStyles: STYLES });
   if (isCustomFeedPage()) {

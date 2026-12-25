@@ -1,6 +1,6 @@
 /**
- * Toolbar calc controls (split from ui/toolbar.js): weight/min-points/horizon/
- * outlier slider pairs, calc popover assembly + reset, live sync.
+ * Toolbar calc controls (split from ui/toolbar.js): weight/min-points/horizon
+ * controls, calc popover assembly + reset, live sync.
  * Sections re-query the live bar by ID (bar can be removed + recreated).
  */
 

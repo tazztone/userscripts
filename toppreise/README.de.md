@@ -10,7 +10,7 @@ Umfassende Userscript-Suite für **Toppreise.ch**: Verifiziert echte historische
 
 | # | Signal / Funktion | Beschreibung |
 |---|---|---|
-| ① | **Heatmap-Umschalter** | Schaltet das proportionale Farbglühen der Karten in der Sticky-Leiste ein oder aus. |
+| ① | **Heatmap-Umschalter** | 3-stufiger Umschalter in der Sticky-Leiste: alle Angebote (inkl. Fallback-Tiefs & Ungeprüfte), nur verifizierte Deals (ohne Fallbacks) oder aus. |
 | ② | **Tiefstpreis-Sortierung** | Sortiert Angebote im Raster nach authentischem gewichtetem Deal-Score (`💎 Tiefstpreis-Sortierung`). |
 | ③ | **Single-Hue Deal-Heatmap** | Proportionales Leuchten nach Deal-Tiefe (tiefes Rubinrot bei Rekord-Tiefstpreisen, warmes Bernstein bei soliden Rabatten). |
 | ④ | **Fallback-Tief** | Verifizierter Tiefstpreis bei wenigen Datenpunkten (< minPoints): Zeigt den Abstand zum vorherigen Tiefstpreis. |
@@ -22,7 +22,7 @@ Umfassende Userscript-Suite für **Toppreise.ch**: Verifiziert echte historische
 | ⑩ | **1-Klick Web- & KI-Launcher (`🌐`)** | Erscheint bei Hover am Produkttitel; öffnet den Launcher für Google-Suche / Google-KI-Modus (`&udm=50`), OpenRouter `openrouter:web_search` (mit Einmal-Modellwahl) oder Legacy-Tavily. |
 
 > [!NOTE]
-> **Deal-Score-Berechnung (Karte 1, Callout ③):** −65% = 50/50-Mix aus −60% (vs. Vortief) und −70% (vs. 1-Jahres-Ø).
+> **Deal-Score-Berechnung (Karte 1, Callout ③):** −65% = 50/50-Mix aus −60% (vs. Vortief) und −70% (vs. 1-Jahres-Ø) *(Screenshot bei 50/50; Standard ist inzwischen 75/25)*.
 
 ---
 
@@ -48,7 +48,7 @@ Erfordert einen Userscript-Manager als Browser-Erweiterung:
 - [Violentmonkey](https://violentmonkey.github.io/) (empfohlen: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**HIER KLICKEN ZUR INSTALLATION (v2.18.640)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**HIER KLICKEN ZUR INSTALLATION (v2.18.641)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > Das Skript enthält `@updateURL`- und `@downloadURL`-Metadaten. Dein Userscript-Manager prüft GitHub automatisch im Hintergrund und hält die Installation aktuell.
@@ -59,22 +59,19 @@ Erfordert einen Userscript-Manager als Browser-Erweiterung:
 
 ### 🔍 Tiefstpreis-Prüfung & Gewichtete Differenz
 
-![Berechnungsparameter & Glitch-Erkennung](docs/shots/01b-calc-popover.webp)
+![Berechnungsparameter & Live-Vorschau](docs/shots/01b-calc-popover.webp)
 
 | # | Parameter / Element | Beschreibung |
 |---|---|---|
-| ① | **Gewichtung Median / Rekord** | Schieberegler zur Abstimmung zwischen Rekord-Durchbruch und Ersparnis gegenüber dem Median. |
-| ② | **Ø-Zeitraum (Median-Horizont)** | Einstellbares Zeitfenster (30 bis 730 Tage oder Lifetime), um veraltete Launch-Preise auszublenden. |
-| ③ | **Mindestpunkte** | Erforderliche Anzahl historischer Datenpunkte für die qualifizierte Deal-Bewertung. |
-| ④ | **Ausreisser filtern** | Aktiviert die automatische Erkennung und Verwerfung von Preissprüngen. |
-| ⑤ | **Glitch-Band** | Einstellbares Toleranzband (±1%–50%) um den Median. |
-| ⑥ | **Glitch-Fenster** | Maximale Dauer eines Preissprungs (24h–168h), der als Glitch verworfen wird. |
-| ⑦ | **Glitch-Vorschau (Live-Chart)** | Interaktive SVG-Vorschau mit dynamischem Zeitachsen-Raster und Stichtag, Ø-Preis, Allzeit-Rekord, Glitch-Band und erkannten Glitches (rote ✕-Marker). |
+| ① | **Gewichtung Median / Rekord** | Schieberegler zur Abstimmung zwischen Median-Rabatt und Rekord-Durchbruch (Presets: `0% Ø`, `50/50`, `75% Rek`, `100% Rek`). |
+| ② | **Ø-Zeitraum (Median-Horizont)** | Einstellbares Zeitfenster (30 bis 730 Tage oder `Alle`/Lifetime), um veraltete Launch-Preise auszublenden. |
+| ③ | **Mindestpunkte** | Einklappbare Schwelle (`1–100`) erforderlicher historischer Datenpunkte für die qualifizierte Deal-Bewertung. |
+| ④ | **Live-Vorschau (Chart)** | Interaktive SVG-Vorschau mit Zeitachsen-Raster & Stichtag, `Ø`, `Rekord`, `Aktuell` sowie Formel-Aufschlüsselung der Gewichteten Differenz. |
 
 * **Prüfung auf Abruf & Batch-Checker:** Klicke auf das Differenz-Badge (`🔍`) einer Karte oder nutze den schwebenden **Batch-Checker** (unten links), um alle sichtbaren Deals ab dem Schwellenwert (`≥X%`, direkt per Texteingabe anpassbar) nacheinander abzufragen (mit Live-Zähler und Abbruch-Option).
 * **Gewichtete Differenz (`⚖️`):** Verifizierte Tiefstpreise werden anhand einer frei wählbaren Mischung aus **Median-Rabatt (`Ø-Preis`)** und **Rekordmarge (`Rekord`)** bewertet. Diese Kennzahl steuert Badge-Prozentwert, Heatmap-Farbe und Feed-Reihenfolge.
 * **Rollierender Median-Zeithorizont (30–730 Tage + Lifetime):** Verhindert verzerrte Marktpreise bei älteren Produkten (z. B. 2 Jahre alte Grafikkarten mit hoher Launch-UVP). Ein Wechsel rechnet alle gecachten Mediane sofort lokal neu — ohne erneute Netzabfrage.
-* **Multi-Pass Preisfehler- & Ausreisser-Filter:** Erkennt und ignoriert automatisch kurzzeitige Fehllistings (z. B. ein CHF 15 Handy-Case, das versehentlich unter einem CHF 1'200 Smartphone gelistet war) mittels rollierendem ±15-Punkte-Lokalmedian (konfigurierbares Glitch-Band `±1%–50%`, Glitch-Fenster `24h–168h`), mit interaktiver Live-SVG-Vorschau im `⚖️`-Popover.
+* **Multi-Pass Preisfehler- & Ausreisser-Filter:** Stiller automatischer Filter ignoriert kurzzeitige Fehllistings (z. B. ein CHF 15 Handy-Case, das versehentlich unter einem CHF 1'200 Smartphone gelistet war) mittels rollierendem ±15-Punkte-Lokalmedian (festes `±50%`-Band, max. `48h` Glitch-Dauer).
 * **Entlarvung von Schein-Rabatten:** Produkte über ihrem historischen Tief erhalten ein auffälliges `Aufschlag (+XX%)`-Badge mit durchgestrichener ungeprüfter Differenz (`~~-YY%~~`) und Anzeige des echten Tiefstpreises unter dem Preis.
 * **Transparente Subline & Günstigster Händler (`🏬`):** Zeigt die Aufschlüsselung (`📉 CHF 2'399.00 (-X%) · Ø (1J) CHF 2'450.00 (-Y%)`) und den günstigsten Händlernamen mit Direktlink zum Angebot, optional mit automatischem Nachladen im Hintergrund (`max. 3 parallel`).
 * **Versandkosten-Basis (`inkl. Versand`):** Preishistorien ohne (`_p`) und mit Versand (`_s`) werden getrennt gecacht und ausgewertet, sodass Preisbasen niemals vermischt werden.
@@ -189,7 +186,7 @@ Das Skript passt seine Oberfläche automatisch an den jeweiligen Seitentyp an:
 | ② | **Ungeprüft-Pill** | Gestreiftes Hinweissignal für noch nicht geprüfte Varianten (Klick startet Prüfung). |
 
 * **Tiefstpreis-Feeds (`/neue-toppreise`):** Zeigt die vollständige Toolbar mit konsolidiertem Filter-Button (`🧹 Filter (N)`), Heatmap, `💎 Tiefstpreis-Sortierung`, Batch-Scanner und Berechnungsparametern (`⚖️`).
-* **Eigener Tiefstpreis-Feed (`Mein Feed` unter `/produktsuche#tp-feed`):** Persönlicher chronologischer Deal-Feed auf Basis von Toppreise's serverseitigen `Preiseinschätzung`-Filtern (`sehr niedrig` + `bisher tiefster` + `Tiefstpreis 12 Mt.`) und Multi-Kategorie-Abruf (`cpsids=`, Standard: Sync der ignorierten Kategorien von `/neue-toppreise`, alternativ eigene Auswahl inkl. Unterkategorie-Schnellsuche und optionalem Händler-ID-Filter `d~`). Aktualisiert einheitlich über den Floating-CTA (`🔄`-Button oder Klick auf `0 verifizieren`, ohne automatische Preis-Verifizierung), bündelt den aktiven Profilnamen direkt im Konfigurationsbutton, isoliert Preisalarm-Dialoge sauber ohne `#tp-feed` zu verlassen und bietet am Fuss aufgeklappter Kategorien gezieltes Nachladen (`Weitere Deals in „…“ laden`) inkl. kontextuellem `Rückgängig` und interaktivem Undo-Toast. Bei grossen Feeds (>60 Deals) werden jeweils 60 Karten gerendert und manuell per `+N einblenden` / `Alle` erweitert. Zeigt sichtbare Header-Zähler inkl. `(N gefiltert)`, `🕒 Entdeckt`-Sortierung in der Filterleiste (wechselseitig zu `💎 Tiefstpreis-Sortierung`), `💎 Top-Treffer`-Kennzeichnung auf ungeprüften Doppeltreffern sowie eine aktive Exit-Kennzeichnung (`Mein Feed`).
+* **Eigener Tiefstpreis-Feed (`Mein Feed` unter `/produktsuche#tp-feed`):** Persönlicher chronologischer Deal-Feed auf Basis von Toppreises serverseitiger `Preiseinschätzung` (Standard: `sehr niedrig`; `bisher tiefster` & `Tiefstpreis 12 Mt.` wählbar) und Multi-Kategorie-Abruf (`cpsids=`, Standard: Sync der ignorierten Kategorien von `/neue-toppreise`, optional Unterkategorie-Suche & Händlerfilter `d~`). Aktualisiert über den Floating-CTA (`🔄` oder `0 verifizieren`, ohne automatische Preis-Verifizierung), isoliert Preisalarm-Dialoge innerhalb von `#tp-feed` und bietet am Fuss aufgeklappter Kategorien gezieltes Nachladen (`Weitere Deals in „…“ laden`) samt `Rückgängig`-Undo-Toast. Bei >60 Deals werden jeweils 60 Karten gerendert (`+N einblenden` / `Alle`). Zeigt Sichtungen (`● Neu`, `📉 Weiter gefallen`, `✓ Geprüft vor X`), sichtbare Header-Zähler inkl. `(N gefiltert)`, `🕒 Entdeckt`-Sortierung (wechselseitig zu `💎 Tiefstpreis-Sortierung`) und `💎 Top-Treffer`-Kennzeichnung.
 * **Katalog- & Suchergebnisse (`/produktsuche/...`):** Kompakte Leiste mit vollständigem Schutz für Produktvarianten-Serien (`.Plugin_ProductCollItem`). Gruppierte Produktfamilien (z. B. AirPods mit oder ohne Ladecase) bleiben stets als geschlossene Einheit erhalten; das Bootstrap-Layout wird nie zerrissen. Platzsparende 1-Zeilen-Pills (`.tp-deal-pill`) sitzen sauber neben den Produkttiteln. Vollständige Unterstützung aller Katalogansichten:
   * **Expertenansicht:** Preisalarm-Glocke sitzt inline vor der Deal-Pill innerhalb der Kartenbegrenzung.
   * **Listenansicht:** Versandkostentext bricht sauber um ohne horizontalen Überlauf; Direktsprung zum günstigsten Händler (`🏬`) ist sowohl am Preis als auch in der Aktionsleiste neben der Alarm-Glocke platziert.
@@ -199,7 +196,7 @@ Das Skript passt seine Oberfläche automatisch an den jeweiligen Seitentyp an:
 
 ## ⚙️ Einstellungen & Konfiguration
 
-Klick auf das **Zahnrad-Symbol (`⚙️`)** unten rechts öffnet das Einstellungsmenü (`#tp-root`). Dank gekapseltem Shadow DOM und nativem HTML5 `<dialog>` (`showModal()`) im Top Layer des Browsers ist es immun gegen CSS- und z-Index-Konflikte der Hauptseite. Gegliedert in Basis- und Erweiterte Einstellungen:
+Klick auf das **Zahnrad-Symbol (`⚙️`)** unten rechts öffnet das Einstellungsmenü (`#tp-root`). Dank gekapseltem Shadow DOM und nativem HTML5 `<dialog>` (`showModal()`) im Top Layer des Browsers ist es immun gegen CSS- und z-Index-Konflikte der Hauptseite. `⚙️` gedrückt halten (600ms) oder `Shift+Klick` öffnet das **Dev-Diagnose-Log** (`#tp-diag-dialog`) mit Live-Status, redigierten Sitzungslogs (`Sitzung`) und persistentem Warn-/Fehlerverlauf (`Langzeit (N)`, max. 300 Einträge). Gegliedert in Basis- und Erweiterte Einstellungen:
 
 ### Basis-Einstellungen (Bereiche 1–5: Ansicht, Deals & Sortieren, Filtern, Web-Suche, Preisalarm)
 
@@ -248,7 +245,7 @@ Klick auf das **Zahnrad-Symbol (`⚙️`)** unten rechts öffnet das Einstellung
 
 ## 🛠️ Architektur & Entwicklung
 
-Der Quellcode ist modular in 85 ESM-Dateien unter `src/` gegliedert und wird durch `tools/build.js` in exakter Ladereihenfolge gebündelt:
+Der Quellcode ist modular in 87 ESM-Dateien unter `src/` gegliedert und wird durch `tools/build.js` in exakter Ladereihenfolge gebündelt. Weiterführende Komponenten in diesem Verzeichnis: [Headless Deal-Scanner-Worker (`worker/`)](worker/README.md) und [Dokumentationsseite (`site/`)](site/README.md).
 
 ```text
 src/
@@ -288,6 +285,15 @@ node --test toppreise/tests/unit/*.test.js
 
 # Gezielte Logik-Tests via pytest
 venv/bin/pytest toppreise/tests/test_price_logic.py
+
+# Offline-Selektor- & Drift-Tests gegen Live-Snapshots
+venv/bin/pytest toppreise/tests/test_site_drift.py
+
+# Live-Selektoren auf DOM-Drift prüfen (Dry-Run)
+npm run fixtures:check
+
+# Live-Snapshots aktualisieren und mock_toppreise.html neu erzeugen
+npm run fixtures:update
 
 # Playwright Browser-Regressionstests (~40s)
 venv/bin/pytest toppreise/tests/test_catalog_layout.py

@@ -410,6 +410,32 @@ export const STYLES_CUSTOM_FEED = `
     color: var(--tp-mut, #64748b) !important;
     font-size: 11.5px !important;
   }
+  .tp-cfc-dealer-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .tp-cfc-dealer-row .tp-cfc-input {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  .tp-cfc-dealer-results {
+    max-height: 190px !important;
+  }
+  .tp-cfc-dealer-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+  }
+  .tp-cfc-dealer-fav {
+    color: var(--tp-warn-txt, #d97706) !important;
+  }
+  .tp-cfc-dealer-meta {
+    color: var(--tp-mut, #64748b) !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
   .tp-cfc-subcat-chip {
     display: inline-flex !important;
     align-items: center !important;

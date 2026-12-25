@@ -12,6 +12,9 @@ Requires Violentmonkey (or a compatible userscript manager):
 
 ### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.0.12)**](https://raw.githubusercontent.com/tazztone/userscripts/main/huggingface/huggingface-heart.user.js)
 
+> [!NOTE]
+> Embedded `@updateURL` and `@downloadURL` headers keep your installation updated automatically via your userscript manager.
+
 ---
 
 ## ⚡ Features
@@ -33,16 +36,6 @@ Requires Violentmonkey (or a compatible userscript manager):
    - **One-Click Reset (`↺`)**: Instantly resets all filters back to default.
    - **Smart Sidebar Docking**: Docks into Hugging Face's left sidebar on `/models` and functions everywhere with full settings access.
 9. **⚡ INP & Yield Protection**: Asynchronous chunked DOM processing with `requestAnimationFrame`, `scheduler.yield()`, date caching via `dataset`, and Run-ID cancellation guards for zero UI jank during infinite scrolling.
-
----
-
-## 🚀 Instant Auto-Installer Tool & Auto-Updates
-
-### 1. Direct Install Link
-Install directly via your userscript manager using the raw GitHub link above.
-
-### 2. Automatic Background Updates (`@updateURL`)
-The script includes embedded `@updateURL` and `@downloadURL` metadata headers. Violentmonkey, Tampermonkey, and ScriptCat will check GitHub automatically in the background and keep your installed userscript updated without requiring manual reinstalls.
 
 ---
 
@@ -72,6 +65,7 @@ You can customize negative keywords, date filtering, and highlighter options dir
 ## 🧪 Development Checks
 
 ```bash
-node --check huggingface-heart.user.js
-pytest tests/test_userscript.py
+node --check huggingface/huggingface-heart.user.js
+node --test huggingface/tests/test_logic.js
+venv/bin/pytest huggingface/tests/test_userscript.py
 ```

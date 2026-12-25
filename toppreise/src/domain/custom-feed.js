@@ -73,17 +73,29 @@ export const DEFAULT_FEED_PROFILE = Object.freeze({
   pagesPerSource: 2
 });
 
-export function parseDealerId(raw) {
+export const MAX_DEALER_IDS = 10;
+
+export function parseDealerIds(raw) {
   const s = String(raw ?? '').trim();
-  if (!s) return '';
+  if (!s) return [];
+  let body = '';
   const sfhMatch = s.match(/(?:^|[?&+=%]|2b)d~([0-9]+(?:\.[0-9]+)*)/i);
-  if (sfhMatch) return sfhMatch[1].slice(0, 40);
-  const shopMatch = s.match(/-d(\d+)(?:[/?#]|$)/i);
-  if (shopMatch) return shopMatch[1].slice(0, 40);
-  if (/^\d+(?:[.,;\s]+\d+)*$/.test(s)) {
-    return s.replace(/[.,;\s]+/g, '.').slice(0, 40);
+  if (sfhMatch) {
+    body = sfhMatch[1];
+  } else {
+    const shopMatch = s.match(/\/shops\/[^/?#]+-([ds])(\d+)(?:[/?#]|$)/i);
+    if (shopMatch) {
+      body = shopMatch[2];
+    } else if (/^\d+(?:[.,;\s]+\d+)*$/.test(s)) {
+      body = s.replace(/[.,;\s]+/g, '.');
+    }
   }
-  return '';
+  if (!body) return [];
+  return Array.from(new Set(body.split('.').filter(Boolean))).slice(0, MAX_DEALER_IDS);
+}
+
+export function parseDealerId(raw) {
+  return parseDealerIds(raw).join('.');
 }
 
 export function normalizeCatId(raw) {

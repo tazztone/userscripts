@@ -47,7 +47,7 @@ Geprüfter Preis, der kein Tiefstpreis ist (Aufschlag gegenüber dem historische
 _Avoid_: Non-Deal
 
 **Berechnungsparameter**:
-Gewichtung, Ø-Zeitraum, Mindest-Datenpunkte, Ausreisser-Filter, Glitch-Band und Glitch-Fenster als Eingaben der Gewichteten Differenz; keine Sortierung, kein Filter.
+Gewichtung, Ø-Zeitraum und Mindest-Datenpunkte als Eingaben der Gewichteten Differenz (ergänzt durch einen stillen automatischen `50%`/`48h`-Ausreisser-Schutz ohne Regler); keine Sortierung, kein Filter.
 _Avoid_: Sortier-Slider (für ⚖️/Ø), Filter-Slider
 
 **Gewichtete Differenz**:
@@ -117,7 +117,7 @@ Lokale Chronologie (`tp_suite_idb_v1` / `sightings`) pro Produkt: markiert neu e
 Produkt im eigenen Feed, das gleichzeitig sowohl unter `sehr niedrig` (`pr~2`) als auch unter `bisher tiefster` (`pr~4`) erscheint (`💎 Top-Treffer`).
 
 **Kategorie-Gruppierung**:
-Orthogonaler Toolbar-Schalter (`📂 Kategorien`) auf `Mein Feed`, `/neue-toppreise` und mehrkategorischen `/produktsuche`-Seiten: gruppiert Angebote unter einklappbaren Hauptkategorie-Headern (sortiert nach bestem Deal je Gruppe) unter Beibehaltung der aktiven Sortierung (`💎` / `🕒`) innerhalb jeder Gruppe, zeigt die Unterkategorie als kompakte Pill auf der Karte und bietet am Ende aufgeklappter Gruppen in `Mein Feed` das gezielte Nachladen (`Weitere Deals in „…“ laden`) samt kontextuellem `Rückgängig`.
+Orthogonaler Toolbar-Schalter (`📂 Kategorien`) auf `Mein Feed` und mehrkategorischen `/produktsuche`-Seiten (auf dem regulären `/neue-toppreise` ausgeblendet): gruppiert Angebote unter einklappbaren Hauptkategorie-Headern (sortiert nach bestem Deal je Gruppe) unter Beibehaltung der aktiven Sortierung (`💎` / `🕒`) innerhalb jeder Gruppe, zeigt die Unterkategorie als kompakte Pill auf der Karte und bietet am Ende aufgeklappter Gruppen in `Mein Feed` das gezielte Nachladen (`Weitere Deals in „…“ laden`) samt kontextuellem `Rückgängig`.
 
 
 

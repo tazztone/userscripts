@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {
   PRICE_RATING_ORDER,
   STATIC_ROOT_CATEGORIES,
+  MAX_DEALER_IDS,
   parseDealerId,
+  parseDealerIds,
   normalizeFeedProfile,
   resolveFeedCategories,
   resolveSingleCategoryScope,
@@ -198,11 +200,22 @@ test('PRICE_RATING_ORDER puts strongest signals first and parseDealerId extracts
   assert.deepEqual(PRICE_RATING_ORDER, ['4', '2', '3', '1']);
   assert.equal(parseDealerId('2066'), '2066');
   assert.equal(parseDealerId('2066, 2100'), '2066.2100');
+  assert.equal(parseDealerId('2066, 2066, 2100'), '2066.2100');
   assert.equal(parseDealerId('https://www.toppreise.ch/produktsuche?cpsids=c200&sfh=pr~2%2bd~2066'), '2066');
   assert.equal(parseDealerId('https://www.toppreise.ch/produktsuche?sfh=d~2066.2100'), '2066.2100');
   assert.equal(parseDealerId('https://www.toppreise.ch/shops/Digitec-d2066'), '2066');
+  assert.equal(parseDealerId('https://www.toppreise.ch/shops/BRACK-CH-AG-s4?oid=123'), '4');
+  assert.equal(parseDealerId('https://www.toppreise.ch/shops/Amazon-de-s150'), '150');
+  assert.equal(parseDealerId('https://www.toppreise.ch/preisvergleich/Kameras/Sony-A7-s123'), '');
   assert.equal(parseDealerId('https://www.toppreise.ch/produktsuche?cpsids=c200'), '');
   assert.equal(normalizeFeedProfile({ dealerId: 'https://www.toppreise.ch/produktsuche?cpsids=c200&sfh=pr~2%2bd~2066' }).dealerId, '2066');
+
+  // Whole-ID capping prevents mid-ID truncation (e.g. 2066 -> 206)
+  const manyIds = ['1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008', '1009', '1010', '2066', '2067'];
+  const parsedMany = parseDealerIds(manyIds.join(', '));
+  assert.equal(parsedMany.length, MAX_DEALER_IDS);
+  assert.deepEqual(parsedMany, manyIds.slice(0, MAX_DEALER_IDS));
+  assert.equal(parseDealerId(manyIds.join('.')).endsWith('1010'), true);
 });
 
 test('resolveFeedCategories: custom mode passes explicit whitelist', () => {

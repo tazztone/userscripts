@@ -22,7 +22,7 @@ An all-in-one userscript suite for **Toppreise.ch** that verifies authentic all-
 | ⑩ | **1-Click Web & AI Launcher (`🌐`)** | Appears on hover next to product title; opens the unified launcher popover for Google Search / Google AI Mode (`&udm=50`), OpenRouter `openrouter:web_search` with per-launch model picker, or legacy Tavily verdict (`{preis}` token for current price). |
 
 > [!NOTE]
-> **Deal score formula (Card 1, Callout ③):** −65% = 50/50 blend of −60% (vs. previous low) and −70% (vs. 1-year median).
+> **Deal score formula (Card 1, Callout ③):** −65% = 50/50 blend of −60% (vs. previous low) and −70% (vs. 1-year median) *(screenshot at 50/50; default is now 75/25)*.
 
 ---
 
@@ -48,7 +48,7 @@ Requires a userscript manager browser extension:
 - [Violentmonkey](https://violentmonkey.github.io/) (recommended: [Firefox](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/) · [Chrome / Brave](https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag))
 - [Tampermonkey](https://www.tampermonkey.net/)
 
-### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.640)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
+### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v2.18.641)**](https://raw.githubusercontent.com/tazztone/userscripts/main/toppreise/toppreise.user.js)
 
 > [!NOTE]
 > The userscript includes embedded `@updateURL` and `@downloadURL` metadata headers. Your userscript manager will automatically check GitHub in the background and keep your installation up to date.
@@ -59,22 +59,19 @@ Requires a userscript manager browser extension:
 
 ### 🔍 Real Deal Verification & Weighted Deal Score (*Gewichtete Differenz*)
 
-![Calculation Parameters & Glitch Rejection Live Preview](docs/shots/01b-calc-popover.webp)
+![Calculation Parameters & Live Preview](docs/shots/01b-calc-popover.webp)
 
 | # | Parameter / Component | Description |
 |---|---|---|
-| ① | **Deal Weighting Slider** | Balances scoring between breakthrough record margin and rolling median savings. |
-| ② | **Average Time Horizon (*Ø-Zeitraum*)** | Configures rolling median window (30 to 730 days or Lifetime) to prevent obsolete launch MSRP bias. |
-| ③ | **Minimum Data Points** | Threshold of historical observations required before qualifying for weighted deal scoring. |
-| ④ | **Glitch Filter Switch** | Enables automated price-spike rejection using moving median windows. |
-| ⑤ | **Glitch Deviation Band** | Configures tolerance threshold (±1%–50%) around the median before a point is treated as an outlier. |
-| ⑥ | **Glitch Window Duration** | Sets maximum anomaly duration (24h–168h) for transient indexing glitches. |
-| ⑦ | **Live Glitch Preview Chart** | Real-time SVG preview with dynamic X-axis time grid & live cutoff boundary, showing Ø-price, record floor, glitch band, and detected glitches (red ✕ markers). |
+| ① | **Deal Weighting Slider** | Balances scoring between rolling median savings and breakthrough record margin (`0% Ø`, `50/50`, `75% Rek`, `100% Rek` presets). |
+| ② | **Average Time Horizon (*Ø-Zeitraum*)** | Configures rolling median window (30 to 730 days or `Alle`/Lifetime) to prevent obsolete launch MSRP bias. |
+| ③ | **Minimum Data Points** | Collapsible threshold (`1–100`) of historical observations required before qualifying for weighted deal scoring. |
+| ④ | **Live Preview Chart** | Real-time SVG preview with dynamic X-axis time grid & cutoff boundary, `Ø`, `Rekord`, `Aktuell`, and formula breakdown card. |
 
 * **On-Demand & Batch Verification:** Click any product's Differenz badge (`🔍`) or use the floating **Batch-Check CTA** (bottom-left) to fetch full historical price series for all visible deals meeting your discount threshold (`≥X%`, configurable via direct text input), with a live progress counter and cancel button.
 * **Weighted Deal Score (`⚖️`):** Verified all-time lows are scored using a customizable blend between **discount vs. rolling median (`Ø-Preis`)** and **breakthrough margin vs. the previous all-time low (`Rekord`)**. This produces a single metric that drives the badge percentage, card heat color, and feed ranking.
 * **Rolling Median Time Horizon (30–730 Days + Lifetime):** Prevents distorted baseline prices on aging tech (e.g. 2-year-old GPUs or TVs with obsolete launch MSRPs). Adjusting the horizon immediately recomputes all cached mediane locally without network requests.
-* **Glitch & Outlier Rejection:** Multi-pass filter automatically sanitizes short-lived mislistings (e.g. a CHF 15 smartphone case mistakenly indexed under a CHF 1'200 flagship) using a rolling ±15-point local median window (configurable band `±1%–50%`, max glitch duration `24h–168h`), with an interactive live SVG preview inside the toolbar's `⚖️` popover.
+* **Glitch & Outlier Rejection:** Silent multi-pass filter automatically sanitizes short-lived mislistings (e.g. a CHF 15 smartphone case mistakenly indexed under a CHF 1'200 flagship) using a rolling ±15-point local median window (fixed `±50%` band, `48h` max glitch duration).
 * **Deceptive Discount Detection:** Products priced above their historical low are flagged with an `Aufschlag (+XX%)` badge and a strikethrough of the unverified site discount (`~~-YY%~~`), showing the true historical low below the price.
 * **Detailed Deal Subline & Cheapest Dealer (`🏬`):** Cards display the exact price breakdown (`📉 CHF 2'399.00 (-X%) · Ø (1J) CHF 2'450.00 (-Y%)`) along with the cheapest dealer name and direct offer link, with optional background auto-fetching (`max. 3 parallel`).
 * **Shipping-Basis Aware (`inkl. Versand`):** Separately caches and evaluates product-only (`_p`) and shipping-inclusive (`_s`) price histories so comparisons never mix price bases.
@@ -159,7 +156,8 @@ Requires a userscript manager browser extension:
 | **Sticky Filter Bar** | Top of product listings | Filter by negative keywords, minimum offers, and per-cause modes; toggle Heatmap and Tiefstpreis-Sortierung; open the `⚖️` calculation popover. |
 | **Category Sidebar (`▸`/`▾`)** | Left sidebar on deal feeds | Expand/collapse subcategories, search across 2,500+ categories, or navigate to sub-feeds. |
 | **Custom Deal Feed (`Mein Feed`)** | Top navbar button | Opens/exits the `/produktsuche#tp-feed` custom deal feed workspace (highlighted active state while mounted). |
-| **Floating Verify CTA (`💰 N verifizieren`)** | Bottom-left floating pill | One-click batch verification (with `≥X%` threshold on `/neue-toppreise` & `🔄` in-place feed refresh on both `/neue-toppreise` and `Mein Feed`) + `⚡ N ▴` **Batch Actions** popover (Markdown/TSV/CSV export, AI comparison & search, sequential price alarms, dealer fetch + `Auto` toggle, tabs, Discord batch share, native compare). |
+| **Floating Verify CTA (`💰 N verifizieren`)** | Bottom-left floating pill | One-click batch verification (with `≥X%` threshold on `/neue-toppreise` & `🔄` in-place feed refresh on both `/neue-toppreise` and `Mein Feed`). |
+| **Batch Actions (`⚡ N ▴`)** | Floating CTA bottom-left | Scope selector (`Ohne Gedimmte` / `Alle` / `Deals`), Markdown/TSV/CSV export, AI comparison & search, sequential price alarms, dealer fetch (+ `Auto`), tabs, Discord batch share, and native compare. |
 | **Differenz Badge (`🔍` / `⚖️`)** | Top-right of product card | Click to verify or refresh a single product's price history and all-time low status. |
 | **Cheapest Dealer (`🏬`)** | Next to price on verified card | Click to jump directly to the merchant offer in a new tab; hover to load dealer on feed cards. |
 | **Mini Sparkline** | Bottom of verified card | Click to open the large interactive price history chart modal. |
@@ -188,7 +186,7 @@ The userscript dynamically tailors its UI to the current page type:
 | ② | **Unverified Scan Pill** | Striped-gray badge indicating unverified catalog item; click to fetch price history. |
 
 * **Deal Feeds (`/neue-toppreise`):** Displays the full suite: consolidated filter button (`🧹 Filter (N)`), continuous heatmap toggle, `💎 Tiefstpreis-Sortierung`, floating batch scanner, and calculation popover (`⚖️`).
-* **Custom Deal Feed (`Mein Feed` at `/produktsuche#tp-feed`):** Dedicated personal chronological deal feed powered by Toppreise's server-side `Preiseinschätzung` (`sehr niedrig` + `bisher tiefster` + `Tiefstpreis 12 Mt.`) and multi-category `cpsids=` filtering (defaults to syncing ignored categories from `/neue-toppreise`, with custom whitelist + subcategory quick-search and optional dealer-ID `d~` filter). Refreshes cleanly via the Floating CTA (`🔄` icon or clicking the dimmed `0 verifizieren` pill) without auto-verifying price histories, consolidates the active profile label into the config trigger, isolates card price-alarm dialogs cleanly without leaving `#tp-feed`, and supports expanded category group footers (`Weitere Deals in „…“ laden`) with contextual `Rückgängig` and interactive undo toasts. For large feeds (>60 deals), evaluates, filters, sorts, and verifies the full pool in memory while mounting 60 DOM cards at a time (manually expandable via `+N einblenden` / `Alle`), promoting newly verified top deals automatically. Tracks sightings (`● Neu`, `📉 Weiter gefallen`, `✓ Geprüft vor X`) with visible-only header counts + `(N gefiltert)`, `🕒 Entdeckt` chronological sort in the filter bar (mutually exclusive with `💎 Tiefstpreis-Sortierung`), unverified double-hit tagging (`💎 Top-Treffer`), and an active navbar exit state (`Mein Feed`).
+* **Custom Deal Feed (`Mein Feed` at `/produktsuche#tp-feed`):** Personal chronological deal feed powered by Toppreise's server-side `Preiseinschätzung` (defaults to `sehr niedrig`; `bisher tiefster` and `Tiefstpreis 12 Mt.` selectable) and multi-category `cpsids=` filtering (defaults to syncing ignored categories from `/neue-toppreise`, plus optional subcategory search and dealer `d~` filter). Refreshes via the Floating CTA (`🔄` or `0 verifizieren`) without auto-verifying price histories, isolates price-alarm dialogs inside `#tp-feed`, and supports expanded category-group footers (`Weitere Deals in „…“ laden`) with `Rückgängig` undo toast. Feeds >60 deals evaluate the full pool in memory while mounting 60 cards at a time (`+N einblenden` / `Alle`). Tracks sightings (`● Neu`, `📉 Weiter gefallen`, `✓ Geprüft vor X`), visible-only header counts + `(N gefiltert)`, `🕒 Entdeckt` sort (exclusive with `💎 Tiefstpreis-Sortierung`), and `💎 Top-Treffer` double-hit tagging.
 * **Catalog & Search Listings (`/produktsuche/...`):** Streamlined toolbar with complete protection for grouped product families (`.Plugin_ProductCollItem`). Grouped variants (such as AirPods with or without wireless charging case) remain locked in their native collection containers, preserving Bootstrap grid integrity without splitting cards. Inline deal pills (`.tp-deal-pill`) sit neatly next to product titles. Full support for all catalog view layouts:
   * **Expert view:** Price alarm bell placed inline before the deal pill within card bounds.
   * **List view:** Shipping text wraps cleanly within card horizontal bounds; dealer check shortcut (`🏬`) is placed both at the price container and inside the action row next to the alarm bell.
@@ -247,7 +245,7 @@ Click the floating **gear icon (`⚙️`)** in the bottom-right corner to open t
 
 ## 🛠️ Architecture & Development
 
-The source code is modularized into 85 ESM modules under `src/`, bundled in strict load-bearing order by `tools/build.js`:
+The source code is modularized into 87 ESM modules under `src/`, bundled in strict load-bearing order by `tools/build.js`. Related tooling in this directory: [Headless Deal Scanner Worker (`worker/`)](worker/README.md) and [Documentation Site (`site/`)](site/README.md).
 
 ```text
 src/

@@ -2,60 +2,51 @@
 
 ## Project Overview
 
-Violentmonkey/Tampermonkey userscripts, one directory per script. `toppreise/` is flagship (Toppreise.ch deals); `huggingface/`, `perplexity/` are single-file scripts; `fastlog-watcher/` is research-only. User docs: `toppreise/README.md`.
+Violentmonkey/Tampermonkey userscripts, one directory per script. `toppreise/` is flagship (Toppreise.ch deals, plus `toppreise/worker/` headless Discord scanner and `toppreise/site/` docs site); `huggingface/` and `perplexity/` are single-file scripts; `fastlog-watcher/` is research-only. User docs: `toppreise/README.md` (`README.de.md`).
 
 ## Architecture & Data Flow
 
-Card-centric pipeline in `toppreise/src/app.js` (`processListings()`): extract → price/score → verify history → decorate. Only modular script: `toppreise/src/` → `tools/build.js` → committed bundle `toppreise/toppreise.user.js` (edits in `src/`, never the bundle). Settings in `state/config.js`, session in `state/store.js`, chrome on `#tp-root` Shadow host.
+Card-centric pipeline in `toppreise/src/app.js` (`processListings()`): extract → price/score → verify history → decorate. Only modular script: `toppreise/src/` → `tools/build.js` → committed bundle `toppreise/toppreise.user.js` (edit `src/`, never the bundle). Settings in `state/config.js`, session in `state/store.js`, chrome on `#tp-root` Shadow host. `toppreise/worker/` reuses `src/domain`, `src/page`, and `src/features` directly via Node (`>=22`) + `linkedom`.
 
 ## Key Directories
 
 ```text
-toppreise/src/{app.js,state,page,domain,scanner,ui}/  # source; header in app.js
-toppreise/tests/{unit/,test_*.py,mock_toppreise.html} # node unit + Playwright suite
-docs/agent-guide.md                        # repo-wide agent workflows (gates, testing, patterns)
-toppreise/docs/{adr/,filter-ansicht-plan.md}, GLOSSARY.md  # decisions, vocabulary
-scratch/                                              # exploration (gitignored)
+toppreise/src/{app.js,state,page,domain,scanner,ui,features}/  # source; header in app.js
+toppreise/tests/{unit/,test_*.py,mock_toppreise.html}          # Node unit + Playwright suite
+toppreise/worker/                                              # standalone deal scanner CLI + Web UI
+toppreise/site/                                                # GitHub Pages landing + demo
+docs/agent-guide.md                                            # gates, testing, patterns, graph
+toppreise/docs/adr/README.md, toppreise/GLOSSARY.md            # decisions, binding UI vocabulary
+.agents/skills/userscript-development/SKILL.md                 # live browser & MCP runbook
+scratch/                                                       # exploration (gitignored)
 ```
 
 ## Development Commands
 
-Build-then-test; detail: `docs/agent-guide.md` (§Gates, §Testing, §Live Browser Loop).
+Build-then-test; full matrix: `docs/agent-guide.md` (§Gates, §Testing).
 
 ```bash
-npm run dev:chrome:tp                  # 1-line: sync daemon + Chrome on target site
-npm run dev:firefox:tp                 # 1-line: sync daemon + Firefox on target site
-npm run dev:firefox:tp:install         # 1-line: one-time Dev Loader stub install in Firefox
-npm run dev:chrome:tp:install          # 1-line: one-time Dev Loader stub install in Chrome
-npm run dev:firefox:clean              # clean isolated Dev Profile
-npm run dev                            # sync daemon only at http://127.0.0.1:8765
+npm run dev:firefox:tp                 # sync daemon + Firefox on target site (:chrome also available)
+npm run check                          # bundle drift gate + dev-server self-test
+npm run test:smoke                     # all Node unit tests + core lifecycle Playwright test
+npm run worker:test                    # toppreise/worker unit tests
 node toppreise/tools/build.js --check  # drift gate, run pre/post src/ edit
 venv/bin/pytest toppreise/tests/test_ui_modal.py
 ```
 
-`package.json` scripts mirror the node commands. Stage only intended files.
+Stage only intended files.
 
 ## Live Browser & MCP Loop
 
-Active browser sessions connect to the agent via DevTools MCP (`userscript-bridge_firefox-devtools` / `userscript-bridge_chrome-devtools`). Always use the `userscript-bridge_` prefix from the workspace plugin; do not invoke unadorned `firefox-devtools` as it lacks `--connect-existing` and spawns a redundant browser window.
-- **Observe live**: Use `evaluate_script` to read `#tp-root` `data-tp-diag` (version, cards, counts, `lastError`) and computed element styles.
-- **Inspect visuals**: Use `take_snapshot` and `screenshot_page` / `screenshot_by_uid` directly. Never ask the user for screenshots or manual DOM checks when MCP is available.
-- **Hands-free reload**: Dev server SSE auto-reloads connected tabs on `src/` file saves in <50ms.
-- **Setup & Runtime**: `npm run dev:firefox:tp` resolves Native → Flatpak (`org.mozilla.firefox`) → Snap with `--die-with-parent` and a persistent **Dev Profile**. First-boot routes through `/setup/<script>` with pre-provisioned Violentmonkey. Running instances attach tabs via BiDi without restart. Override BiDi port with `FIREFOX_BIDI_PORT` to prevent Chrome CDP collision. Details: `docs/agent-guide.md` (§Live Browser Loop).
+Use the `userscript-bridge_` prefixed MCP tools (`userscript-bridge_firefox-devtools` / `userscript-bridge_chrome-devtools`) — never unadorned `firefox-devtools` (lacks `--connect-existing` and spawns a redundant window). Read `#tp-root` `data-tp-diag` via `evaluate_script` and verify visuals with `take_snapshot` / `screenshot_page` directly instead of asking the user. Full setup, runtime detection, BiDi ports, and reload loop: `.agents/skills/userscript-development/SKILL.md`.
 
 ## Code Conventions & Common Patterns
 
-DOM via `page/selectors.js`; `domain/` pure and Node-tested; async bounded (`scanner/cache.js`). Snippets and mock rules: `docs/agent-guide.md` (§Patterns).
-
-## Important Files
-
-- `toppreise/src/app.js` — pipeline entry, header source
-- `docs/agent-guide.md` — gates, testing, patterns, header, UI invariants
-- `toppreise/GLOSSARY.md`, `toppreise/docs/adr/` — binding UI vocabulary and decisions
+DOM via `page/selectors.js`; `domain/` pure and Node-tested; async bounded (`scanner/cache.js`). Snippets, graph guidance, and mock rules: `docs/agent-guide.md` (§Patterns, §Graph).
 
 ## Runtime/Tooling Preferences
 
-Stock `node` for build/unit, `venv/bin/pytest` for browser tests; versions in `tests/requirements.txt`. Both conftest files auto-configure local `.playwright-browsers`; importlib mode and `-n 4` parallelization are configured in `pytest.ini`.
+Stock `node` for build/unit (`>=20`, `>=22` for `worker/`), `venv/bin/pytest` for browser tests; versions in `tests/requirements.txt`. Both conftest files auto-configure local `.playwright-browsers`; importlib mode and `-n 4` parallelization are configured in `pytest.ini`.
 
 ## Testing & QA
 

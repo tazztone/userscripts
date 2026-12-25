@@ -58,5 +58,13 @@ export const SELECTORS = Object.freeze({
     rangePrices: '.priceRatingRangePrices',
     facts: '.priceRatingFacts',
     highlight: '.priceRatingHighlight'
+  }),
+  dealerFilter: Object.freeze({
+    container: '.Plugin_DealerFilter',
+    item: '.f_item',
+    checkbox: 'input[type="checkbox"][value]',
+    label: 'label',
+    hits: '.hits',
+    shopLinks: 'a[href*="/shops/"]'
   })
 });

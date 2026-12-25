@@ -10,6 +10,9 @@ Requires Violentmonkey (or a compatible userscript manager):
 
 ### 👉 [**CLICK HERE TO INSTALL USERSCRIPT (v1.1.6)**](https://raw.githubusercontent.com/tazztone/userscripts/main/perplexity/perplexity-enhancements.user.js)
 
+> [!NOTE]
+> Embedded `@updateURL` and `@downloadURL` headers keep your installation updated automatically via your userscript manager.
+
 > [!IMPORTANT]
 > Before installing, disable old standalone `Perplexity Model Lock` or `Perplexity Auto Approve` scripts if previously installed. Running multiple scripts simultaneously can duplicate click events.
 
@@ -21,16 +24,6 @@ Requires Violentmonkey (or a compatible userscript manager):
 2. **Safe Action-Card Auto-Approval**: Visually counts down and clicks "Approve", "Confirm", or "Allow" buttons on agent cards. Hovering over the button instantly pauses the timer.
 3. **Automatic GitHub Connector Enablement**: Detects and activates the GitHub connector suggestion pill when working with repository actions.
 4. **Shadow DOM & Native Top Layer Encapsulation**: All injected UI (FAB, settings dialog, toasts) runs in an isolated Shadow Root (`#px-root`) with `<dialog popover="auto">` ensuring top-layer elevation without z-index conflicts or page CSS leaks.
-
----
-
-## 🚀 Instant Auto-Installer Tool & Auto-Updates
-
-### 1. Direct Install Link
-Install directly via your userscript manager using the raw GitHub link above.
-
-### 2. Automatic Background Updates (`@updateURL`)
-The script includes embedded `@updateURL` and `@downloadURL` metadata headers. Violentmonkey, Tampermonkey, and ScriptCat will check GitHub automatically in the background and keep your installed userscript updated without requiring manual reinstalls.
 
 ---
 
@@ -55,9 +48,6 @@ Click the floating **Gear Icon (⚙️)** in the bottom-right corner of Perplexi
 ## 🛠️ Development and Testing
 
 ```bash
-# Run syntax verification
-node --check perplexity-enhancements.user.js
-
-# Run automated Playwright test suite
-pytest tests/test_userscript.py
+node --check perplexity/perplexity-enhancements.user.js
+venv/bin/pytest perplexity/tests/test_userscript.py
 ```

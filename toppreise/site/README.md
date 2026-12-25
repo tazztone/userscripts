@@ -92,92 +92,19 @@ gh run view <run-id>
 
 ---
 
-## Google Stitch Setup & Workflows
+## Google Stitch Reference
 
-[Google Stitch](https://stitch.withgoogle.com) is an AI UI/UX generation engine from Google Labs. It is integrated into this workspace via `@google/stitch` CLI.
+Design project for AI UI/UX exploration via `@google/stitch` (credentials in `~/.stitch/credentials.json`):
 
-### 1. Installation & Authentication
-
-Stitch CLI runs via `npx` inside the repository:
+- **Project:** `Toppreise.ch Suite` (`3774864796664946048`) — [Canvas](https://stitch.google.com/projects/3774864796664946048)
+- **Active Screen:** `2a1031c8411e4035a603851b9cdf6736` (PricePulse Developer Landing Page) — [Direct Node Link](https://stitch.google.com/projects/3774864796664946048?node-id=2a1031c8411e4035a603851b9cdf6736)
 
 ```bash
-# Check version (v0.11.1+)
-npx @google/stitch --version
-
-# Check authentication status
-npx @google/stitch status
-
-# Sign in via browser OAuth 2.0 PKCE
-npx @google/stitch login
-
-# Or authenticate via API key
-npx @google/stitch login --api-key <YOUR_API_KEY>
-```
-
-Credentials are saved in `~/.stitch/credentials.json`.
-
----
-
-### 2. Project Configuration
-
-The Toppreise design project is registered on Stitch:
-
-- **Project Title**: `Toppreise.ch Suite`
-- **Project ID**: `3774864796664946048`
-- **Canvas Link**: [https://stitch.google.com/projects/3774864796664946048](https://stitch.google.com/projects/3774864796664946048)
-- **Active Screen ID**: `2a1031c8411e4035a603851b9cdf6736` (PricePulse Developer Landing Page)
-- **Screen Canvas**: [Direct Canvas Node Link](https://stitch.google.com/projects/3774864796664946048?node-id=2a1031c8411e4035a603851b9cdf6736)
-
-To list all existing projects:
-```bash
-npx @google/stitch find projects
-```
-
----
-
-### 3. Common Stitch CLI Commands
-
-#### Generate New Screens
-Create new responsive desktop or mobile designs:
-```bash
-npx @google/stitch generate screen \
-  --project 3774864796664946048 \
-  --prompt "Ultra-modern dark mode landing page with deal calculation simulator, neon ruby and amber accents, and glowing video player" \
-  --device DESKTOP
-```
-
-#### Generate Design Variants
-Generate variations of an existing screen:
-```bash
-npx @google/stitch generate variant \
-  --project 3774864796664946048 \
-  --screen <SCREEN_ID> \
-  --prompt "Refine layout with more compact spacing and prominent install buttons" \
-  --count 3
-```
-
-#### List Screens & Inspect
-```bash
-# List all screens in the project
-npx @google/stitch find screens --project 3774864796664946048
-
-# Get details/markup of a specific screen
-npx @google/stitch get screen --project 3774864796664946048 --id <SCREEN_ID> --json
-```
-
-#### Capture Local / Live Page into Stitch
-Capture the live site or a local development server for design comparison:
-```bash
-# Capture live GitHub Pages site
-npx @google/stitch capture https://tazztone.github.io/userscripts/
-
-# Capture local preview
-npx @google/stitch capture http://localhost:8000/
-```
-
-#### Launch Local Preview Server
-```bash
-npx @google/stitch serve --project 3774864796664946048
+npx @google/stitch login                                                               # OAuth (or --api-key)
+npx @google/stitch generate screen --project 3774864796664946048 --device DESKTOP --prompt "..."
+npx @google/stitch generate variant --project 3774864796664946048 --screen <ID> --prompt "..." --count 3
+npx @google/stitch capture https://tazztone.github.io/userscripts/                     # capture live site
+npx @google/stitch serve --project 3774864796664946048                                 # local preview
 ```
 
 ---

@@ -1,7 +1,7 @@
 /**
  * Bounded Price History Cache Contract
- * Provides in-memory LRU cache (capped at MAX_MEMORY_CACHE_ITEMS = 500)
- * backed by localStorage with configurable TTL and auto-pruning.
+ * Provides in-memory LRU cache (default MAX_MEMORY_CACHE_ITEMS = 2000)
+ * backed by IndexedDB (localStorage fallback) with configurable TTL and auto-pruning.
  */
 
 import { analyzePriceTimeSeries, medianOf, pctDrop } from '../domain/price.js';

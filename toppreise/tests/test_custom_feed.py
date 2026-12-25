@@ -1151,8 +1151,100 @@ def test_custom_feed_empty_cta_and_cancel_refresh(page: Page):
     assert page.evaluate("() => window.__tpAborted") is True
 
 
+def test_custom_feed_dealer_picker_dropdown_and_sync(page: Page):
+    """Händler picker harvests .Plugin_DealerFilter, opens searchable dropdown on focus
+    with favorites first, handles Escape without closing modal, persists multi-select chips
+    into d~id1.id2 URLs, and refreshes niche shops from /shops."""
+    card_1 = _card_html("7201", "Brack Voucher Item", "129.00")
+    page.evaluate(
+        """(c1) => {
+            document.body.setAttribute('data-current_url', '/produktsuche');
+            document.querySelectorAll('#product-list, .standardList').forEach(el => el.classList.add('d-none'));
+            if (!document.querySelector('.f_browsingListContainer')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'f_browsingListContainer';
+                const nativeList = document.createElement('div');
+                nativeList.className = 'Plugin_MixedBrowsingList';
+                wrap.appendChild(nativeList);
+                document.body.appendChild(wrap);
+            }
+            document.getElementById('tp-test-dealer-filter')?.remove();
+            const df = document.createElement('div');
+            df.id = 'tp-test-dealer-filter';
+            df.className = 'Plugin_DealerFilter f_Plugin_Filter_DealerFilter';
+            df.setAttribute('data-favoriteshopids', '680');
+            df.innerHTML = `
+              <div class="f_item" data-search="BRACK.CH AG"><input type="checkbox" value="4"><label>BRACK.CH AG <span class="hits">504</span></label></div>
+              <div class="f_item" data-search="digitec"><input type="checkbox" value="757"><label>digitec <span class="hits">1133</span></label></div>
+              <div class="f_item" data-search="galaxus"><input type="checkbox" value="680"><label>galaxus <span class="hits">900</span></label></div>
+            `;
+            document.body.appendChild(df);
+            localStorage.removeItem('tp_dealer_catalog_v1');
+            window.ToppreiseSuite.updateConfig('CUSTOM_FEED_PROFILES', [{
+                id: 'default', name: 'Voucher Feed', ratings: ['2'], categoryMode: 'custom',
+                includeCatIds: ['c200'], pagesPerSource: 1, dealerId: ''
+            }]);
+            window.__tpDealerUrls = [];
+            window.__tpShopsFetched = false;
+            const origFetch = window.fetch;
+            window.fetch = async (url, opts) => {
+                if (typeof url === 'string' && url.includes('/shops')) {
+                    window.__tpShopsFetched = true;
+                    return {
+                        ok: true, status: 200,
+                        text: async () => '<a href="/shops/NicheShop-s9876">NicheShop</a><a href="/shops/BRACK-CH-AG-s4">BRACK.CH AG</a>'
+                    };
+                }
+                if (typeof url === 'string' && url.includes('/produktsuche')) {
+                    window.__tpDealerUrls.push(url);
+                    return { ok: true, status: 200, text: async () => `<span class="f_hits">1 Treffer</span>${c1}` };
+                }
+                return origFetch(url, opts);
+            };
+            location.hash = '#tp-feed';
+            window.ToppreiseSuite.handleRouteTransition();
+        }""",
+        card_1,
+    )
 
+    page.click('#tp-cf-cfg-btn')
+    page.wait_for_selector('#tp-custom-feed-config-dialog[open]')
+    page.click('.tp-cfc-advanced summary')
 
+    # Focus opens dropdown with favorite (galaxus) pinned first
+    page.focus('#tp-cfc-dealer')
+    page.wait_for_selector('#tp-cfc-dealer-results .tp-cfc-dealer-item')
+    first_text = page.locator('#tp-cfc-dealer-results .tp-cfc-dealer-item').first.text_content() or ''
+    assert 'galaxus' in first_text and '★' in first_text
 
+    # Escape closes the dropdown first without closing the modal
+    page.keyboard.press('Escape')
+    assert page.locator('#tp-cfc-dealer-results').is_visible() is False
+    assert page.locator('#tp-custom-feed-config-dialog[open]').count() == 1
 
+    # Search & pick BRACK.CH AG + digitec -> chips + summary show names
+    page.fill('#tp-cfc-dealer', 'brack')
+    page.wait_for_selector('#tp-cfc-dealer-results [data-pick-dealer-id="4"]')
+    page.click('#tp-cfc-dealer-results [data-pick-dealer-id="4"]')
+    assert page.locator('#tp-cfc-selected-dealers [data-dealer-id="4"]').is_visible() is True
+    assert 'Händler: BRACK.CH AG' in (page.locator('#tp-cfc-adv-summary').text_content() or '')
+
+    page.fill('#tp-cfc-dealer', 'digitec')
+    page.wait_for_selector('#tp-cfc-dealer-results [data-pick-dealer-id="757"]')
+    page.click('#tp-cfc-dealer-results [data-pick-dealer-id="757"]')
+    assert 'Händler: BRACK.CH AG, digitec' in (page.locator('#tp-cfc-adv-summary').text_content() or '')
+
+    # Refresh button loads /shops directory and makes NicheShop searchable
+    page.click('#tp-cfc-dealer-sync')
+    page.wait_for_function("() => window.__tpShopsFetched === true")
+    page.fill('#tp-cfc-dealer', 'niche')
+    page.wait_for_selector('#tp-cfc-dealer-results [data-pick-dealer-id="9876"]')
+    # Dismiss dropdown with outside click before saving
+    page.click('#tp-cfc-name')
+    assert page.locator('#tp-cfc-dealer-results').is_visible() is False
+
+    page.click('#tp-cfc-save')
+    page.wait_for_function("() => window.__tpDealerUrls.length >= 1")
+    urls = page.evaluate("() => window.__tpDealerUrls")
+    assert all('d~4.757' in u for u in urls)
 
